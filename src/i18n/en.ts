@@ -105,6 +105,10 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "font-not-allowed": "Font family \"{family}\" is not in the allowed font catalogue.",
   "font-too-many": "At most {max} font families per page.",
   "hidden-text": "Large negative text-indent is not allowed.",
+  "selector-has": "The :has() selector is not allowed.",
+  "selector-hook-class": "\".{name}\" is not one of the page's documented classes. Use the listed classes.",
+  "selector-not-hooked": "Start every selector at one of the page's documented classes (like {hooks}) or :host.",
+  "content-text-not-allowed": "content may not draw text: use none, normal, \"\", a quote keyword or one counter() with a digit or bullet style.",
   "content-not-allowed": "This content value is not allowed.",
 
   // Protected slot anti-hiding

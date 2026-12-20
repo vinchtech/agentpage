@@ -105,6 +105,10 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "font-not-allowed": "Het lettertype \"{family}\" staat niet in de toegestane lettertypelijst.",
   "font-too-many": "Maximaal {max} lettertypen per pagina.",
   "hidden-text": "Een grote negatieve text-indent is niet toegestaan.",
+  "selector-has": "De selector :has() is niet toegestaan.",
+  "selector-hook-class": "\".{name}\" is geen vaste klasse van de pagina. Gebruik de klassen uit de lijst.",
+  "selector-not-hooked": "Begin elke selector bij een vaste klasse van de pagina (zoals {hooks}) of bij :host.",
+  "content-text-not-allowed": "content mag geen tekst tonen: gebruik none, normal, \"\", een aanhalingsteken-sleutelwoord of één counter() met cijfers of opsommingstekens.",
   "content-not-allowed": "Deze content-waarde is niet toegestaan.",
 
   // Protected slot anti-hiding

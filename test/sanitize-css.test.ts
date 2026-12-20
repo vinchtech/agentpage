@@ -113,3 +113,56 @@ describe("sanitizeCss", () => {
     expect(res.css).toBe(".x{color:red}");
   });
 });
+
+describe("strict CSS options", () => {
+  const strict = definePageSpec<{ hooks?: string[] }>({
+    name: "strict",
+    isolation: "shadow-dom",
+    rootClass: "m-page",
+    links: { policy: "https-and-anchors" },
+    media: { images: { validateSrc: (src) => (/^img_[a-z0-9]+$/.test(src) ? { ok: true, resolvedSrc: `https://img.example/${src}` } : { ok: false }) } },
+    css: {
+      allowHas: false,
+      contentStrings: false,
+      refusedFunctions: ["attr", "env"],
+      allowedPositions: ["static", "relative", "absolute"],
+      urlsOnlyInImageProperties: true,
+      attributeSelectorNames: /^(data-m-[a-z-]{2,30}|aria-[a-z]{2,30}|open|hidden|role|lang|dir)$/,
+      hooks: (ctx) => ctx.hooks,
+    },
+  });
+  const run = (css: string, hooks?: string[]) => sanitizeCss(css, strict, { context: { hooks } });
+  const codes = (css: string, hooks?: string[]) => run(css, hooks).errors.map((e) => e.code);
+
+  it("keeps ordinary free CSS", () => {
+    const r = run(`.card:not(.x) h2::before { content: counter(step, decimal); } .hero { background: image-set("img_a1" 1x, url(img_b2) 2x); position: relative; }`);
+    expect(r.errors).toEqual([]);
+    expect(r.css).toContain(`image-set("https://img.example/img_a1"1x`);
+    expect(r.css).toContain("https://img.example/img_b2");
+  });
+
+  it("refuses text, :has(), refused functions, sticky, stray urls and other attributes", () => {
+    expect(codes(`.a::before { content: "Verified"; }`)).toEqual(["content-text-not-allowed"]);
+    expect(codes(`.a::before { content: counter(x, "words"); }`)).toEqual(["content-text-not-allowed"]);
+    expect(codes(`.a::before { content: attr(title); }`)).toEqual(["function-not-allowed"]);
+    expect(codes(`.a { padding: env(safe-area-inset-top); }`)).toEqual(["function-not-allowed"]);
+    expect(codes(`.a:has(img) { color: red; }`)).toEqual(["selector-has"]);
+    expect(codes(`.a { position: sticky; }`)).toEqual(["position-not-allowed"]);
+    expect(codes(`.a { border-color: url(img_a1); }`)).toEqual(["url-not-allowed"]);
+    expect(codes(`a[href^="https://x"] { color: red; }`)).toEqual(["selector-attr"]);
+    expect(codes(`[data-m-tab="1"] { color: red; }`)).toEqual([]);
+    expect(codes(`.a { width: 300in; }`)).toEqual(["number-range"]);
+  });
+
+  it("hooks mode: only documented classes, starting at one of them", () => {
+    const hooks = ["m-hero", "m-hero__title", "m-button"];
+    expect(codes(`.m-hero .m-hero__title { color: red; } :host { --m-ink: #111; } .m-hero details[open] p { margin: 0; }`, hooks)).toEqual([]);
+    expect(codes(`h1 { color: red; }`, hooks)).toEqual(["selector-not-hooked"]);
+    expect(codes(`.m-hero .mine { color: red; }`, hooks)).toEqual(["selector-hook-class"]);
+    expect(codes(`.m-hero #x { color: red; }`, hooks)).toEqual(["selector-id"]);
+    expect(codes(`.m-hero [data-m-tab] { color: red; }`, hooks)).toEqual(["selector-attr"]);
+    expect(codes(`body { color: red; }`, hooks)).toEqual(["selector-not-hooked"]);
+    // Without hooks the same page is free CSS
+    expect(codes(`h1 { color: red; } .mine { color: blue; }`)).toEqual([]);
+  });
+});

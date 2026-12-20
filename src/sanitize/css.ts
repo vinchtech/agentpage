@@ -125,7 +125,16 @@ const ALLOWED_FUNCTIONS = words(`
   skew skewx skewy matrix matrix3d perspective
   cubic-bezier steps linear
   blur brightness contrast drop-shadow grayscale hue-rotate invert opacity saturate sepia
-  repeat minmax fit-content inset circle ellipse polygon path url attr counter counters env`);
+  repeat minmax fit-content inset circle ellipse polygon path url image-set -webkit-image-set attr counter counters env`);
+const IMAGE_SET_FUNCTIONS = words("image-set -webkit-image-set");
+/** Properties where url() and image-set() may appear when urlsOnlyInImageProperties is on. */
+const IMAGE_PROPERTIES = words(`background background-image list-style list-style-image border-image border-image-source
+  mask mask-image -webkit-mask -webkit-mask-image`);
+/** counter() / counters() styles that draw digits or bullets, never words. */
+const COUNTER_STYLES = words(`decimal decimal-leading-zero lower-roman upper-roman lower-alpha upper-alpha lower-latin
+  upper-latin lower-greek disc circle square none`);
+/** px per unit for absolute lengths. */
+const ABSOLUTE_UNITS: Record<string, number> = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
 
 const NO_VAR_PROPERTIES = words("content quotes position z-index cursor filter clip-path display visibility pointer-events");
 const PROTECTED_NO_VAR_PROPERTIES = words("opacity transform scale width height max-width max-height min-width min-height font-size overflow overflow-x overflow-y");
@@ -259,6 +268,10 @@ interface SanitizerCtx<TContext> {
   importantCount: number;
   tooManyErrors: boolean;
   tooManyWarnings: boolean;
+  /** Hooks mode: the documented classes, or null for free CSS. */
+  hooks: Set<string> | null;
+  refusedFunctions: Set<string>;
+  positions: Set<string>;
   err: (node: PlainNode | null | undefined, code: string, params?: IssueParams) => void;
   warn: (node: PlainNode | null | undefined, code: string, params?: IssueParams) => void;
 }
@@ -289,6 +302,12 @@ function makeCtx<TContext>(
     importantCount: 0,
     tooManyErrors: false,
     tooManyWarnings: false,
+    hooks: (() => {
+      const list = spec.css.hooks?.(context);
+      return list ? new Set(list.map((c) => c.replace(/^\./, ""))) : null;
+    })(),
+    refusedFunctions: new Set((spec.css.refusedFunctions ?? []).map((f) => f.toLowerCase())),
+    positions: spec.css.allowedPositions ? new Set(spec.css.allowedPositions.map((p) => p.toLowerCase())) : ALLOWED_POSITIONS,
     err(node, code, params) {
       if (this.errors.length >= DEFAULTS.errors) {
         if (!this.tooManyErrors) {
@@ -376,11 +395,17 @@ function checkFontFamily<TContext>(node: PlainNode, tokens: PlainNode[], s: Sani
 }
 
 function checkContentValue<TContext>(decl: PlainNode, tokens: PlainNode[], s: SanitizerCtx<TContext>): boolean {
+  const strict = s.spec.css.contentStrings === false;
+  let functions = 0;
   for (const t of tokens) {
     if (t.type === "WhiteSpace") continue;
     if (t.type === "Identifier" && CONTENT_KEYWORDS.has(String(t.name ?? "").toLowerCase())) continue;
     if (t.type === "String") {
       const val = String(t.value ?? "");
+      if (strict && val !== "") {
+        s.err(decl, "content-text-not-allowed");
+        return false;
+      }
       if (val.length > DEFAULTS.stringLength) {
         s.err(decl, "string-too-long", { max: DEFAULTS.stringLength });
         return false;
@@ -389,12 +414,31 @@ function checkContentValue<TContext>(decl: PlainNode, tokens: PlainNode[], s: Sa
     }
     if (t.type === "Function") {
       const fn = String(t.name ?? "").toLowerCase();
-      if (fn === "attr" || fn === "counter" || fn === "counters") continue;
+      if (s.refusedFunctions.has(fn)) {
+        s.err(t, "function-not-allowed", { name: fn });
+        return false;
+      }
+      if (!strict && (fn === "attr" || fn === "counter" || fn === "counters")) continue;
+      if (strict && (fn === "counter" || fn === "counters") && ++functions === 1 && checkStrictCounter(t, fn)) continue;
     }
-    s.err(decl, "content-not-allowed");
+    s.err(decl, strict ? "content-text-not-allowed" : "content-not-allowed");
     return false;
   }
   return true;
+}
+
+/** counter(name[, style]) or counters(name, ""[, style]) with a digit or bullet style. */
+function checkStrictCounter(fn: PlainNode, name: string): boolean {
+  const args = listChildren(fn).filter((c) => c.type !== "WhiteSpace" && !(c.type === "Operator" && String(c.value) === ","));
+  const [counter, ...rest] = args;
+  if (counter?.type !== "Identifier" || !PLAIN_NAME_RE.test(String(counter.name ?? ""))) return false;
+  if (name === "counters") {
+    const sep = rest.shift();
+    if (sep?.type !== "String" || String(sep.value ?? "").length > 3 || /[\p{L}\p{N}]/u.test(String(sep.value ?? ""))) return false;
+  }
+  if (rest.length > 1) return false;
+  const style = rest[0];
+  return !style || (style.type === "Identifier" && COUNTER_STYLES.has(String(style.name ?? "").toLowerCase()));
 }
 
 function checkValueNodes<TContext>(
@@ -435,7 +479,7 @@ function checkValueNodes<TContext>(
       const val = Number.parseFloat(String(n.value ?? "0"));
       const unit = String(n.unit ?? "").toLowerCase();
       if (
-        (unit === "px" && Math.abs(val) > DEFAULTS.px) ||
+        (unit in ABSOLUTE_UNITS && Math.abs(val * ABSOLUTE_UNITS[unit]!) > DEFAULTS.px) ||
         ((unit === "vw" || unit === "vh" || unit === "dvh" || unit === "svh" || unit === "lvh" || unit === "vmin" || unit === "vmax") && Math.abs(val) > DEFAULTS.viewport) ||
         ((unit === "em" || unit === "rem") && Math.abs(val) > DEFAULTS.fontRelative)
       ) {
@@ -446,9 +490,24 @@ function checkValueNodes<TContext>(
     }
     if (n.type === "Function") {
       const fn = String(n.name ?? "").toLowerCase();
-      if (hasEscape(fn) || !ALLOWED_FUNCTIONS.has(fn)) {
+      if (hasEscape(fn) || !ALLOWED_FUNCTIONS.has(fn) || s.refusedFunctions.has(fn)) {
         s.err(n, "function-not-allowed", { name: fn });
         return false;
+      }
+      if (IMAGE_SET_FUNCTIONS.has(fn)) {
+        if (!opts.allowUrl) {
+          s.err(n, "url-not-allowed", { url: "", reason: "urls are not allowed here" });
+          return false;
+        }
+        // image-set("a.png" 1x, url(b.png) 2x): a string here is a URL, so it goes through the same check.
+        for (const c of listChildren(n)) {
+          if (c.type === "String") {
+            const resolved = validateUrl(String(c.value ?? ""), c, s);
+            if (resolved === null) return false;
+            c.value = resolved;
+          } else if (!checkValueNodes(decl, prop, [c], { ...opts, allowString: false }, s)) return false;
+        }
+        continue;
       }
       if (fn === "var") {
         if (!opts.allowVar) {
@@ -557,7 +616,7 @@ function cleanDeclaration<TContext>(
       prop,
       tokens,
       {
-        allowUrl: true,
+        allowUrl: !s.spec.css.urlsOnlyInImageProperties || isCustomProp || IMAGE_PROPERTIES.has(prop),
         allowString: isCustomProp || STRING_PROPERTIES.has(prop),
         allowVar,
         targetsProtectedSlot: opts.targetsProtectedSlot,
@@ -571,7 +630,7 @@ function cleanDeclaration<TContext>(
   const firstToken = tokens.find((c) => c.type !== "WhiteSpace");
   const firstIdent = firstToken?.type === "Identifier" ? String(firstToken.name ?? "").toLowerCase() : "";
 
-  if (prop === "position" && !ALLOWED_POSITIONS.has(firstIdent)) {
+  if (prop === "position" && !s.positions.has(firstIdent)) {
     s.err(decl, "position-not-allowed", { value: firstIdent || "unknown" });
     return false;
   }
@@ -711,11 +770,15 @@ function checkSimpleSelector<TContext>(
         s.err(n, "selector-class", { name: rawName });
         return { ok: false, protectedHit: false };
       }
+      if (s.hooks && !s.hooks.has(rawName)) {
+        s.err(n, "selector-hook-class", { name: rawName });
+        return { ok: false, protectedHit: false };
+      }
       return { ok: true, protectedHit: s.spec.protectedSlotClasses.has(rawName.toLowerCase()) };
     }
     case "IdSelector": {
       const rawName = String(n.name ?? "");
-      if (hasEscape(rawName) || !PLAIN_NAME_RE.test(rawName)) {
+      if (s.hooks || hasEscape(rawName) || !PLAIN_NAME_RE.test(rawName)) {
         s.err(n, "selector-id", { name: rawName });
         return { ok: false, protectedHit: false };
       }
@@ -724,7 +787,8 @@ function checkSimpleSelector<TContext>(
     case "AttributeSelector": {
       const attrNode = n.name as PlainNode | undefined;
       const attrName = String(attrNode?.name ?? "").toLowerCase();
-      if (hasEscape(attrName) || !SAFE_ATTR_SELECTOR_RE.test(attrName)) {
+      const allowedAttr = s.hooks ? attrName === "open" && !n.matcher && !n.flags : (s.spec.css.attributeSelectorNames ?? SAFE_ATTR_SELECTOR_RE).test(attrName);
+      if (hasEscape(attrName) || !allowedAttr) {
         s.err(n, "selector-attr", { name: attrName });
         return { ok: false, protectedHit: false };
       }
@@ -749,6 +813,10 @@ function checkSimpleSelector<TContext>(
         return { ok: true, protectedHit: false };
       }
       if (NTH_PSEUDO_CLASSES.has(name)) return { ok: true, protectedHit: false };
+      if (name === "has" && s.spec.css.allowHas === false) {
+        s.err(n, "selector-has");
+        return { ok: false, protectedHit: false };
+      }
       if (name === "not" || name === "is" || name === "where" || name === "has") {
         let protectedHit = false;
         const innerChildren = listChildren(n);
@@ -825,6 +893,10 @@ function checkAndRewriteSelector<TContext>(
     (first.type === "TypeSelector" && ["html", "body"].includes(String(first.name ?? "").toLowerCase())) ||
     (first.type === "PseudoClassSelector" && String(first.name ?? "").toLowerCase() === "root");
   if (isDocRoot) {
+    if (s.hooks) {
+      s.err(first, "selector-not-hooked", { hooks: [...s.hooks].slice(0, 3).map((c) => `.${c}`).join(", ") });
+      return { ok: false, hostOnly: false, targetsProtectedSlot: false };
+    }
     nodes[0] = { type: "ClassSelector", name: s.scopeClass };
   }
 
@@ -852,6 +924,11 @@ function checkAndRewriteSelector<TContext>(
   const firstCompound = compounds[0]!;
   const isHostOrScope = (n: PlainNode) =>
     n.type === "PseudoClassSelector" && ["host", "scope"].includes(String(n.name ?? "").toLowerCase());
+
+  if (s.hooks && !firstCompound.some(isHostOrScope) && !firstCompound.some((n) => n.type === "ClassSelector" && s.hooks!.has(String(n.name ?? "")))) {
+    s.err(firstCompound[0], "selector-not-hooked", { hooks: [...s.hooks].slice(0, 3).map((c) => `.${c}`).join(", ") });
+    return { ok: false, hostOnly: false, targetsProtectedSlot: false };
+  }
 
   let hostOnly = false;
   if (firstCompound.some(isHostOrScope)) {

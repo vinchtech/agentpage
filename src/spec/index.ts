@@ -135,7 +135,29 @@ export interface LegacyAliasesConfig {
   iconTags?: readonly string[];
 }
 
-export interface CssConfig {
+export interface CssConfig<TContext = Record<string, unknown>> {
+  /**
+   * Hooks mode: when this returns a list of class names, every class in a selector must be one of them, every
+   * selector must start at one of them (or be `:host` / `:scope` on its own), ids are refused and the only
+   * attribute selector is `[open]`. Use it for host-rendered templates whose classes are a documented API.
+   */
+  hooks?: (ctx: TContext) => readonly string[] | null | undefined;
+  /** Allow `:has()` (default true). */
+  allowHas?: boolean;
+  /** Attribute names a selector may test (default: data-*, aria-*, open, hidden, role, lang, dir, disabled, checked, name, type, href, slot). */
+  attributeSelectorNames?: RegExp;
+  /**
+   * Allow quoted text in `content` (default true). When false, `content` takes only none/normal, the quote
+   * keywords, an empty string and one counter()/counters() in a digit or bullet style, so a page can never draw
+   * text (a fake badge, say) from CSS.
+   */
+  contentStrings?: boolean;
+  /** Functions refused on top of the built-in allowlist, e.g. ["attr", "env"]. */
+  refusedFunctions?: readonly string[];
+  /** Allowed `position` keywords (default: static, relative, absolute, sticky and the global keywords). */
+  allowedPositions?: readonly string[];
+  /** Only allow url() / image-set() in image properties and custom properties (default false: any property). */
+  urlsOnlyInImageProperties?: boolean;
   allowContainerQueries?: boolean;
   allowInlineStyles?: boolean;
   allowedVariables?: readonly string[];
@@ -180,7 +202,7 @@ export interface PageSpecInput<TContext = Record<string, unknown>> {
   media: MediaConfig<TContext>;
   fonts?: FontsConfig;
   icons?: IconsConfig;
-  css?: CssConfig;
+  css?: CssConfig<TContext>;
   html?: HtmlConfig;
 }
 
@@ -215,8 +237,8 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
   readonly media: MediaConfig<TContext>;
   readonly fonts: Required<Pick<FontsConfig, "maxFonts">> & Omit<FontsConfig, "maxFonts">;
   readonly icons: Required<Pick<IconsConfig, "maxIcons">> & Omit<IconsConfig, "maxIcons">;
-  readonly css: Required<Pick<CssConfig, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">> &
-    Omit<CssConfig, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">;
+  readonly css: Required<Pick<CssConfig<TContext>, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">> &
+    Omit<CssConfig<TContext>, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">;
   readonly html: Required<Pick<HtmlConfig, "maxBytes" | "maxElements" | "maxDepth" | "maxText" | "maxAttributeLength" | "maxPathLength" | "maxBehaviours" | "warnMissingH1">>;
 }
 
