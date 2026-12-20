@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { nlFormatter } from "../src/i18n/nl.js";
 import { sanitizeHtml, toPortableHtml } from "../src/sanitize/html.js";
+import { checkMarkdownLinks } from "../src/sanitize/markdown.js";
 import { definePageSpec } from "../src/spec/index.js";
 
 const shipSpec = definePageSpec<{ liveUrl: string; rel: string }>({
@@ -222,5 +223,74 @@ describe("icon size and behaviour child attributes", () => {
     const bad = sanitizeHtml(`<p data-dv-lens="no spaces!">x</p>`, minimal);
     expect(bad.errors.map((e) => e.code)).toContain("behaviour-value-invalid");
     expect(bad.html).toBe("<p>x</p>");
+  });
+});
+
+describe("manolea-style link, contact and video options", () => {
+  type Ctx = { preview?: boolean; videoLinks?: boolean };
+  const spec = definePageSpec<Ctx>({
+    name: "contact",
+    isolation: "shadow-dom",
+    behaviourPrefix: "m",
+    html: { warnMissingH1: false },
+    slots: {},
+    links: {
+      policy: "https-and-anchors",
+      httpsOnly: true,
+      contactLinks: "refuse",
+      contactLinkHint: 'Contact goes through <a href="#contact">.',
+      rewriteExternal: (href) => `/out?to=${encodeURIComponent(href)}`,
+      openExternalInNewTab: false,
+      stampExternalRel: () => "nofollow ugc noopener",
+      requiredAnchors: [
+        {
+          href: "#contact",
+          min: 0,
+          messageAttr: "data-m-message",
+          rewrite: (ctx, use) =>
+            ctx.preview ? { href: "#" } : { href: use.message ? `?form=contact&bericht=${use.index + 1}#contact` : "?form=contact#contact", attrs: { "data-dialog-open": "contact", onclick: "x" } },
+        },
+      ],
+    },
+    media: {
+      images: { validateSrc: () => ({ ok: false }) },
+      video: { embeds: { youtube: true, vimeo: true, asLinks: (ctx) => !!ctx.videoLinks, linkClass: "m-video-link", warnMissingTitle: true } },
+    },
+  });
+
+  it("reports contact anchors with their messages and rewrites them", () => {
+    const html = `<a href="#contact" data-m-message="  Hi,   I'd like a quote ">Ask</a><a href="#contact">Plain</a>`;
+    const r = sanitizeHtml(html, spec, { context: {} });
+    expect(r.errors).toEqual([]);
+    expect(r.anchors.map((a) => a.message)).toEqual(["Hi, I'd like a quote", ""]);
+    expect(r.html).toBe(`<a href="?form=contact&amp;bericht=1#contact" data-dialog-open="contact">Ask</a><a href="?form=contact#contact" data-dialog-open="contact">Plain</a>`);
+    expect(sanitizeHtml(html, spec, { context: { preview: true } }).html).toBe(`<a href="#">Ask</a><a href="#">Plain</a>`);
+  });
+
+  it("refuses mailto, tel and http, and rewrites external links but reports the real address", () => {
+    const r = sanitizeHtml(`<a href="mailto:a@b.nl">m</a><a href="tel:+31">t</a><a href="http://x.nl">h</a><a href="https://x.nl/p">ok</a>`, spec, { context: {} });
+    expect(r.errors.map((e) => e.code)).toEqual(["link-contact", "link-contact", "link-invalid"]);
+    expect(r.errors[0]!.message).toContain('Contact goes through <a href="#contact">.');
+    expect(r.links).toEqual(["https://x.nl/p"]);
+    expect(r.html).toContain(`href="/out?to=https%3A%2F%2Fx.nl%2Fp" rel="nofollow ugc noopener"`);
+  });
+
+  it("warns on autoplay and missing titles, and can write embeds as links", () => {
+    const iframe = `<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1"></iframe>`;
+    const r = sanitizeHtml(iframe, spec, { context: {} });
+    expect(r.warnings.map((w) => w.code)).toEqual(["video-autoplay", "video-title"]);
+    expect(r.html).toContain("<iframe");
+    expect(r.html).not.toContain("autoplay");
+    const asLink = sanitizeHtml(`<iframe title="Demo" src="https://vimeo.com/123456789"></iframe>`, spec, { context: { videoLinks: true } });
+    expect(asLink.html).toBe(`<a class="m-video-link" href="https://vimeo.com/123456789" rel="nofollow ugc noopener">▶ Demo</a>`);
+    expect(asLink.videos).toHaveLength(1);
+  });
+
+  it("checks that markdown links only where the page does", () => {
+    const page = sanitizeHtml(`<a href="https://mine.nl/">site</a><iframe title="v" src="https://youtu.be/dQw4w9WgXcQ"></iframe>`, spec, { context: {} });
+    const md = ["[site](https://mine.nl)", "see https://www.youtube.com/watch?v=dQw4w9WgXcQ", "[spam](https://spam.example)", "mail me: mailto:a@b.nl", "[home](https://host.nl/x) [top](#top) [p](/p)"].join("\n");
+    const issues = checkMarkdownLinks(md, { pageLinks: page.links, videos: page.videos, allowHosts: ["host.nl"], formatter: nlFormatter });
+    expect(issues.map((i) => [i.code, i.params?.line])).toEqual([["markdown-link", 3], ["markdown-contact", 4]]);
+    expect(issues[0]!.message).toContain("staat niet op de pagina");
   });
 });

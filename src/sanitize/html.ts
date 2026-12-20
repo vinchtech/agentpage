@@ -63,6 +63,14 @@ export interface SanitizeHtmlOptions<TContext = Record<string, unknown>> {
   skipCardinalityChecks?: boolean;
 }
 
+export interface AnchorUse {
+  href: string;
+  /** The link's message attribute, whitespace collapsed ("" when absent). */
+  message: string;
+  line: number;
+  column: number;
+}
+
 export interface SanitizeHtmlResult {
   parts: DesignPart[];
   /** Concatenated HTML of `html` parts only (useful for previews and tests without slots). */
@@ -72,6 +80,8 @@ export interface SanitizeHtmlResult {
   slots: SlotUse[];
   icons: IconUse[];
   links: string[];
+  /** Uses of anchors declared with a `messageAttr` (e.g. every `#contact` link), in order, with their messages. */
+  anchors: AnchorUse[];
   videos: VideoEmbed[];
   media: string[];
   usedBehaviours: string[];
@@ -426,6 +436,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       slots: [],
       icons: [],
       links: [],
+      anchors: [],
       videos: [],
       media: [],
       usedBehaviours: [],
@@ -452,6 +463,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const externalLinkSeen = new Set<string>();
   const anchorCounts = new Map<string, number>();
   const videos: VideoEmbed[] = [];
+  const anchors: AnchorUse[] = [];
+  const messageAttrs = new Set((spec.links.requiredAnchors ?? []).flatMap((r) => (r.messageAttr ? [r.messageAttr.toLowerCase()] : [])));
   const mediaSet = new Set<string>();
   const usedBehaviours = new Set<string>();
   let behaviourCount = 0;
@@ -808,6 +821,18 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         continue;
       }
       videos.push(video);
+      if (/[?&]autoplay=(?!0)/i.test(src)) pushWarn(tok.pos, "video-autoplay");
+      const rawTitle = attrMap.get("title")?.trim();
+      if (!rawTitle && embeds.warnMissingTitle) pushWarn(tok.pos, "video-title");
+      if (embeds.asLinks?.(ctx)) {
+        const label = transformText((rawTitle || "Video").slice(0, 140));
+        const extra = attrMap.get("class") ? cleanClasses(attrMap.get("class")!) : "";
+        const rel = spec.links.stampExternalRel?.(ctx) ?? "noopener noreferrer nofollow";
+        buf += `<a class="${escAttr(`${embeds.linkClass ?? "video-link"}${extra ? ` ${extra}` : ""}`)}" href="${escAttr(video.watch)}" rel="${escAttr(rel)}">▶ ${escText(label)}</a>`;
+        textChunks.push(` ${label} `);
+        if (!tok.selfClosing) skipStack.push("iframe");
+        continue;
+      }
       const outAttrs: string[] = [
         `src="${escAttr(video.embed)}"`,
         `loading="lazy"`,
@@ -896,6 +921,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     for (const [attr, rawVal] of tok.attrs) {
       if (SILENT_IGNORED_ATTRS.has(attr)) continue;
+      if (tag === "a" && messageAttrs.has(attr)) continue; // read with the anchor it belongs to
       if (tag === "iframe" && PLAYER_IGNORED_ATTRS.has(attr)) continue;
 
       if (/^on[a-z]+$/.test(attr)) {
@@ -1041,6 +1067,20 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           if (href.startsWith("#")) {
             anchorCounts.set(href, (anchorCounts.get(href) ?? 0) + 1);
             const req = spec.links.requiredAnchors?.find((r) => r.href === href);
+            if (req?.messageAttr) {
+              const attrName = req.messageAttr.toLowerCase();
+              const message = (tok.attrs.find(([n]) => n === attrName)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, req.maxMessageLength ?? 500);
+              const { line, column } = locAt(tok.pos);
+              anchors.push({ href, message, line, column });
+              const res = req.rewrite?.(ctx, { index: anchors.filter((a) => a.href === href).length - 1, message });
+              if (res) {
+                anchorHref = res.href;
+                for (const [n, v] of Object.entries(res.attrs ?? {})) {
+                  if (/^[a-z][a-z0-9-]{0,40}$/.test(n) && !n.startsWith("on")) outAttrs.push(`${n}="${escAttr(v)}"`);
+                }
+                continue;
+              }
+            }
             if (req?.rewriteTo) {
               const rewritten = req.rewriteTo(ctx);
               if (rewritten) {
@@ -1062,6 +1102,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             }
             continue;
           }
+          if (/^(?:mailto|tel):/i.test(href) && spec.links.contactLinks === "refuse") {
+            pushErr(tok.pos, "link-contact", { href: href.slice(0, 60), hint: spec.links.contactLinkHint ?? "" });
+            continue;
+          }
           if (/^mailto:/i.test(href)) {
             if (spec.links.policy === "single-destination") {
               pushErr(tok.pos, "link-not-single-destination", { href });
@@ -1077,7 +1121,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             pushErr(tok.pos, "link-invalid", { href, reason: "invalid URL" });
             continue;
           }
-          if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+          if (parsedUrl.protocol !== "https:" && (parsedUrl.protocol !== "http:" || spec.links.httpsOnly)) {
             pushErr(tok.pos, "link-invalid", { href, reason: "only https:// links are allowed" });
             continue;
           }
@@ -1117,7 +1161,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             externalLinkSeen.add(normKey);
             externalLinks.push(normKey);
           }
-          anchorHref = parsedUrl.toString();
+          anchorHref = spec.links.rewriteExternal ? spec.links.rewriteExternal(parsedUrl.toString(), ctx) : parsedUrl.toString();
           stampedRel = spec.links.stampExternalRel?.(ctx) ?? "noopener noreferrer nofollow";
           openInNewTab = true;
           continue;
@@ -1323,6 +1367,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     slots,
     icons,
     links: externalLinks,
+    anchors,
     videos,
     media: Array.from(mediaSet),
     usedBehaviours: Array.from(usedBehaviours),

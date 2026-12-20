@@ -155,6 +155,20 @@ describe("buildDesignGuide", () => {
       }),
     );
     expect(sameTab.links.description).toContain("open in the same tab");
+    const strictGuide = buildDesignGuide(
+      definePageSpec<{ tpl: boolean }>({
+        name: "strict",
+        isolation: "shadow-dom",
+        slots: {},
+        links: { policy: "https-and-anchors", httpsOnly: true, contactLinks: "refuse", contactLinkHint: "Use #contact.", requiredAnchors: [{ href: "#contact", min: 0, messageAttr: "data-m-message" }] },
+        media: { images: { validateSrc: () => ({ ok: false }) } },
+        css: { allowHas: false, contentStrings: false, refusedFunctions: ["attr"], allowedPositions: ["static", "relative", "absolute"], hooks: (c) => (c.tpl ? [".m-hero", ".m-button"] : null) },
+      }),
+      { context: { tpl: true } },
+    );
+    expect(strictGuide.css.refused.join("|")).toMatch(/:has\(\).*text in content.*attr\(\).*position: sticky/);
+    expect(strictGuide.css.allowed[0]).toContain("only the page's documented classes");
+    expect(strictGuide.links.description).toMatch(/not http:\/\/.*No mailto: or tel: links\. Use #contact\..*data-m-message/);
     expect(designGuideToMarkdown(custom)).not.toContain("## Edits");
   });
 

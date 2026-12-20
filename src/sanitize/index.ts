@@ -6,6 +6,7 @@ export {
   escText,
   sanitizeHtml,
   toPortableHtml,
+  type AnchorUse,
   type DesignPart,
   type IconUse,
   type SanitizeHtmlOptions,
@@ -27,3 +28,4 @@ export {
   type ParseVideoOptions,
   type VideoEmbed,
 } from "./video.js";
+export { checkMarkdownLinks, markdownLinks, type MarkdownLinkCheckOptions } from "./markdown.js";

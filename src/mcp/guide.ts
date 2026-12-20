@@ -112,7 +112,7 @@ export interface DesignGuide {
     maxExternal?: number;
     relativePaths: boolean;
     allowedDomains?: readonly string[];
-    requiredAnchors: { href: string; min: number }[];
+    requiredAnchors: { href: string; min: number; messageAttr?: string }[];
   };
   behaviours: {
     prefix: string;
@@ -249,8 +249,11 @@ function linkDescription<TContext>(spec: PageSpec<TContext>): string {
       return `Links may only point to the page's one canonical destination${anchors ? ` (write it as ${anchors})` : ""} or to #anchors on the page.`;
     case "allowlist":
       return `Links may point to https:// URLs on the allowed domains${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page.`;
-    default:
-      return `Links may point to any https:// URL${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === false ? "open in the same tab" : "open in a new tab"} with rel set by the host.`;
+    default: {
+      const contact = spec.links.contactLinks === "refuse" ? ` No mailto: or tel: links.${spec.links.contactLinkHint ? ` ${spec.links.contactLinkHint}` : ""}` : "";
+      const messages = (spec.links.requiredAnchors ?? []).filter((a) => a.messageAttr).map((a) => ` <a href="${a.href}" ${a.messageAttr}="…"> passes that text on to the host.`).join("");
+      return `Links may point to any https:// URL${spec.links.httpsOnly ? " (not http://)" : ""}${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === false ? "open in the same tab" : "open in a new tab"} with rel set by the host.${contact}${messages}`;
+    }
   }
 }
 
@@ -294,12 +297,22 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     "expression(), behavior and -moz-binding",
   ];
   if (!spec.css.allowContainerQueries) refused.push("@container");
+  const css = spec.css;
+  const positions = css.allowedPositions ? css.allowedPositions.filter((p) => !["initial", "inherit", "unset", "revert"].includes(p)) : ["sticky", "absolute"];
+  if (css.allowHas === false) refused.push(":has()");
+  if (css.contentStrings === false) refused.push('text in content: only none, normal, "", the quote keywords and one counter() with a digit or bullet style');
+  if (css.refusedFunctions?.length) refused.push(css.refusedFunctions.map((f) => `${f}()`).join(", "));
+  if (!positions.includes("sticky")) refused.push("position: sticky");
+  if (css.urlsOnlyInImageProperties) refused.push("url() / image-set() outside background, list-style, border-image, mask and custom properties");
+  const hooks = options.context !== undefined ? css.hooks?.(options.context) : undefined;
   const allowed = [
-    "classes, ids, element, attribute and the usual pseudo-class selectors (including :is(), :where(), :not() and :has())",
+    hooks
+      ? `only the page's documented classes: every selector starts at one of them (${hooks.slice(0, 6).join(", ")}${hooks.length > 6 ? ", …" : ""}) or is :host; no ids, and [open] is the only attribute selector`
+      : `classes, ids, element, attribute and the usual pseudo-class selectors (including :is(), :where(), :not()${css.allowHas === false ? "" : " and :has()"})`,
     "::before, ::after, ::marker, ::placeholder, ::first-line, ::first-letter, ::selection",
     "@media, @supports and @keyframes",
     ...(spec.css.allowContainerQueries ? ["@container with container-type / container-name"] : []),
-    "custom properties and var(), calc(), clamp(), min(), max(), gradients, grid, flexbox, position sticky/absolute",
+    `custom properties and var(), calc(), clamp(), min(), max(), gradients, grid, flexbox, position ${positions.filter((p) => p !== "static" && p !== "relative").join("/") || "relative"}`,
   ];
 
   const families = options.fontFamilies
@@ -350,7 +363,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
       ...(spec.links.policy !== "single-destination" ? { maxExternal: spec.links.maxExternal ?? 10 } : {}),
       relativePaths: spec.links.allowRelativePaths === true,
       ...(spec.links.allowedDomains ? { allowedDomains: spec.links.allowedDomains } : {}),
-      requiredAnchors: (spec.links.requiredAnchors ?? []).map((a) => ({ href: a.href, min: a.min ?? 1 })),
+      requiredAnchors: (spec.links.requiredAnchors ?? []).map((a) => ({ href: a.href, min: a.min ?? 1, ...(a.messageAttr ? { messageAttr: a.messageAttr } : {}) })),
     },
     behaviours: buildBehaviours(spec, options.behaviourStyleHooks),
     media: {

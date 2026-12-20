@@ -109,6 +109,11 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "selector-hook-class": "\".{name}\" is geen vaste klasse van de pagina. Gebruik de klassen uit de lijst.",
   "selector-not-hooked": "Begin elke selector bij een vaste klasse van de pagina (zoals {hooks}) of bij :host.",
   "content-text-not-allowed": "content mag geen tekst tonen: gebruik none, normal, \"\", een aanhalingsteken-sleutelwoord of één counter() met cijfers of opsommingstekens.",
+  "video-autoplay": "Video's starten pas als de bezoeker erop klikt: autoplay is weggelaten.",
+  "video-title": "Geef elke video een title die zegt wat erin te zien is.",
+  "link-contact": "Links naar e-mail en telefoon horen niet op een pagina ({href}). {hint}",
+  "markdown-link": "Markdown regel {line}: {url} staat niet op de pagina. De markdown linkt alleen naar adressen waar de pagina zelf naar linkt.",
+  "markdown-contact": "Markdown regel {line}: e-mail en telefoon horen niet op een pagina, ook niet in de markdown. {hint}",
   "content-not-allowed": "Deze content-waarde is niet toegestaan.",
 
   // Protected slot anti-hiding

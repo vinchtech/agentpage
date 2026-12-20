@@ -51,6 +51,18 @@ export interface RequiredAnchorDef<TContext = Record<string, unknown>> {
   rewriteTo?: (ctx: TContext) => string | null;
   /** Optional dynamic `rel` attribute stamper (e.g. "nofollow" / "sponsored" / "noopener"). */
   stampRel?: (ctx: TContext) => string;
+  /**
+   * An attribute on the link that carries a message for the host (e.g. "data-m-message": the text a contact form
+   * starts with). It is read with the link, never written out, and reported in `anchors` on the result.
+   */
+  messageAttr?: string;
+  /** Longest message kept (default 500 characters; whitespace is collapsed). */
+  maxMessageLength?: number;
+  /**
+   * Rewrite one use of this anchor, knowing which use it is and its message. Returns the href and extra attributes
+   * to write (names must be plain lowercase, never on*), or null to keep the anchor as written. Wins over rewriteTo.
+   */
+  rewrite?: (ctx: TContext, use: { index: number; message: string }) => { href: string; attrs?: Record<string, string> } | null;
 }
 
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
@@ -69,6 +81,17 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   stampExternalRel?: (ctx: TContext) => string;
   /** Required anchor links such as `#visit` or `#contact`. */
   requiredAnchors?: readonly RequiredAnchorDef<TContext>[];
+  /** Refuse plain http:// links (default false: http and https are both accepted). */
+  httpsOnly?: boolean;
+  /** mailto: and tel: links: "allow" (default: mailto only) or "refuse" (with `contactLinkHint` in the error). */
+  contactLinks?: "allow" | "refuse";
+  /** What to say instead when a contact link is refused, e.g. 'Contact goes through <a href="#contact">.' */
+  contactLinkHint?: string;
+  /**
+   * Point external links elsewhere, e.g. through the host's redirect page for click counting. The result's `links`
+   * keeps the real address (for moderation and the link cap); only the written href changes.
+   */
+  rewriteExternal?: (href: string, ctx: TContext) => string;
 }
 
 export type MediaValidationResult =
@@ -80,10 +103,16 @@ export interface MediaAssetRule<TContext = Record<string, unknown>> {
   validateSrc: (src: string, ctx: TContext) => MediaValidationResult;
 }
 
-export interface VideoEmbedRule {
+export interface VideoEmbedRule<TContext = Record<string, unknown>> {
   youtube?: boolean;
   vimeo?: boolean;
   max?: number;
+  /** Write each embed as a plain "▶ title" link to the video instead of a player (e.g. for e-mail or text views). */
+  asLinks?: (ctx: TContext) => boolean;
+  /** Class on those links (default "video-link"). */
+  linkClass?: string;
+  /** Warn when an embed has no title saying what it shows (default false). */
+  warnMissingTitle?: boolean;
 }
 
 export interface MediaConfig<TContext = Record<string, unknown>> {
@@ -92,7 +121,7 @@ export interface MediaConfig<TContext = Record<string, unknown>> {
   video?: {
     maxUploaded?: number;
     validateSrc?: (src: string, ctx: TContext) => MediaValidationResult;
-    embeds?: VideoEmbedRule;
+    embeds?: VideoEmbedRule<TContext>;
   };
 }
 

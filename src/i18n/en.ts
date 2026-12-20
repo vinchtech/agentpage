@@ -109,6 +109,11 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "selector-hook-class": "\".{name}\" is not one of the page's documented classes. Use the listed classes.",
   "selector-not-hooked": "Start every selector at one of the page's documented classes (like {hooks}) or :host.",
   "content-text-not-allowed": "content may not draw text: use none, normal, \"\", a quote keyword or one counter() with a digit or bullet style.",
+  "video-autoplay": "Videos start when the visitor clicks: autoplay was left out.",
+  "video-title": "Give every video a title that says what it shows.",
+  "link-contact": "Email and phone links are not part of a page ({href}). {hint}",
+  "markdown-link": "Markdown line {line}: {url} is not on the page. The markdown links only to addresses the page itself links to.",
+  "markdown-contact": "Markdown line {line}: email and phone links are not part of a page, not in the markdown either. {hint}",
   "content-not-allowed": "This content value is not allowed.",
 
   // Protected slot anti-hiding
