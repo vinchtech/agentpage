@@ -1,8 +1,8 @@
 // Core behaviour runtime for AgentPage.
 // Features:
-// - Mounts canonical `data-b-*` attributes plus optional legacy prefixes (`data-m-*`, `data-s-*`, and a page's own
-//   prefix named on its host element with `data-agentpage-prefix="dv"`),
-//   `data-mp-*`, `data-g-*`) normalized through `LEGACY_BEHAVIOUR_RENAMES`.
+// - Mounts canonical `data-b-*` attributes plus optional legacy prefixes (`data-m-*`, `data-s-*`,
+//   `data-mp-*`, `data-g-*`) normalized through `LEGACY_BEHAVIOUR_RENAMES`, and a page's own prefix named on its
+//   host element with `data-agentpage-prefix="dv"`.
 // - Idempotent per-(root, element, behaviour) WeakMap tracking so lazy bundles can load in any order.
 // - Prototype-safe `parseOpts()`, per-behaviour DoS CAPS, cleanup registry, and reduced-motion signal.
 // - Strictly scoped HTMX bridge: `window.htmx.process()` runs ONLY inside `[data-slot-live="true"]`
