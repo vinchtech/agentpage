@@ -160,7 +160,7 @@ describe("sanitizeHtml", () => {
     expect(res.videos).toHaveLength(2);
     expect(res.videos[0]?.embed).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&start=42");
     expect(res.videos[1]?.embed).toBe("https://player.vimeo.com/video/123456789?dnt=1&h=abcdef1234");
-    expect(res.html).toContain('sandbox="allow-scripts allow-same-origin allow-presentation"');
+    expect(res.html).toContain('sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"');
     expect(res.errors.some((e) => e.code === "video-not-allowed")).toBe(true);
   });
 
@@ -169,7 +169,10 @@ describe("sanitizeHtml", () => {
       context: ctx,
       formatter: nlFormatter,
     });
-    const err = res.errors.find((e) => e.code === "behaviour-unknown");
+    // An unknown behaviour does nothing, so it is a warning and the attribute is left out.
+    expect(res.errors.some((e) => e.code === "behaviour-unknown")).toBe(false);
+    expect(res.html).toBe("<div>x</div>");
+    const err = res.warnings.find((e) => e.code === "behaviour-unknown");
     expect(err).toBeDefined();
     expect(err?.params?.suggestion).toContain("data-b-carousel");
     expect(err?.message).toContain("Onbekend gedrag");

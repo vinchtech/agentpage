@@ -58,7 +58,8 @@ describe("security boundaries", () => {
   });
 
   it("prevents </style> breakout via CSS \\3c escape decoding", () => {
-    const res = sanitizeCss(`.x::after { content: "\\3c/style><script>alert(1)</script>"; }`, securedSpec);
+    // Custom properties take strings; content can't draw text at all by default.
+    const res = sanitizeCss(`.x { --label: "\\3c/style><script>alert(1)</script>"; }`, securedSpec);
     expect(res.css).not.toContain("</style>");
     expect(res.css).not.toContain("<script>");
     expect(res.css).toContain("\\3c /style>");

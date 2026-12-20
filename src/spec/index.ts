@@ -56,7 +56,7 @@ export interface RequiredAnchorDef<TContext = Record<string, unknown>> {
    * starts with). It is read with the link, never written out, and reported in `anchors` on the result.
    */
   messageAttr?: string;
-  /** Longest message kept (default 500 characters; whitespace is collapsed). */
+  /** Longest message kept (default 300 characters; whitespace is collapsed). */
   maxMessageLength?: number;
   /**
    * Rewrite one use of this anchor, knowing which use it is and its message. Returns the href and extra attributes
@@ -75,15 +75,15 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   allowedDomains?: readonly string[];
   /** Canonical external destination resolver for "single-destination" policy. */
   getCanonicalUrl?: (ctx: TContext) => string | null;
-  /** Open external links in a new tab with `target="_blank"` (default true). */
+  /** Open external links in a new tab with `target="_blank"` (default false: the same tab). */
   openExternalInNewTab?: boolean;
   /** Dynamic `rel` stamper for allowed external links (e.g. Shippibility outbound rel policy). */
   stampExternalRel?: (ctx: TContext) => string;
   /** Required anchor links such as `#visit` or `#contact`. */
   requiredAnchors?: readonly RequiredAnchorDef<TContext>[];
-  /** Refuse plain http:// links (default false: http and https are both accepted). */
+  /** Refuse plain http:// links (default true; set false to accept http:// as well). */
   httpsOnly?: boolean;
-  /** mailto: and tel: links: "allow" (default: mailto only) or "refuse" (with `contactLinkHint` in the error). */
+  /** mailto: and tel: links: "refuse" (default, with `contactLinkHint` in the error) or "allow" (mailto only). */
   contactLinks?: "allow" | "refuse";
   /** What to say instead when a contact link is refused, e.g. 'Contact goes through <a href="#contact">.' */
   contactLinkHint?: string;
@@ -111,7 +111,7 @@ export interface VideoEmbedRule<TContext = Record<string, unknown>> {
   asLinks?: (ctx: TContext) => boolean;
   /** Class on those links (default "video-link"). */
   linkClass?: string;
-  /** Warn when an embed has no title saying what it shows (default false). */
+  /** Warn when an embed has no title saying what it shows (default true). */
   warnMissingTitle?: boolean;
 }
 
@@ -162,6 +162,8 @@ export interface LegacyAliasesConfig {
   slotTags?: readonly string[];
   /** Legacy icon tags accepted alongside `iconTag` (e.g. `["m-icon", "mp-icon", "dv-icon", "s-icon", "c-icon"]`). */
   iconTags?: readonly string[];
+  /** Keep the old unprefixed behaviour attributes (data-tab, data-filter-item, …) for pages written before prefixes. */
+  plainDataAttributes?: boolean;
 }
 
 export interface CssConfig<TContext = Record<string, unknown>> {
@@ -171,21 +173,21 @@ export interface CssConfig<TContext = Record<string, unknown>> {
    * attribute selector is `[open]`. Use it for host-rendered templates whose classes are a documented API.
    */
   hooks?: (ctx: TContext) => readonly string[] | null | undefined;
-  /** Allow `:has()` (default true). */
+  /** Allow `:has()` (default false). */
   allowHas?: boolean;
-  /** Attribute names a selector may test (default: data-*, aria-*, open, hidden, role, lang, dir, disabled, checked, name, type, href, slot). */
+  /** Attribute names a selector may test (default: data-<behaviourPrefix>-*, aria-*, open, hidden, role, lang, dir). */
   attributeSelectorNames?: RegExp;
   /**
-   * Allow quoted text in `content` (default true). When false, `content` takes only none/normal, the quote
+   * Allow quoted text in `content` (default false). When false, `content` takes only none/normal, the quote
    * keywords, an empty string and one counter()/counters() in a digit or bullet style, so a page can never draw
    * text (a fake badge, say) from CSS.
    */
   contentStrings?: boolean;
   /** Functions refused on top of the built-in allowlist, e.g. ["attr", "env"]. */
   refusedFunctions?: readonly string[];
-  /** Allowed `position` keywords (default: static, relative, absolute, sticky and the global keywords). */
+  /** Allowed `position` keywords (default: static, relative, absolute, sticky and the global keywords; no sticky in hooks mode). */
   allowedPositions?: readonly string[];
-  /** Only allow url() / image-set() in image properties and custom properties (default false: any property). */
+  /** Only allow url() / image-set() in image properties and custom properties (default true). */
   urlsOnlyInImageProperties?: boolean;
   allowContainerQueries?: boolean;
   allowInlineStyles?: boolean;
@@ -261,6 +263,7 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
     readonly behaviourPrefixes: readonly string[];
     readonly slotTags: readonly string[];
     readonly iconTags: readonly string[];
+    readonly plainDataAttributes: boolean;
   };
   readonly links: LinkPolicyConfig<TContext>;
   readonly media: MediaConfig<TContext>;
@@ -390,6 +393,7 @@ export function definePageSpec<TContext = Record<string, unknown>>(
       behaviourPrefixes: legacyBehaviourPrefixes,
       slotTags: legacySlotTags,
       iconTags: legacyIconTags,
+      plainDataAttributes: input.legacyAliases?.plainDataAttributes === true,
     },
     links: input.links,
     media: input.media,
@@ -407,19 +411,19 @@ export function definePageSpec<TContext = Record<string, unknown>>(
       allowContainerQueries: input.css?.allowContainerQueries ?? true,
       allowInlineStyles: input.css?.allowInlineStyles ?? false,
       maxBytes: input.css?.maxBytes ?? 60_000,
-      maxRules: input.css?.maxRules ?? 500,
-      maxDeclarations: input.css?.maxDeclarations ?? 2_000,
+      maxRules: input.css?.maxRules ?? 800,
+      maxDeclarations: input.css?.maxDeclarations ?? 3_000,
       zIndexLimit: input.css?.zIndexLimit ?? 100,
     },
     html: {
       maxBytes: input.html?.maxBytes ?? 100_000,
       maxElements: input.html?.maxElements ?? 3_000,
       maxDepth: input.html?.maxDepth ?? 40,
-      maxText: input.html?.maxText ?? 30_000,
+      maxText: input.html?.maxText ?? 20_000,
       maxAttributeLength: input.html?.maxAttributeLength ?? 1_000,
       maxPathLength: input.html?.maxPathLength ?? 20_000,
-      maxBehaviours: input.html?.maxBehaviours ?? 60,
-      warnMissingH1: input.html?.warnMissingH1 ?? true,
+      maxBehaviours: input.html?.maxBehaviours ?? Number.POSITIVE_INFINITY,
+      warnMissingH1: input.html?.warnMissingH1 ?? false,
     },
   };
 }

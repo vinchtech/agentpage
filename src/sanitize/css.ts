@@ -43,7 +43,7 @@ export interface SanitizeCssResult {
 
 const DEFAULTS = {
   selectorsPerRule: 20,
-  compoundsPerSelector: 6,
+  compoundsPerSelector: 5,
   simpleSelectorsPerSelector: 16,
   atRuleDepth: 2,
   counterValue: 100,
@@ -75,7 +75,7 @@ const BASE_SELECTOR_ELEMENTS = words(`
 
 const PSEUDO_CLASSES = words(`
   hover focus focus-visible focus-within active visited link first-child last-child only-child first-of-type
-  last-of-type only-of-type open disabled checked empty not is where has host scope`);
+  last-of-type only-of-type open disabled not is where has host scope`);
 
 const NTH_PSEUDO_CLASSES = words("nth-child nth-last-child nth-of-type nth-last-of-type");
 const PSEUDO_ELEMENTS = words("before after marker placeholder first-line first-letter selection");
@@ -115,7 +115,10 @@ const ALLOWED_PROPERTIES = words(`
   scroll-behavior scroll-margin scroll-margin-top scroll-margin-bottom scroll-snap-type scroll-snap-align
   scroll-snap-stop overscroll-behavior touch-action -webkit-tap-highlight-color appearance -webkit-appearance
   fill fill-opacity stroke stroke-width stroke-opacity stroke-dasharray stroke-dashoffset stroke-linecap
-  stroke-linejoin stop-color stop-opacity vector-effect`);
+  stroke-linejoin stop-color stop-opacity vector-effect
+  appearance -webkit-appearance -webkit-backdrop-filter -webkit-tap-highlight-color backdrop-filter color-scheme
+  container container-name container-type isolation will-change touch-action scroll-behavior scroll-snap-align
+  scroll-snap-stop scroll-snap-type overscroll-behavior overscroll-behavior-x overscroll-behavior-y`);
 
 const ALLOWED_FUNCTIONS = words(`
   var calc min max clamp round mod rem abs sign
@@ -125,7 +128,9 @@ const ALLOWED_FUNCTIONS = words(`
   skew skewx skewy matrix matrix3d perspective
   cubic-bezier steps linear
   blur brightness contrast drop-shadow grayscale hue-rotate invert opacity saturate sepia
-  repeat minmax fit-content inset circle ellipse polygon path url image-set -webkit-image-set attr counter counters env`);
+  repeat minmax fit-content inset circle ellipse polygon url image-set -webkit-image-set env scroll view`);
+/** env() only reads the safe-area insets. */
+const SAFE_ENV_VARS = words("safe-area-inset-top safe-area-inset-right safe-area-inset-bottom safe-area-inset-left");
 const IMAGE_SET_FUNCTIONS = words("image-set -webkit-image-set");
 /** Properties where url() and image-set() may appear when urlsOnlyInImageProperties is on. */
 const IMAGE_PROPERTIES = words(`background background-image list-style list-style-image border-image border-image-source
@@ -136,11 +141,13 @@ const COUNTER_STYLES = words(`decimal decimal-leading-zero lower-roman upper-rom
 /** px per unit for absolute lengths. */
 const ABSOLUTE_UNITS: Record<string, number> = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
 
-const NO_VAR_PROPERTIES = words("content quotes position z-index cursor filter clip-path display visibility pointer-events");
+const NO_VAR_PROPERTIES = words(`content quotes position z-index cursor filter backdrop-filter -webkit-backdrop-filter clip-path
+  display visibility pointer-events list-style list-style-type text-overflow`);
 const PROTECTED_NO_VAR_PROPERTIES = words("opacity transform scale width height max-width max-height min-width min-height font-size overflow overflow-x overflow-y");
 const STRING_PROPERTIES = words("font font-family font-feature-settings font-variation-settings grid grid-template grid-template-areas");
 const CONTENT_KEYWORDS = words("none normal open-quote close-quote no-open-quote no-close-quote");
-const ALLOWED_POSITIONS = words("static relative absolute sticky initial inherit unset revert");
+const ALLOWED_POSITIONS = words("static relative absolute sticky initial inherit unset revert revert-layer");
+const HOOKS_POSITIONS = words("static relative absolute initial inherit unset revert revert-layer");
 
 const MEDIA_TYPES = words("all screen print");
 const MEDIA_FEATURES = words(`
@@ -159,7 +166,8 @@ const KEYFRAME_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/;
 const RESERVED_ANIMATION_NAMES = words("none initial inherit unset revert revert-layer default");
 const CUSTOM_PROP_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
 const PLAIN_NAME_RE = /^-?[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;
-const SAFE_ATTR_SELECTOR_RE = /^(?:data-[a-z0-9-]{1,48}|aria-[a-z-]{2,32}|open|hidden|role|lang|dir|disabled|checked|name|type|href|slot)$/;
+/** Attribute names a selector may test besides the page's own data-<prefix>-* attributes. */
+const SAFE_ATTR_SELECTOR_RE = /^(?:aria-[a-z]{2,30}|open|hidden|role|lang|dir)$/;
 const FONT_SHORTHAND_KEYWORDS = words(`
   normal italic oblique small-caps bold bolder lighter caption icon menu message-box small-caption status-bar
   xx-small x-small small medium large x-large xx-large xxx-large larger smaller ultra-condensed extra-condensed
@@ -272,6 +280,7 @@ interface SanitizerCtx<TContext> {
   hooks: Set<string> | null;
   refusedFunctions: Set<string>;
   positions: Set<string>;
+  attrNameOk: (name: string) => boolean;
   err: (node: PlainNode | null | undefined, code: string, params?: IssueParams) => void;
   warn: (node: PlainNode | null | undefined, code: string, params?: IssueParams) => void;
 }
@@ -307,7 +316,11 @@ function makeCtx<TContext>(
       return list ? new Set(list.map((c) => c.replace(/^\./, ""))) : null;
     })(),
     refusedFunctions: new Set((spec.css.refusedFunctions ?? []).map((f) => f.toLowerCase())),
-    positions: spec.css.allowedPositions ? new Set(spec.css.allowedPositions.map((p) => p.toLowerCase())) : ALLOWED_POSITIONS,
+    attrNameOk: (name: string) =>
+      spec.css.attributeSelectorNames
+        ? spec.css.attributeSelectorNames.test(name)
+        : SAFE_ATTR_SELECTOR_RE.test(name) || spec.allBehaviourPrefixes.some((p) => name.startsWith(`data-${p}-`) && /^[a-z-]{2,30}$/.test(name.slice(p.length + 6))),
+    positions: ALLOWED_POSITIONS,
     err(node, code, params) {
       if (this.errors.length >= DEFAULTS.errors) {
         if (!this.tooManyErrors) {
@@ -331,6 +344,8 @@ function makeCtx<TContext>(
       this.warnings.push(createIssue(code, line, column, enMessage(code, params), params));
     },
   };
+  if (spec.css.allowedPositions) s.positions = new Set(spec.css.allowedPositions.map((p) => p.toLowerCase()));
+  else if (s.hooks) s.positions = HOOKS_POSITIONS;
   return s;
 }
 
@@ -395,7 +410,7 @@ function checkFontFamily<TContext>(node: PlainNode, tokens: PlainNode[], s: Sani
 }
 
 function checkContentValue<TContext>(decl: PlainNode, tokens: PlainNode[], s: SanitizerCtx<TContext>): boolean {
-  const strict = s.spec.css.contentStrings === false;
+  const strict = s.spec.css.contentStrings !== true;
   let functions = 0;
   for (const t of tokens) {
     if (t.type === "WhiteSpace") continue;
@@ -493,6 +508,17 @@ function checkValueNodes<TContext>(
       if (hasEscape(fn) || !ALLOWED_FUNCTIONS.has(fn) || s.refusedFunctions.has(fn)) {
         s.err(n, "function-not-allowed", { name: fn });
         return false;
+      }
+      if (fn === "env") {
+        const ref = listChildren(n).find((c) => c.type !== "WhiteSpace");
+        if (ref?.type !== "Identifier" || !SAFE_ENV_VARS.has(String(ref.name ?? "").toLowerCase())) {
+          s.err(n, "function-not-allowed", { name: fn });
+          return false;
+        }
+        const rest = listChildren(n).slice(listChildren(n).indexOf(ref) + 1);
+        const comma = rest.findIndex((c) => c.type === "Operator" && String(c.value) === ",");
+        if (comma !== -1 && !checkValueNodes(decl, prop, rest.slice(comma + 1), opts, s)) return false;
+        continue;
       }
       if (IMAGE_SET_FUNCTIONS.has(fn)) {
         if (!opts.allowUrl) {
@@ -616,7 +642,7 @@ function cleanDeclaration<TContext>(
       prop,
       tokens,
       {
-        allowUrl: !s.spec.css.urlsOnlyInImageProperties || isCustomProp || IMAGE_PROPERTIES.has(prop),
+        allowUrl: s.spec.css.urlsOnlyInImageProperties === false || isCustomProp || IMAGE_PROPERTIES.has(prop),
         allowString: isCustomProp || STRING_PROPERTIES.has(prop),
         allowVar,
         targetsProtectedSlot: opts.targetsProtectedSlot,
@@ -734,6 +760,14 @@ function cleanBlock<TContext>(
   return kept;
 }
 
+/** An attribute test's value is a plain string or name of at most 100 characters, without escapes. */
+function attrValueOk(n: PlainNode): boolean {
+  const v = n.value as PlainNode | null | undefined;
+  if (!v) return true;
+  const raw = String(v.type === "String" ? v.value ?? "" : v.name ?? "");
+  return (v.type === "String" || v.type === "Identifier") && !hasEscape(raw) && raw.length <= 100;
+}
+
 function checkSimpleSelector<TContext>(
   n: PlainNode,
   opts: { inNot: boolean; last: boolean },
@@ -787,7 +821,7 @@ function checkSimpleSelector<TContext>(
     case "AttributeSelector": {
       const attrNode = n.name as PlainNode | undefined;
       const attrName = String(attrNode?.name ?? "").toLowerCase();
-      const allowedAttr = s.hooks ? attrName === "open" && !n.matcher && !n.flags : (s.spec.css.attributeSelectorNames ?? SAFE_ATTR_SELECTOR_RE).test(attrName);
+      const allowedAttr = s.hooks ? attrName === "open" && !n.matcher && !n.flags : s.attrNameOk(attrName) && !n.flags && attrValueOk(n);
       if (hasEscape(attrName) || !allowedAttr) {
         s.err(n, "selector-attr", { name: attrName });
         return { ok: false, protectedHit: false };
@@ -813,7 +847,7 @@ function checkSimpleSelector<TContext>(
         return { ok: true, protectedHit: false };
       }
       if (NTH_PSEUDO_CLASSES.has(name)) return { ok: true, protectedHit: false };
-      if (name === "has" && s.spec.css.allowHas === false) {
+      if (name === "has" && s.spec.css.allowHas !== true) {
         s.err(n, "selector-has");
         return { ok: false, protectedHit: false };
       }

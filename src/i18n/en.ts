@@ -114,6 +114,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "link-contact": "Email and phone links are not part of a page ({href}). {hint}",
   "markdown-link": "Markdown line {line}: {url} is not on the page. The markdown links only to addresses the page itself links to.",
   "markdown-contact": "Markdown line {line}: email and phone links are not part of a page, not in the markdown either. {hint}",
+  "data-attribute-dropped": "{attr} does nothing and was left out. Behaviours use data-{prefix}-….",
   "content-not-allowed": "This content value is not allowed.",
 
   // Protected slot anti-hiding

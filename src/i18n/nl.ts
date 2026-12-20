@@ -114,6 +114,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "link-contact": "Links naar e-mail en telefoon horen niet op een pagina ({href}). {hint}",
   "markdown-link": "Markdown regel {line}: {url} staat niet op de pagina. De markdown linkt alleen naar adressen waar de pagina zelf naar linkt.",
   "markdown-contact": "Markdown regel {line}: e-mail en telefoon horen niet op een pagina, ook niet in de markdown. {hint}",
+  "data-attribute-dropped": "{attr} doet niets en is weggelaten. Gedragingen gebruiken data-{prefix}-….",
   "content-not-allowed": "Deze content-waarde is niet toegestaan.",
 
   // Protected slot anti-hiding

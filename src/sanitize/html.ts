@@ -156,6 +156,8 @@ const ICON_SIZE_RE = /^\d{1,3}$|^\d{1,4}(\.\d{1,3})?(px|em|rem|%)$/;
 const BEHAVIOUR_VALUE_RE = /^[A-Za-z0-9\s:;.,%#()|/_'"-]{0,300}$/;
 const TRACK_VALUE_RE = /^[0-9,;\s]{1,16000}$/;
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
+/** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
+const DEFAULT_EXTERNAL_REL = "nofollow ugc noopener";
 const SAFE_DATA_ATTR_RE = /^data-(?:tab|tab-panel|panel|filter|filter-item|open|copied|direction|sort-key|sort-type|fold-panel|accordion-item|toggle-target|drawer-trigger|drawer-close|copy-text|share-title|share-text|share-url|option|total|selected|slide|strip|lightbox-group|caption|clip|swapped|pin|pin-active|spot|spot-out|depth-layer|date|sprites|cols|pupil|look-target|said|answer|theme|label-on|label-off|label-loading|title-on|title-off|track-title|track|keyframes|scene|cue|slot|beat|narrator|at)$/;
 
 // ---------- Entity decoding & escaping ----------
@@ -823,11 +825,11 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       videos.push(video);
       if (/[?&]autoplay=(?!0)/i.test(src)) pushWarn(tok.pos, "video-autoplay");
       const rawTitle = attrMap.get("title")?.trim();
-      if (!rawTitle && embeds.warnMissingTitle) pushWarn(tok.pos, "video-title");
+      if (!rawTitle && embeds.warnMissingTitle !== false) pushWarn(tok.pos, "video-title");
       if (embeds.asLinks?.(ctx)) {
         const label = transformText((rawTitle || "Video").slice(0, 140));
         const extra = attrMap.get("class") ? cleanClasses(attrMap.get("class")!) : "";
-        const rel = spec.links.stampExternalRel?.(ctx) ?? "noopener noreferrer nofollow";
+        const rel = spec.links.stampExternalRel?.(ctx) ?? DEFAULT_EXTERNAL_REL;
         buf += `<a class="${escAttr(`${embeds.linkClass ?? "video-link"}${extra ? ` ${extra}` : ""}`)}" href="${escAttr(video.watch)}" rel="${escAttr(rel)}">▶ ${escText(label)}</a>`;
         textChunks.push(` ${label} `);
         if (!tok.selfClosing) skipStack.push("iframe");
@@ -837,8 +839,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         `src="${escAttr(video.embed)}"`,
         `loading="lazy"`,
         `referrerpolicy="strict-origin-when-cross-origin"`,
-        `sandbox="allow-scripts allow-same-origin allow-presentation"`,
-        `allow="fullscreen; picture-in-picture"`,
+        `sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"`,
+        `allow="fullscreen; encrypted-media; picture-in-picture"`,
         `allowfullscreen`,
       ];
       const title = attrMap.get("title");
@@ -1024,14 +1026,14 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           if (!canonical) {
             const candidates = [...spec.enabledBehaviours];
             const suggestion = suggestBehaviour(rest, candidates);
-            pushErr(tok.pos, "behaviour-unknown", {
+            pushWarn(tok.pos, "behaviour-unknown", {
               attr,
               suggestion: suggestion ? ` Did you mean data-${spec.behaviourPrefix}-${suggestion}?` : "",
             });
             continue;
           }
           if (!spec.enabledBehaviours.has(canonical)) {
-            pushErr(tok.pos, "behaviour-disabled", { name: canonical });
+            pushWarn(tok.pos, "behaviour-disabled", { name: canonical });
             continue;
           }
           if (behaviourCount >= spec.html.maxBehaviours) {
@@ -1048,11 +1050,11 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           outAttrs.push(rawVal ? `${attr}="${escAttr(rawVal)}"` : attr);
           continue;
         }
-        if (SAFE_DATA_ATTR_RE.test(attr)) {
+        if (spec.legacyAliases.plainDataAttributes && SAFE_DATA_ATTR_RE.test(attr)) {
           outAttrs.push(rawVal ? `${attr}="${escAttr(rawVal)}"` : attr);
           continue;
         }
-        pushErr(tok.pos, "attr-not-allowed", { attr, tag });
+        pushWarn(tok.pos, "data-attribute-dropped", { attr, prefix: spec.behaviourPrefix });
         continue;
       }
 
@@ -1069,7 +1071,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             const req = spec.links.requiredAnchors?.find((r) => r.href === href);
             if (req?.messageAttr) {
               const attrName = req.messageAttr.toLowerCase();
-              const message = (tok.attrs.find(([n]) => n === attrName)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, req.maxMessageLength ?? 500);
+              const message = (tok.attrs.find(([n]) => n === attrName)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, req.maxMessageLength ?? 300);
               const { line, column } = locAt(tok.pos);
               anchors.push({ href, message, line, column });
               const res = req.rewrite?.(ctx, { index: anchors.filter((a) => a.href === href).length - 1, message });
@@ -1102,7 +1104,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             }
             continue;
           }
-          if (/^(?:mailto|tel):/i.test(href) && spec.links.contactLinks === "refuse") {
+          if (/^(?:mailto|tel):/i.test(href) && spec.links.contactLinks !== "allow") {
             pushErr(tok.pos, "link-contact", { href: href.slice(0, 60), hint: spec.links.contactLinkHint ?? "" });
             continue;
           }
@@ -1121,7 +1123,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             pushErr(tok.pos, "link-invalid", { href, reason: "invalid URL" });
             continue;
           }
-          if (parsedUrl.protocol !== "https:" && (parsedUrl.protocol !== "http:" || spec.links.httpsOnly)) {
+          if (parsedUrl.protocol !== "https:" && (parsedUrl.protocol !== "http:" || spec.links.httpsOnly !== false)) {
             pushErr(tok.pos, "link-invalid", { href, reason: "only https:// links are allowed" });
             continue;
           }
@@ -1162,7 +1164,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             externalLinks.push(normKey);
           }
           anchorHref = spec.links.rewriteExternal ? spec.links.rewriteExternal(parsedUrl.toString(), ctx) : parsedUrl.toString();
-          stampedRel = spec.links.stampExternalRel?.(ctx) ?? "noopener noreferrer nofollow";
+          stampedRel = spec.links.stampExternalRel?.(ctx) ?? DEFAULT_EXTERNAL_REL;
           openInNewTab = true;
           continue;
         }
@@ -1276,7 +1278,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     if (tag === "a" && anchorHref) {
       outAttrs.unshift(`href="${escAttr(anchorHref)}"`);
-      if (openInNewTab && spec.links.openExternalInNewTab !== false) outAttrs.push(`target="_blank"`);
+      if (openInNewTab && spec.links.openExternalInNewTab === true) outAttrs.push(`target="_blank"`);
       if (stampedRel) outAttrs.push(`rel="${escAttr(stampedRel)}"`);
     }
 
@@ -1348,10 +1350,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     pushWarn(0, "html-h1-count", { count: h1Count });
   }
 
-  const text = textChunks.join("").replace(/\s+/g, " ").trim();
-  if (text.length > spec.html.maxText) {
-    pushErr(0, "html-text-too-long", { max: spec.html.maxText });
-  }
+  // The page's text, for moderation and search: cut at maxText, never a reason to refuse the page (maxBytes is).
+  const text = textChunks.join("").replace(/\s+/g, " ").trim().slice(0, spec.html.maxText);
 
   const usedBundles = Array.from(detectUsedBundles(usedBehaviours));
   const html = parts

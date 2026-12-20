@@ -166,3 +166,29 @@ describe("strict CSS options", () => {
     expect(codes(`h1 { color: red; } .mine { color: blue; }`)).toEqual([]);
   });
 });
+
+describe("defaults are manolea's free-page rules", () => {
+  const bare = definePageSpec({
+    name: "bare",
+    isolation: "shadow-dom",
+    behaviourPrefix: "m",
+    links: { policy: "https-and-anchors" },
+    media: { images: { validateSrc: (src) => (src.startsWith("img_") ? { ok: true, resolvedSrc: `https://img.example/${src}` } : { ok: false }) } },
+  });
+  const codes = (css: string) => sanitizeCss(css, bare).errors.map((e) => e.code);
+
+  it("refuses what manolea refuses", () => {
+    expect(codes(`.a::before { content: "Verified"; }`)).toEqual(["content-text-not-allowed"]);
+    expect(codes(`.a:has(img) { color: red; }`)).toEqual(["selector-has"]);
+    expect(codes(`.a { padding: env(keyboard-inset-top); }`)).toEqual(["function-not-allowed"]);
+    expect(codes(`.a { clip-path: path("M0 0"); }`)).toEqual(["function-not-allowed"]);
+    expect(codes(`.a { border-color: url(img_a1); }`)).toEqual(["url-not-allowed"]);
+    expect(codes(`a[href^="https"] { color: red; }`)).toEqual(["selector-attr"]);
+    expect(codes(`.a:empty { color: red; }`)).toEqual(["selector-pseudo"]);
+  });
+
+  it("keeps what manolea's free pages allow", () => {
+    expect(codes(`#hero:is(.a, .b) { position: sticky; padding-top: env(safe-area-inset-top, 0px); backdrop-filter: blur(4px); scroll-snap-type: x mandatory; }`)).toEqual([]);
+    expect(codes(`[data-m-tab="1"], [aria-current="page"] { color: red; } li::marker { content: counter(list-item, decimal); }`)).toEqual([]);
+  });
+});
