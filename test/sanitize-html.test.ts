@@ -188,3 +188,31 @@ describe("sanitizeHtml", () => {
     expect(res.html).not.toContain("<animate");
   });
 });
+
+describe("icon size and behaviour child attributes", () => {
+  const minimal = definePageSpec({
+    name: "minimal",
+    isolation: "shadow-dom",
+    behaviourPrefix: "dv",
+    enabledBehaviours: [],
+    customBehaviours: [{ name: "lens" }],
+    iconTag: "dv-icon",
+    links: { policy: "https-and-anchors" },
+    media: { images: { validateSrc: () => ({ ok: false }) } },
+  });
+
+  it("keeps a valid icon size and reports an invalid one", () => {
+    const ok = sanitizeHtml(`<dv-icon name="lucide:camera" size="20"></dv-icon><dv-icon name="lucide:star" size="1.5em"></dv-icon>`, minimal);
+    expect(ok.icons.map((i) => i.size)).toEqual(["20", "1.5em"]);
+    const bad = sanitizeHtml(`<dv-icon name="lucide:camera" size="calc(1px)"></dv-icon>`, minimal);
+    expect(bad.errors.map((e) => e.code)).toContain("icon-size-invalid");
+    expect(bad.icons[0]?.size).toBeUndefined();
+  });
+
+  it("allows child attributes only for enabled behaviours", () => {
+    const r = sanitizeHtml(`<div data-dv-lens="systems" data-dv-tab="a" data-dv-panel="b">x</div>`, minimal);
+    expect(r.html).toContain('data-dv-lens="systems"');
+    expect(r.html).not.toContain("data-dv-tab");
+    expect(r.html).not.toContain("data-dv-panel");
+  });
+});

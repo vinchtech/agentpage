@@ -39,6 +39,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   // Icons & slots
   "icon-invalid": "Ongeldige icoonnaam \"{name}\". Gebruik \"set:icon\" (bijv. lucide:rocket).",
   "icon-unknown": "Onbekend icoon \"{name}\".",
+  "icon-size-invalid": "Icoongrootte \"{size}\" klopt niet: gebruik een getal in pixels (20) of een lengte zoals 1.5em.",
   "icon-set-not-allowed": "De iconenset \"{set}\" is niet toegestaan.",
   "icon-too-many": "Te veel iconen (maximaal {max}).",
   "slot-unknown": "Onbekend slot \"{name}\".",

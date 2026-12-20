@@ -4,8 +4,6 @@
 import type { z } from "zod";
 import {
   BEHAVIOUR_CATALOG,
-  BEHAVIOUR_CHILD_ATTRS,
-  BEHAVIOUR_LABEL_ATTRS,
   DEFAULT_BEHAVIOUR_PREFIX,
   behavioursInBundles,
   type BehaviourBundle,
@@ -256,8 +254,9 @@ export function definePageSpec<TContext = Record<string, unknown>>(
   );
 
   const customBehaviours = new Map<string, CustomBehaviourDef>();
-  const allowedChildAttrs = new Set<string>(BEHAVIOUR_CHILD_ATTRS);
-  const allowedLabelAttrs = new Set<string>(BEHAVIOUR_LABEL_ATTRS);
+  // Child/label attributes are allowed only for behaviours this spec enables (filled in below).
+  const allowedChildAttrs = new Set<string>();
+  const allowedLabelAttrs = new Set<string>();
 
   for (const cb of input.customBehaviours ?? []) {
     const key = cb.name.toLowerCase();

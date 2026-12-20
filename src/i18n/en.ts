@@ -39,6 +39,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   // Icons & slots
   "icon-invalid": "Invalid icon name \"{name}\". Use \"set:icon\" (e.g. lucide:rocket).",
   "icon-unknown": "Unknown icon \"{name}\".",
+  "icon-size-invalid": "Icon size \"{size}\" is invalid: use a pixel number (20) or a length such as 1.5em.",
   "icon-set-not-allowed": "Icon set \"{set}\" is not allowed.",
   "icon-too-many": "Too many icons (maximum {max}).",
   "slot-unknown": "Unknown slot \"{name}\".",

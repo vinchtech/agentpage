@@ -24,6 +24,8 @@ import { parseVideoUrl, type VideoEmbed } from "./video.js";
 export interface IconUse {
   set: string;
   name: string;
+  /** Optional size: a pixel number (`20`) or a length (`1.5em`, `24px`, `50%`). */
+  size?: string;
   label?: string;
   classes?: string;
   line: number;
@@ -140,6 +142,7 @@ const SILENT_IGNORED_ATTRS = words("xmlns xmlns:xlink version target rel");
 const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const CLASS_RE = /^-?[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const ICON_NAME_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const ICON_SIZE_RE = /^\d{1,3}$|^\d{1,4}(\.\d{1,3})?(px|em|rem|%)$/;
 const BEHAVIOUR_VALUE_RE = /^[A-Za-z0-9\s:;.,%#()|/_'"-]{0,300}$/;
 const TRACK_VALUE_RE = /^[0-9,;\s]{1,16000}$/;
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
@@ -670,6 +673,11 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         } else if (spec.icons.hasIcon && !spec.icons.hasIcon(set, iconName)) {
           pushErr(tok.pos, "icon-unknown", { name: rawName });
         } else {
+          const rawSize = attrMap.get("size")?.trim();
+          if (rawSize !== undefined && rawSize !== "" && !ICON_SIZE_RE.test(rawSize)) {
+            pushErr(tok.pos, "icon-size-invalid", { size: rawSize.slice(0, 20) });
+          }
+          const size = rawSize && ICON_SIZE_RE.test(rawSize) ? rawSize : undefined;
           const rawLabel = attrMap.get("label");
           const label = rawLabel ? transformText(rawLabel.slice(0, 120)) : undefined;
           const classes = attrMap.get("class") ? cleanClasses(attrMap.get("class")!) : undefined;
@@ -678,6 +686,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           const iconUse: IconUse = {
             set,
             name: iconName,
+            ...(size ? { size } : {}),
             ...(label ? { label } : {}),
             ...(classes ? { classes } : {}),
             line,
