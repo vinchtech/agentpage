@@ -63,6 +63,8 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   allowedDomains?: readonly string[];
   /** Canonical external destination resolver for "single-destination" policy. */
   getCanonicalUrl?: (ctx: TContext) => string | null;
+  /** Open external links in a new tab with `target="_blank"` (default true). */
+  openExternalInNewTab?: boolean;
   /** Dynamic `rel` stamper for allowed external links (e.g. Shippibility outbound rel policy). */
   stampExternalRel?: (ctx: TContext) => string;
   /** Required anchor links such as `#visit` or `#contact`. */

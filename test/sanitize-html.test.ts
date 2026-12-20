@@ -197,8 +197,13 @@ describe("icon size and behaviour child attributes", () => {
     enabledBehaviours: [],
     customBehaviours: [{ name: "lens", valuePattern: /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/ }],
     iconTag: "dv-icon",
-    links: { policy: "https-and-anchors" },
+    links: { policy: "https-and-anchors", openExternalInNewTab: false, stampExternalRel: () => "nofollow ugc noopener" },
     media: { images: { validateSrc: () => ({ ok: false }) } },
+  });
+
+  it("can keep external links in the same tab with a host rel", () => {
+    const r = sanitizeHtml(`<a href="https://example.com">x</a>`, minimal);
+    expect(r.html).toBe(`<a href="https://example.com/" rel="nofollow ugc noopener">x</a>`);
   });
 
   it("keeps a valid icon size and reports an invalid one", () => {

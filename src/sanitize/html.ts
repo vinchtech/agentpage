@@ -1232,7 +1232,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     if (tag === "a" && anchorHref) {
       outAttrs.unshift(`href="${escAttr(anchorHref)}"`);
-      if (openInNewTab) outAttrs.push(`target="_blank"`);
+      if (openInNewTab && spec.links.openExternalInNewTab !== false) outAttrs.push(`target="_blank"`);
       if (stampedRel) outAttrs.push(`rel="${escAttr(stampedRel)}"`);
     }
 
