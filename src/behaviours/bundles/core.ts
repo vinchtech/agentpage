@@ -42,7 +42,8 @@ export const tabs: BehaviourFn = (el, _raw, ctx) => {
     listParent.classList.add("ap-b-tablist");
   }
 
-  const keyFor = (node: Element, idx: number, attr: string) => ctx.getChildAttr(node, attr) ?? String(idx);
+  // A tab or panel written without a value (data-b-tab) pairs by position.
+  const keyFor = (node: Element, idx: number, attr: string) => ctx.getChildAttr(node, attr)?.trim() || String(idx);
 
   const select = (idx: number, focus = false) => {
     const activeHead = heads[idx];
@@ -58,7 +59,7 @@ export const tabs: BehaviourFn = (el, _raw, ctx) => {
     });
     altPanels.forEach((p, i) => {
       p.setAttribute("role", "tabpanel");
-      const pKey = ctx.getChildAttr(p, "tab-panel") ?? ctx.getChildAttr(p, "panel") ?? String(i);
+      const pKey = ctx.getChildAttr(p, "tab-panel")?.trim() || ctx.getChildAttr(p, "panel")?.trim() || String(i);
       const match = pKey === activeKey || (activeKey === String(idx) && i === idx);
       p.hidden = !match;
     });

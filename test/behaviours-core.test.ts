@@ -201,3 +201,17 @@ describe("host-named prefix", () => {
     expect(seen).toEqual(["named:dv", "canonical:dv"]);
   });
 });
+
+describe("tabs without values", () => {
+  it("pairs valueless tabs and panels by position", () => {
+    document.body.innerHTML = "";
+    const rt = createBehaviourRuntime({ reducedMotion: true });
+    rt.registerMany(CORE_BEHAVIOURS);
+    const { shadow, host } = makeShadow(`<div data-b-tabs><div><button data-b-tab>A</button><button data-b-tab>B</button></div><section data-b-tab-panel>1</section><section data-b-tab-panel>2</section></div>`);
+    rt.mountRoot(shadow, host);
+    const panels = Array.from(shadow.querySelectorAll<HTMLElement>("[data-b-tab-panel]"));
+    expect(panels.map((p) => p.hidden)).toEqual([false, true]);
+    shadow.querySelectorAll<HTMLElement>("[data-b-tab]")[1]!.click();
+    expect(panels.map((p) => p.hidden)).toEqual([true, false]);
+  });
+});
