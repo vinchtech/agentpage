@@ -19,6 +19,11 @@ export interface CopyAssetsOptions {
   nodeModulesDir?: string;
   /** Base URL prefix for generated `@font-face` rules (default: `"/fonts"`). */
   fontBasePath?: string;
+  /**
+   * Also write every built icon name, per set, as JSON `{ "<set>": "name name …" }` to this file, so a
+   * server can refuse an unknown icon (`icons.hasIcon`) without fetching a chunk.
+   */
+  iconNamesOut?: string;
 }
 
 export interface CopyAssetsResult {
@@ -26,6 +31,7 @@ export interface CopyAssetsResult {
   copiedFonts: number;
   fontCssPath?: string;
   builtIconSets: Record<string, { icons: number; chunks: number; skipped: number }>;
+  iconNamesPath?: string;
   missing: string[];
 }
 
@@ -110,6 +116,7 @@ export function copyAssets(opts: CopyAssetsOptions): CopyAssetsResult {
   // 3. Build safety-filtered hashed Iconify chunks.
   if (opts.icons && opts.icons.length > 0) {
     const iconsOut = join(out, "icons");
+    const iconNames: Record<string, string> = {};
     mkdirSync(iconsOut, { recursive: true });
     for (const prefix of opts.icons) {
       const setDef = CURATED_ICON_SETS.find((s) => s.prefix === prefix);
@@ -167,6 +174,13 @@ export function copyAssets(opts: CopyAssetsOptions): CopyAssetsResult {
         writeFileSync(join(setDir, `${i}.json`), JSON.stringify(chunk));
       });
       result.builtIconSets[prefix] = { icons: Object.keys(icons).length, chunks: setDef.chunks, skipped };
+      iconNames[prefix] = Object.keys(icons).sort().join(" ");
+    }
+    if (opts.iconNamesOut) {
+      const namesPath = resolve(opts.iconNamesOut);
+      mkdirSync(dirname(namesPath), { recursive: true });
+      writeFileSync(namesPath, JSON.stringify(iconNames));
+      result.iconNamesPath = namesPath;
     }
   }
 

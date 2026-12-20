@@ -592,16 +592,16 @@ function cleanDeclaration<TContext>(
   const isCustomProp = rawProp.startsWith("--");
   const prop = isCustomProp ? rawProp : rawProp.toLowerCase();
 
-  if (opts.hostOnly) {
-    if (!isCustomProp || !CUSTOM_PROP_RE.test(prop)) {
-      s.err(decl, "host-custom-prop-only");
-      return false;
-    }
-  } else if (isCustomProp) {
+  if (opts.hostOnly && (!isCustomProp || !CUSTOM_PROP_RE.test(prop))) {
+    s.err(decl, "host-custom-prop-only");
+    return false;
+  }
+  if (isCustomProp) {
     if (!CUSTOM_PROP_RE.test(prop)) {
       s.err(decl, "property-not-allowed", { prop });
       return false;
     }
+    // Unknown host variables are refused wherever they are set, :host included.
     if (
       s.spec.css.strictHostVariables &&
       s.spec.css.hostVariablePrefix &&

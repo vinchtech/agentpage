@@ -3,6 +3,12 @@
 // batched call, wraps HTMX-interactive slots inside `<div class="ap-slot-live" data-slot-live="true">`,
 // tracks `placedSlots` + `omittedFallbackSlots`, and emits either a Declarative Shadow DOM host
 // or separate scoped HTML + CSS for host apps like cmsfor.app.
+//
+// Shadow-dom mode: the host resets every inherited property (`all:initial`) and contains paint, so
+// nothing of the host page leaks in and nothing of the page can cover the host page. `@font-face`
+// goes before the host, in the document: browsers ignore it inside a shadow root. A host with its
+// own behaviour prefix names it on the host element (`data-agentpage-prefix`), so the shared
+// runtime bundles find its attributes. `behaviourScripts` writes the script tags for `usedBundles`.
 import type { BehaviourBundle } from "../behaviours/manifest.js";
 import type { Issue, IssueFormatter } from "../i18n/index.js";
 import {
@@ -14,6 +20,7 @@ import {
   type SlotUse,
   type TocEntry,
 } from "../sanitize/index.js";
+import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 import type { PageSpec, SlotFallback } from "../spec/index.js";
 
 export interface RenderPageInput {
@@ -58,6 +65,8 @@ export interface OmittedFallbackSlot {
 export interface RenderPageResult {
   /** Final HTML fragment (Shadow DOM host wrapper in shadow-dom mode, or scoped container in scoped-css mode). */
   html: string;
+  /** Trusted `@font-face` CSS for the used fonts (shadow-dom mode places it in a `<style>` before the host). */
+  fontCss: string;
   /** Sanitized stylesheet (without `<style>` tags). Useful for scoped-css hosts emitting `<style>` in `<head>`. */
   css: string;
   /** Inner body HTML with slots/icons expanded (no host wrapper). */
@@ -175,11 +184,11 @@ export async function renderPage<TContext = Record<string, unknown>>(
     }
   }
 
+  // Theme values go through the same CSS sanitizer as the author's CSS (no url() to elsewhere, no
+  // unknown host variables), so a stored theme can never carry more than the page CSS may.
   const themeDecl = serializeThemeVars(input.themeVars);
   const themeRule = themeDecl
-    ? spec.isolation === "shadow-dom"
-      ? `:host{${themeDecl}}`
-      : `.${scopeClass}{${themeDecl}}`
+    ? sanitizeCss(`:host{${themeDecl}}`, spec, { context: ctx, scopeClass, formatter: options.formatter }).css
     : "";
   const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
   const fullCss = [options.baseCss ?? "", themeRule, fontCss, c.css].filter(Boolean).join("\n");
@@ -194,11 +203,13 @@ export async function renderPage<TContext = Record<string, unknown>>(
     const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleTag(options.baseCss)}</style>` : "";
     const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleTag(themeRule)}</style>` : "";
     const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleTag(fontCss)}</style>` : "";
+    const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
     const customStyleTag = c.css ? `<style data-ap-custom>${escStyleTag(c.css)}</style>` : "";
     const bundlesAttr = h.usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(h.usedBundles.join(","))}"` : "";
     html =
-      `<div class="ap-host" data-agentpage="true"${bundlesAttr} style="contain:paint;isolation:isolate;position:relative;z-index:0">` +
-      `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${fontStyleTag}${customStyleTag}${rootDiv}</template>` +
+      fontStyleTag +
+      `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
+      `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${customStyleTag}${rootDiv}</template>` +
       `</div>`;
   } else {
     html = rootDiv;
@@ -206,6 +217,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
 
   return {
     html,
+    fontCss,
     css: fullCss,
     bodyHtml,
     placedSlots,
@@ -222,4 +234,15 @@ export async function renderPage<TContext = Record<string, unknown>>(
     htmlErrors: h.errors,
     cssErrors: c.errors,
   };
+}
+
+/**
+ * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
+ * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
+ */
+export function behaviourScripts(bundles: readonly BehaviourBundle[], basePath = "/js"): string {
+  if (!bundles.length) return "";
+  const base = basePath.replace(/\/+$/, "");
+  const order: BehaviourBundle[] = ["core", ...bundles.filter((b) => b !== "core")];
+  return order.map((b) => `<script src="${escAttr(`${base}/agentpage-${b}.js`)}" defer></script>`).join("\n");
 }

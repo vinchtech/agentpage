@@ -10,14 +10,14 @@ export interface CuratedIconSet {
 }
 
 export const CURATED_ICON_SETS: readonly CuratedIconSet[] = [
-  { prefix: "lucide", name: "Lucide", license: "ISC", chunks: 8, style: "Outline, 24 px grid, 2 px stroke" },
-  { prefix: "tabler", name: "Tabler Icons", license: "MIT", chunks: 24, style: "Outline and filled, 24 px grid" },
-  { prefix: "ph", name: "Phosphor", license: "MIT", chunks: 40, style: "Six weights: regular, thin, light, bold, fill, duotone" },
-  { prefix: "heroicons", name: "Heroicons", license: "MIT", chunks: 6, style: "Outline, solid, mini, micro" },
-  { prefix: "ri", name: "Remix Icon", license: "Apache-2.0", chunks: 16, style: "Line and fill" },
-  { prefix: "material-symbols", name: "Material Symbols", license: "Apache-2.0", chunks: 64, style: "Filled, outline, rounded, sharp" },
-  { prefix: "bi", name: "Bootstrap Icons", license: "MIT", chunks: 8, style: "16 px grid, outline and fill" },
-  { prefix: "simple-icons", name: "Simple Icons", license: "CC0-1.0", chunks: 40, style: "Brand logos in one color" },
+  { prefix: "lucide", name: "Lucide", license: "ISC", chunks: 8, style: "Outline, 24 px grid, 2 px stroke. Example: lucide:camera, lucide:arrow-right" },
+  { prefix: "tabler", name: "Tabler Icons", license: "MIT", chunks: 24, style: "Outline (tabler:camera) and filled (tabler:camera-filled), 24 px grid" },
+  { prefix: "ph", name: "Phosphor", license: "MIT", chunks: 40, style: "Six weights as suffix: ph:camera (regular), ph:camera-thin, -light, -bold, -fill, -duotone" },
+  { prefix: "heroicons", name: "Heroicons", license: "MIT", chunks: 6, style: "Outline (heroicons:camera), solid (heroicons:camera-solid), mini 20 px (-20-solid), micro 16 px (-16-solid)" },
+  { prefix: "ri", name: "Remix Icon", license: "Apache-2.0", chunks: 16, style: "Line and fill as suffix: ri:camera-line, ri:camera-fill" },
+  { prefix: "material-symbols", name: "Material Symbols", license: "Apache-2.0", chunks: 64, style: "Google's icons: material-symbols:photo-camera (filled), -outline, -rounded, -sharp" },
+  { prefix: "bi", name: "Bootstrap Icons", license: "MIT", chunks: 8, style: "16 px grid, outline and -fill: bi:camera, bi:camera-fill" },
+  { prefix: "simple-icons", name: "Simple Icons", license: "CC0-1.0", chunks: 40, style: "Brand logos in one colour: simple-icons:instagram, simple-icons:linkedin. Logos stay their owners' trademarks: use them only to link to that brand" },
 ] as const;
 
 export const CURATED_ICON_PREFIXES: ReadonlySet<string> = new Set(CURATED_ICON_SETS.map((s) => s.prefix));
@@ -52,9 +52,9 @@ export type IconChunkEntry = readonly [body: string] | readonly [body: string, w
 
 const escAttr = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Render a validated icon chunk entry as a safe inline `<svg>` string. */
+/** Render a validated icon chunk entry as a safe inline `<svg>` string, sized by `size` (default 1em). */
 export function renderSvgIcon(
-  icon: Pick<IconUse, "set" | "name" | "label" | "classes">,
+  icon: Pick<IconUse, "set" | "name" | "label" | "classes" | "size">,
   entry: IconChunkEntry,
   defaultWidth = 24,
   defaultHeight = 24,
@@ -62,6 +62,7 @@ export function renderSvgIcon(
   const [body, w = defaultWidth, h = defaultHeight] = entry;
   if (!isSafeIconBody(body)) return "";
   const cls = icon.classes ? `ap-icon ${icon.classes}` : "ap-icon";
+  const dim = icon.size ? escAttr(icon.size) : "1em";
   const a11y = icon.label ? `role="img" aria-label="${escAttr(icon.label)}"` : `aria-hidden="true"`;
-  return `<svg class="${escAttr(cls)}" viewBox="0 0 ${w} ${h}" width="1em" height="1em" fill="none" ${a11y}>${body}</svg>`;
+  return `<svg class="${escAttr(cls)}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${dim}" height="${dim}" focusable="false" data-icon="${escAttr(`${icon.set}:${icon.name}`)}" ${a11y}>${body}</svg>`;
 }

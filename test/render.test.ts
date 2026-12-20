@@ -110,3 +110,31 @@ describe("renderPage", () => {
     expect(res.html).toContain('lang="en"');
   });
 });
+
+describe("renderPage shadow host", () => {
+  const spec = definePageSpec({
+    name: "host-sim",
+    isolation: "shadow-dom",
+    rootClass: "x-page",
+    behaviourPrefix: "x",
+    slots: {},
+    links: { policy: "https-and-anchors" },
+    media: { images: { validateSrc: () => ({ ok: false }) } },
+    fonts: { allowedFamilies: new Set(["Inter"]) },
+    css: { strictHostVariables: true, hostVariablePrefix: "--x-", allowedVariables: ["--x-bg"] },
+  });
+
+  it("names its prefix, puts @font-face before the host and sanitises the theme", async () => {
+    const r = await renderPage(
+      spec,
+      { html: "<div data-x-tabs><button data-x-tab>A</button><section data-x-tab-panel>1</section></div>", css: "p{font-family:Inter}", themeVars: { "--x-bg": "url(https://evil.example/t.png)", "--x-other": "red" } },
+      { fontFaceCss: (fonts) => fonts.map((f) => `@font-face{font-family:"${f}"}`).join("") },
+    );
+    expect(r.html).toContain('data-agentpage-prefix="x"');
+    expect(r.html).toContain("all:initial;display:block;contain:paint");
+    expect(r.html.indexOf("@font-face")).toBeLessThan(r.html.indexOf("<template"));
+    expect(r.html).not.toContain("evil.example");
+    expect(r.html).not.toContain("--x-other");
+    expect(r.usedBundles).toEqual(["core"]);
+  });
+});

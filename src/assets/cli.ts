@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// CLI: agentpage copy-assets --out=<dir> [--behaviours=all|core,media] [--fonts=all|inter,dm-sans] [--icons=lucide,tabler] [--node-modules=<dir>]
+// CLI: agentpage copy-assets --out=<dir> [--behaviours=all|core,media] [--fonts=all|inter,dm-sans] [--icons=all|lucide,tabler] [--icon-names=<file.json>] [--font-base-path=/fonts] [--node-modules=<dir>]
 import { BEHAVIOUR_BUNDLES, type BehaviourBundle } from "../behaviours/manifest.js";
 import { copyAssets } from "./copy.js";
+import { CURATED_ICON_SETS } from "./icons.js";
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -16,7 +17,7 @@ function parseArgs(argv: string[]): Record<string, string> {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command !== "copy-assets") {
-  console.error("Usage: agentpage copy-assets --out=<dir> [--behaviours=all|core,media,motion,showcase] [--fonts=all|inter,dm-sans] [--icons=lucide,tabler] [--node-modules=<dir>]");
+  console.error("Usage: agentpage copy-assets --out=<dir> [--behaviours=all|core,media,motion,showcase] [--fonts=all|inter,dm-sans] [--icons=all|lucide,tabler] [--icon-names=<file.json>] [--font-base-path=/fonts] [--node-modules=<dir>]");
   process.exit(1);
 }
 
@@ -43,9 +44,10 @@ const result = copyAssets({
   out: outDir,
   behaviours: parseBehaviours(flags.behaviours),
   fonts: flags.fonts === "all" ? "all" : parseList(flags.fonts),
-  icons: parseList(flags.icons),
+  icons: flags.icons === "all" ? CURATED_ICON_SETS.map((s) => s.prefix) : parseList(flags.icons),
   nodeModulesDir: flags["node-modules"],
   fontBasePath: flags["font-base-path"],
+  iconNamesOut: flags["icon-names"],
 });
 
 if (result.copiedBundles.length) console.log(`copied bundles: ${result.copiedBundles.join(", ")}`);
