@@ -409,6 +409,30 @@ function checkFontFamily<TContext>(node: PlainNode, tokens: PlainNode[], s: Sani
   return true;
 }
 
+/** Record catalogue families named in a custom property value (only with a font catalogue). */
+function recordFontFamilies<TContext>(tokens: PlainNode[], s: SanitizerCtx<TContext>): void {
+  if (!s.spec.fonts.allowedFamilies && !s.spec.fonts.resolveFamily) return;
+  const groups: PlainNode[][] = [[]];
+  for (const t of tokens) {
+    if (t.type === "Operator" && String(t.value) === ",") groups.push([]);
+    else if (t.type !== "WhiteSpace") groups[groups.length - 1]!.push(t);
+  }
+  for (const g of groups) {
+    const family =
+      g.length === 1 && g[0]?.type === "String"
+        ? String(g[0].value ?? "")
+        : g.length > 0 && g.every((t) => t.type === "Identifier")
+          ? g.map((t) => String(t.name ?? "")).join(" ")
+          : "";
+    const lower = family.toLowerCase().trim();
+    if (!lower || GENERIC_FONT_FAMILIES.has(lower) || s.fontsSeen.has(lower) || !isFontAllowed(s.spec, family)) continue;
+    if (s.fontsSeen.size < s.spec.fonts.maxFonts) {
+      s.fontsSeen.add(lower);
+      s.usedFonts.push(family);
+    }
+  }
+}
+
 function checkContentValue<TContext>(decl: PlainNode, tokens: PlainNode[], s: SanitizerCtx<TContext>): boolean {
   const strict = s.spec.css.contentStrings !== true;
   let functions = 0;
@@ -677,6 +701,10 @@ function cleanDeclaration<TContext>(
   if (prop === "font-family" && !checkFontFamily(decl, tokens, s)) {
     return false;
   }
+  // A theme variable (`--x-font-heading: "Bebas Neue", sans-serif`) names its fonts too: record the
+  // catalogue families in it so their @font-face is loaded. Never an error: a custom property may
+  // hold any string.
+  if (isCustomProp) recordFontFamilies(tokens, s);
   if (prop === "font") {
     // Check any quoted or trailing family identifiers that aren't CSS font shorthand keywords
     const nonKeywords = tokens.filter(

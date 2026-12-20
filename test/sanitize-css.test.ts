@@ -192,3 +192,20 @@ describe("defaults are manolea's free-page rules", () => {
     expect(codes(`[data-m-tab="1"], [aria-current="page"] { color: red; } li::marker { content: counter(list-item, decimal); }`)).toEqual([]);
   });
 });
+
+describe("fonts named in theme variables", () => {
+  it("records catalogue families from a custom property value", () => {
+    const spec = definePageSpec({
+      name: "fonts-sim",
+      isolation: "shadow-dom",
+      rootClass: "x-page",
+      slots: {},
+      links: { policy: "https-and-anchors" },
+      media: { images: { validateSrc: () => ({ ok: false }) } },
+      fonts: { allowedFamilies: new Set(["Bebas Neue", "Inter"]) },
+    });
+    const r = sanitizeCss(':host{--x-font-heading:"Bebas Neue",sans-serif;--x-other:Inter}p{color:red}', spec);
+    expect(r.errors).toEqual([]);
+    expect(r.usedFonts).toEqual(["Bebas Neue", "Inter"]);
+  });
+});
