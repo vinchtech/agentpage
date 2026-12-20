@@ -45,6 +45,10 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
   behaviourStyleHooks?: readonly string[];
   /** A short, valid example page. */
   example?: { html: string; css?: string; fonts?: readonly string[] };
+  /** Replace the generated workflow (for hosts whose tools differ from `createDesignMcpTools`). */
+  workflow?: readonly string[];
+  /** Document the surgical edits workflow (default true; set false when the host's tools take no edits). */
+  includeEdits?: boolean;
   /** Extra host-specific sections merged into the JSON guide. */
   extra?: Readonly<Record<string, unknown>>;
 }
@@ -126,7 +130,7 @@ export interface DesignGuide {
   };
   fonts: { max: number; families?: string[]; notes: string };
   icons: { syntax: string; max: number; sets?: readonly DesignGuideIconSet[]; notes: string };
-  edits: { description: string; maxEditsPerField: number; example: Record<string, unknown> };
+  edits?: { description: string; maxEditsPerField: number; example: Record<string, unknown> };
   example?: { html: string; css?: string; fonts?: readonly string[] };
   [extra: string]: unknown;
 }
@@ -315,7 +319,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     isolation: spec.isolation,
     ...(options.intro ? { intro: options.intro } : {}),
     ...(options.chrome ? { chrome: options.chrome } : {}),
-    workflow: buildWorkflow(names, targetField),
+    workflow: options.workflow ? [...options.workflow] : buildWorkflow(names, targetField),
     rules: options.rules ?? [],
     html: {
       maxBytes: spec.html.maxBytes,
@@ -379,18 +383,22 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
       ...(iconSets ? { sets: iconSets } : {}),
       notes: "1em square in the current text colour; add label when the icon means something on its own.",
     },
-    edits: {
-      description:
-        "Exact search-and-replace on the current html and css. Each target must match exactly once (or set replaceAll: true); every failing edit is reported with its path. fonts replaces the font list.",
-      maxEditsPerField: MAX_EDITS_PER_FIELD,
-      example: {
-        from_preview: "<preview_id>",
-        edits: {
-          html: [{ target: "<h1>Old title</h1>", replacement: "<h1>New title</h1>" }],
-          css: [{ target: "color: #333;", replacement: "color: #111;" }],
-        },
-      },
-    },
+    ...(options.includeEdits === false
+      ? {}
+      : {
+          edits: {
+            description:
+              "Exact search-and-replace on the current html and css. Each target must match exactly once (or set replaceAll: true); every failing edit is reported with its path. fonts replaces the font list.",
+            maxEditsPerField: MAX_EDITS_PER_FIELD,
+            example: {
+              from_preview: "<preview_id>",
+              edits: {
+                html: [{ target: "<h1>Old title</h1>", replacement: "<h1>New title</h1>" }],
+                css: [{ target: "color: #333;", replacement: "color: #111;" }],
+              },
+            },
+          },
+        }),
     ...(options.example ? { example: options.example } : {}),
     ...(options.extra ?? {}),
   };
@@ -494,15 +502,17 @@ export function designGuideToMarkdown(guide: DesignGuide): string {
   }
   lines.push("");
 
-  lines.push(
-    "## Edits",
-    "",
-    `${guide.edits.description} Max ${guide.edits.maxEditsPerField} edits per field.`,
-    "```json",
-    JSON.stringify(guide.edits.example, null, 2),
-    "```",
-    "",
-  );
+  if (guide.edits) {
+    lines.push(
+      "## Edits",
+      "",
+      `${guide.edits.description} Max ${guide.edits.maxEditsPerField} edits per field.`,
+      "```json",
+      JSON.stringify(guide.edits.example, null, 2),
+      "```",
+      "",
+    );
+  }
 
   if (guide.example) {
     lines.push("## Example", "", "```html", guide.example.html, "```");

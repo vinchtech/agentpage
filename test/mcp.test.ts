@@ -141,6 +141,10 @@ describe("buildDesignGuide", () => {
     // Workflow quotes the configured tool names
     const renamed = buildDesignGuide(spec, { toolNames: { preview: "preview_listing_design" } });
     expect(renamed.workflow.join("\n")).toContain("preview_listing_design");
+    const custom = buildDesignGuide(spec, { workflow: ["1. preview_page", "2. save_page"], includeEdits: false });
+    expect(custom.workflow).toEqual(["1. preview_page", "2. save_page"]);
+    expect(custom.edits).toBeUndefined();
+    expect(designGuideToMarkdown(custom)).not.toContain("## Edits");
   });
 
   it("renders markdown with every section", () => {
