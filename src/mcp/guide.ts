@@ -250,7 +250,7 @@ function linkDescription<TContext>(spec: PageSpec<TContext>): string {
     case "allowlist":
       return `Links may point to https:// URLs on the allowed domains${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page.`;
     default:
-      return `Links may point to any https:// URL${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links open in a new tab with rel set by the host.`;
+      return `Links may point to any https:// URL${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === false ? "open in the same tab" : "open in a new tab"} with rel set by the host.`;
   }
 }
 

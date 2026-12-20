@@ -144,6 +144,17 @@ describe("buildDesignGuide", () => {
     const custom = buildDesignGuide(spec, { workflow: ["1. preview_page", "2. save_page"], includeEdits: false });
     expect(custom.workflow).toEqual(["1. preview_page", "2. save_page"]);
     expect(custom.edits).toBeUndefined();
+    expect(custom.links.description).toContain("open in a new tab");
+    const sameTab = buildDesignGuide(
+      definePageSpec({
+        name: "same-tab",
+        isolation: "shadow-dom",
+        slots: {},
+        links: { policy: "https-and-anchors", openExternalInNewTab: false },
+        media: { images: { validateSrc: () => ({ ok: false }) } },
+      }),
+    );
+    expect(sameTab.links.description).toContain("open in the same tab");
     expect(designGuideToMarkdown(custom)).not.toContain("## Edits");
   });
 
