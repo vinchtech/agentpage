@@ -1,6 +1,7 @@
 // Core behaviour runtime for AgentPage.
 // Features:
-// - Mounts canonical `data-b-*` attributes plus optional legacy prefixes (`data-m-*`, `data-s-*`,
+// - Mounts canonical `data-b-*` attributes plus optional legacy prefixes (`data-m-*`, `data-s-*`, and a page's own
+//   prefix named on its host element with `data-agentpage-prefix="dv"`),
 //   `data-mp-*`, `data-g-*`) normalized through `LEGACY_BEHAVIOUR_RENAMES`.
 // - Idempotent per-(root, element, behaviour) WeakMap tracking so lazy bundles can load in any order.
 // - Prototype-safe `parseOpts()`, per-behaviour DoS CAPS, cleanup registry, and reduced-motion signal.
@@ -223,7 +224,7 @@ function initLiveSlots(root: RootNode, addCleanup: (fn: () => void) => void): vo
 
 export function createBehaviourRuntime(config: RuntimeConfig = {}): AgentPageRuntime {
   const primaryPrefix = (config.prefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
-  const prefixes = getAllPrefixes(primaryPrefix, config.legacyPrefixes ?? DEFAULT_LEGACY_PREFIXES);
+  const globalPrefixes = getAllPrefixes(primaryPrefix, config.legacyPrefixes ?? DEFAULT_LEGACY_PREFIXES);
   const security = createSecurityBoundary(config.security);
   const shouldInjectBaseCss = config.injectBaseCss ?? true;
 
@@ -280,11 +281,14 @@ export function createBehaviourRuntime(config: RuntimeConfig = {}): AgentPageRun
     }
     const langAttr = hostElement?.getAttribute("lang") ?? root.querySelector?.("[lang]")?.getAttribute("lang") ?? config.lang;
     const strings = getBehaviourStrings(langAttr);
+    // A host names its page's own prefix on the host element: <div class="service-host" data-agentpage-prefix="dv">.
+    const hostPrefix = hostElement?.getAttribute("data-agentpage-prefix")?.toLowerCase() ?? "";
+    const prefixes = /^[a-z]{1,8}$/.test(hostPrefix) ? getAllPrefixes(hostPrefix, globalPrefixes) : globalPrefixes;
 
     return {
       root,
       hostElement,
-      prefix: primaryPrefix,
+      prefix: prefixes[0]!,
       prefixes,
       security,
       strings,
@@ -345,7 +349,7 @@ export function createBehaviourRuntime(config: RuntimeConfig = {}): AgentPageRun
         if (!attrName.startsWith("data-")) continue;
 
         let matchedRest: string | null = null;
-        for (const p of prefixes) {
+        for (const p of ctx.prefixes) {
           const full = `data-${p}-`;
           if (attrName.startsWith(full)) {
             matchedRest = attrName.slice(full.length);

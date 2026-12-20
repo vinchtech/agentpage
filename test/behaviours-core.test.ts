@@ -187,3 +187,17 @@ describe("core behaviours (11)", () => {
     expect(shadow.querySelector<HTMLElement>("#fold-panel")!.hidden).toBe(false);
   });
 });
+
+describe("host-named prefix", () => {
+  it("mounts data-<prefix>-* when the host element names its prefix", () => {
+    document.body.innerHTML = "";
+    const rt = createBehaviourRuntime({ reducedMotion: true });
+    const seen: string[] = [];
+    rt.register("probe", (el, _raw, ctx) => seen.push(`${el.textContent}:${ctx.prefix}`));
+    const named = makeShadow(`<p data-dv-probe>named</p><p data-b-probe>canonical</p>`, { "data-agentpage-prefix": "dv" });
+    const plain = makeShadow(`<p data-dv-probe>ignored</p>`);
+    rt.mountRoot(named.shadow, named.host);
+    rt.mountRoot(plain.shadow, plain.host);
+    expect(seen).toEqual(["named:dv", "canonical:dv"]);
+  });
+});
