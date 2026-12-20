@@ -11,6 +11,9 @@ Runs identically on Cloudflare Workers, Node, and browsers (zero Node-only runti
 - `agentpage/render` — `renderPage()` SSR renderer with batched async slot resolution, Declarative Shadow DOM wrapper, `data-slot-live` HTMX boundary, and `omittedFallbackSlots`
 - `agentpage/edits` — atomic `applyDesignEdits()` + `DesignEditsSchema`
 - `agentpage/behaviours/manifest` — 35 canonical behaviours split across 4 lazy bundles (`core`, `media`, `motion`, `showcase`)
+- `agentpage/behaviours` (+ `/core`, `/media`, `/motion`, `/showcase`) — browser runtime and the 4 lazy behaviour bundles, plus `registerBehaviour()` for app plugins
+- `agentpage/assets` — curated font and icon manifests, `copyAssets()` and the `agentpage copy-assets` CLI
+- `agentpage/mcp` — `buildDesignGuide()` (guide generated from the spec, JSON + Markdown), `createDesignMcpTools(spec, adapter)` (guide / get / preview / publish / remove with `from_preview`, `from_live` and surgical `edits`, challenge and moderation hooks), `registerDesignMcpTools()` for any MCP server, and an optional MCP App (`ui://`) live preview viewer
 - `agentpage/i18n/nl` — optional Dutch diagnostic formatter (English built in)
 
 ## Development

@@ -102,6 +102,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "z-index-invalid": "Invalid z-index value.",
   "number-range": "Numeric value in \"{prop}\" is outside the allowed range.",
   "font-not-allowed": "Font family \"{family}\" is not in the allowed font catalogue.",
+  "font-too-many": "At most {max} font families per page.",
   "hidden-text": "Large negative text-indent is not allowed.",
   "content-not-allowed": "This content value is not allowed.",
 

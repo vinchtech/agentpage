@@ -1,0 +1,664 @@
+// Framework-agnostic MCP design tools.
+// `createDesignMcpTools(spec, adapter)` returns plain tool definitions (name, title, description, annotations, Zod
+// input schema, `run(input, caller)`), so any MCP server or HTTP layer can expose them. Hosts implement a small
+// `DesignHostAdapter` (auth + storage + optional challenge/moderation hooks); validation, surgical edits, the
+// preview -> publish promotion and diagnostics live here. `registerDesignMcpTools()` wires them into any server with
+// a structural `registerTool(name, config, handler)` method (e.g. `@modelcontextprotocol/server`) without importing it.
+import { z } from "zod";
+import { applyDesignEdits, DesignEditsSchema, type DesignDraft, type DesignEdits } from "../edits/index.js";
+import { createIssue, formatIssues, type Issue, type IssueFormatter } from "../i18n/index.js";
+import { renderPage, type RenderPageOptions, type RenderPageResult } from "../render/index.js";
+import { isFontAllowed, type PageSpec } from "../spec/index.js";
+import { buildDesignGuide, designGuideToMarkdown, type DesignGuideOptions } from "./guide.js";
+import { resolveToolNames, type DesignToolNames } from "./names.js";
+
+export type DesignFields = Record<string, unknown>;
+export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove";
+
+/** Where a draft came from, so hooks can tell a straight promotion from new content. */
+export type DraftSource = "full" | "from_preview" | "from_live";
+
+export interface StoredLiveDesign<TFields extends DesignFields = DesignFields> {
+  draft: DesignDraft<TFields>;
+  url: string;
+  updatedAt?: string;
+}
+
+export interface StoredPreviewDesign<TFields extends DesignFields = DesignFields> {
+  id: string;
+  /** The target this preview belongs to; promotion to another target is refused. */
+  target: string;
+  draft: DesignDraft<TFields>;
+  url: string;
+  expiresAt?: string;
+  /** Live URL once published (the preview page redirects there). */
+  publishedUrl?: string;
+  /** Whether the preview passed `verifyChallenge` when it was made (default treated as true). */
+  verified?: boolean;
+}
+
+export type ResolveContextResult<TContext> =
+  | { ok: true; context: TContext }
+  | { ok: false; status: "not_found" | "forbidden" | "unauthenticated"; message?: string };
+
+export interface ChallengeInput {
+  token?: string;
+  answer?: string;
+}
+
+export type ChallengeResult = { ok: true } | { ok: false; code: string; message: string };
+
+export type ModerationResult =
+  | { ok: true; notes?: readonly string[] }
+  | { ok: false; reason: string; issues?: readonly unknown[] };
+
+export interface HookInfo {
+  operation: DesignOperation;
+  source: DraftSource;
+  /** True when the draft is an unedited stored preview being promoted. */
+  unedited: boolean;
+  previewId?: string;
+}
+
+export interface SaveMeta extends HookInfo {
+  verified: boolean;
+}
+
+/** Callbacks each host implements; everything else is shared. */
+export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields> {
+  /** Authenticate the caller and load the target's context (used for slots, links and media rules). */
+  resolveContext(target: string, caller: TCaller, operation: DesignOperation): Promise<ResolveContextResult<TContext>> | ResolveContextResult<TContext>;
+  getLive(target: string, ctx: TContext): Promise<StoredLiveDesign<TFields> | null> | StoredLiveDesign<TFields> | null;
+  saveLive(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{ url: string }> | { url: string };
+  removeLive?(target: string, ctx: TContext): Promise<boolean | void> | boolean | void;
+  getPreview(previewId: string, ctx: TContext): Promise<StoredPreviewDesign<TFields> | null> | StoredPreviewDesign<TFields> | null;
+  savePreview(
+    target: string,
+    draft: DesignDraft<TFields>,
+    rendered: RenderPageResult,
+    ctx: TContext,
+    meta: SaveMeta,
+  ): Promise<{ id: string; url: string; expiresAt?: string }> | { id: string; url: string; expiresAt?: string };
+  /** Record that a preview was published so its open tab redirects to `liveUrl`. */
+  markPreviewPublished?(previewId: string, liveUrl: string, ctx: TContext): Promise<void> | void;
+  /** Reverse CAPTCHA / agent verification. Skipped when promoting an unedited, verified preview. */
+  verifyChallenge?(input: ChallengeInput, ctx: TContext, info: HookInfo): Promise<ChallengeResult> | ChallengeResult;
+  /** Moderation / AI design review before going live. */
+  beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
+  /** Validate host-specific `fields`; return field-path -> message errors. */
+  validateFields?(fields: TFields | undefined, ctx: TContext): Promise<Record<string, string>> | Record<string, string>;
+  /** Render options (slot resolver, icons, fonts, base CSS) for previews and publishing. */
+  renderOptions?(ctx: TContext): Omit<RenderPageOptions<TContext>, "context">;
+}
+
+export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>> {
+  /** Override individual tool names. */
+  toolNames?: Partial<DesignToolNames>;
+  /** Prefix for default tool names (e.g. `listing_` -> `listing_preview_design`). */
+  toolPrefix?: string;
+  /** Name of the target argument (default `target`). */
+  targetField?: string;
+  /** Description of the target argument (e.g. "Listing id (lst_...) or slug"). */
+  targetDescription?: string;
+  /** Human noun for descriptions (default "page"). */
+  noun?: string;
+  /** Options passed to `buildDesignGuide`. */
+  guide?: Omit<DesignGuideOptions<TContext>, "toolNames" | "toolPrefix" | "targetField" | "context">;
+  /** Schema for host `fields` (default: any JSON object). */
+  fieldsSchema?: z.ZodTypeAny;
+  /** Locale formatter for diagnostics. */
+  formatter?: IssueFormatter;
+  /** Accept challenge_token / challenge_answer arguments (default: when adapter.verifyChallenge exists). */
+  challengeArgs?: boolean;
+  /** Extra `_meta` per tool name (e.g. MCP App `ui.resourceUri` from `toolUiMeta`). */
+  toolMeta?: Partial<Record<keyof DesignToolNames, Record<string, unknown>>>;
+}
+
+export interface ToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
+export type DesignToolStatus =
+  | "ok"
+  | "invalid"
+  | "not_found"
+  | "forbidden"
+  | "unauthenticated"
+  | "challenge_failed"
+  | "blocked";
+
+export interface DesignToolResult {
+  status: DesignToolStatus;
+  [key: string]: unknown;
+}
+
+export interface DesignMcpTool<TCaller = unknown> {
+  /** Which standard tool this is (`view` for the app-only viewer tool). */
+  key: keyof DesignToolNames | "view";
+  name: string;
+  title: string;
+  description: string;
+  annotations: ToolAnnotations;
+  inputSchema: z.ZodObject<z.ZodRawShape>;
+  _meta?: Record<string, unknown>;
+  run(input: unknown, caller: TCaller): Promise<DesignToolResult>;
+}
+
+/** MCP `CallToolResult` shape (structural, no SDK import). */
+export interface CallToolResultLike {
+  content: { type: "text"; text: string }[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+  [key: string]: unknown;
+}
+
+/** Convert a tool result to an MCP `CallToolResult`. */
+export function toCallToolResult(result: DesignToolResult): CallToolResultLike {
+  const isError = result.status !== "ok";
+  if (typeof result.markdown === "string" && !isError) {
+    return { content: [{ type: "text", text: result.markdown }], structuredContent: result };
+  }
+  return {
+    content: [{ type: "text", text: JSON.stringify(result) }],
+    structuredContent: result,
+    ...(isError ? { isError: true } : {}),
+  };
+}
+
+const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const WRITE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const DESTRUCTIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+
+const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+function zodErrors(error: z.ZodError): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const key = issue.path.length ? issue.path.join(".") : "_";
+    if (!(key in out)) out[key] = issue.message;
+  }
+  return out;
+}
+
+function fail(status: Exclude<DesignToolStatus, "ok" | "invalid">, message?: string): DesignToolResult {
+  return message ? { status, message } : { status };
+}
+
+function invalid(errors: Record<string, string>, extra: Record<string, unknown> = {}): DesignToolResult {
+  return { status: "invalid", errors, ...extra };
+}
+
+interface ValidationOutcome {
+  rendered: RenderPageResult;
+  htmlErrors: Issue[];
+  cssErrors: Issue[];
+  fontErrors: Issue[];
+  fieldErrors: Record<string, string>;
+  warnings: Issue[];
+  ok: boolean;
+}
+
+/** Create the standard design tools for a spec and host adapter. */
+export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields>(
+  spec: PageSpec<TContext>,
+  adapter: DesignHostAdapter<TContext, TCaller, TFields>,
+  options: CreateDesignMcpToolsOptions<TContext> = {},
+): DesignMcpTool<TCaller>[] {
+  const names = resolveToolNames(options.toolNames, options.toolPrefix);
+  const targetField = options.targetField ?? "target";
+  const noun = options.noun ?? "page";
+  const fmt = options.formatter;
+  const useChallenge = options.challengeArgs ?? typeof adapter.verifyChallenge === "function";
+
+  const targetArg = z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe(options.targetDescription ?? `Which ${noun} to work on (id or slug).`);
+  const htmlArg = z.string().max(spec.html.maxBytes * 2).describe(`The ${noun} HTML (what goes inside <body>). See ${names.guide}.`);
+  const cssArg = z.string().max(spec.css.maxBytes * 2).describe("The stylesheet (no <style> tags).");
+  const fontsArg = z
+    .array(z.string().trim().min(1).max(80))
+    .max(Math.max(spec.fonts.maxFonts, 1))
+    .describe("Font families used by the CSS, from the guide's font list.");
+  const fieldsArg = (options.fieldsSchema ?? z.record(z.string(), z.unknown())).describe("Host-specific fields stored with the design.");
+  const previewIdArg = z.string().trim().min(1).max(128).describe(`Preview id returned by ${names.preview}.`);
+  const challengeShape: z.ZodRawShape = useChallenge
+    ? {
+        challenge_token: z.string().trim().min(1).max(4000).optional().describe("Signed challenge token, when agent verification is enabled."),
+        challenge_answer: z.string().trim().min(1).max(500).optional().describe("Exact answer to the challenge prompt."),
+      }
+    : {};
+
+  const guideInput = z.object({
+    format: z.enum(["json", "markdown"]).optional().describe("json (default) or markdown."),
+    [targetField]: targetArg.optional().describe(`Optional ${noun} to tailor slot counts to.`),
+  });
+  const getInput = z.object({
+    [targetField]: targetArg,
+    include_source: z.boolean().optional().describe("Include the full html and css (needed before writing edits)."),
+    preview_id: previewIdArg.optional().describe("Read a stored preview instead of the live design."),
+  });
+  const previewInput = z.object({
+    [targetField]: targetArg,
+    html: htmlArg.optional(),
+    css: cssArg.optional(),
+    fonts: fontsArg.optional(),
+    fields: fieldsArg.optional(),
+    from_preview: previewIdArg.optional().describe("Start from this stored preview and apply edits."),
+    from_live: z.boolean().optional().describe("Start from the live design and apply edits."),
+    edits: DesignEditsSchema.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
+    ...challengeShape,
+  });
+  const publishInput = z.object({
+    [targetField]: targetArg,
+    html: htmlArg.optional(),
+    css: cssArg.optional(),
+    fonts: fontsArg.optional(),
+    fields: fieldsArg.optional(),
+    from_preview: previewIdArg.optional().describe("Publish this stored preview as-is (or with edits) without resending HTML."),
+    from_live: z.boolean().optional().describe("Apply edits to the live design and publish."),
+    edits: DesignEditsSchema.optional().describe("Surgical edits (with from_preview or from_live)."),
+    preview_id: previewIdArg.optional().describe("When sending full html, the preview it came from, so its open tab redirects to the live page."),
+    ...challengeShape,
+  });
+  const removeInput = z.object({
+    [targetField]: targetArg,
+    confirm: z.literal(true).describe("Must be true: removes the live design."),
+  });
+
+  async function context(target: string, caller: TCaller, op: DesignOperation): Promise<{ ok: true; ctx: TContext } | { ok: false; out: DesignToolResult }> {
+    const res = await adapter.resolveContext(target, caller, op);
+    if (!res.ok) return { ok: false, out: fail(res.status, res.message) };
+    return { ok: true, ctx: res.context };
+  }
+
+  async function validate(draft: DesignDraft<TFields>, ctx: TContext): Promise<ValidationOutcome> {
+    const renderOpts = adapter.renderOptions?.(ctx) ?? {};
+    const rendered = await renderPage(
+      spec,
+      { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}) },
+      { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false },
+    );
+    const htmlErrors = rendered.htmlErrors;
+    const cssErrors = rendered.cssErrors;
+    const fontErrors: Issue[] = [];
+    const fonts = draft.fonts ?? [];
+    fonts.forEach((family, i) => {
+      if (!isFontAllowed(spec, family)) {
+        fontErrors.push(createIssue("font-not-allowed", 0, i + 1, `Font family "{family}" is not in the allowed font catalogue.`, { family }));
+      }
+    });
+    if (new Set(fonts.map((f) => f.toLowerCase())).size > spec.fonts.maxFonts) {
+      fontErrors.push(createIssue("font-too-many", 0, 0, "At most {max} font families per page.", { max: spec.fonts.maxFonts }));
+    }
+    const fieldErrors = adapter.validateFields ? await adapter.validateFields(draft.fields, ctx) : {};
+    const formattedFonts = formatIssues(fontErrors, fmt);
+    return {
+      rendered,
+      htmlErrors,
+      cssErrors,
+      fontErrors: formattedFonts,
+      fieldErrors,
+      warnings: rendered.warnings,
+      ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0,
+    };
+  }
+
+  function invalidDesign(v: ValidationOutcome): DesignToolResult {
+    const errors: Record<string, string> = { ...v.fieldErrors };
+    if (v.htmlErrors.length) errors.html = `${v.htmlErrors.length} problem(s) in the HTML: see html_errors.`;
+    if (v.cssErrors.length) errors.css = `${v.cssErrors.length} problem(s) in the CSS: see css_errors.`;
+    if (v.fontErrors.length) errors.fonts = v.fontErrors.map((e) => e.message).join(" ");
+    return invalid(errors, {
+      ...(v.htmlErrors.length ? { html_errors: v.htmlErrors } : {}),
+      ...(v.cssErrors.length ? { css_errors: v.cssErrors } : {}),
+      ...(v.warnings.length ? { warnings: v.warnings } : {}),
+    });
+  }
+
+  function summary(v: ValidationOutcome): Record<string, unknown> {
+    const r = v.rendered;
+    return {
+      ...(v.warnings.length ? { warnings: v.warnings } : {}),
+      placed_slots: [...r.placedSlots],
+      ...(r.omittedFallbackSlots.length ? { auto_placed_slots: r.omittedFallbackSlots } : {}),
+      used_behaviours: r.usedBehaviours,
+      used_fonts: r.usedFonts,
+      text_chars: r.text.length,
+    };
+  }
+
+  type Resolved =
+    | { ok: true; draft: DesignDraft<TFields>; source: DraftSource; unedited: boolean; preview?: StoredPreviewDesign<TFields> }
+    | { ok: false; out: DesignToolResult };
+
+  /** Turn the three input modes into one draft. */
+  async function resolveDraft(input: Record<string, unknown>, target: string, ctx: TContext, op: "preview" | "publish"): Promise<Resolved> {
+    const hasFull = input.html !== undefined || input.css !== undefined;
+    const fromPreview = input.from_preview as string | undefined;
+    const fromLive = input.from_live === true;
+    const edits = input.edits as DesignEdits | undefined;
+    const errors: Record<string, string> = {};
+
+    const modes = [hasFull, fromPreview !== undefined, fromLive].filter(Boolean).length;
+    if (modes === 0) errors.html = "Required: html (+ css), or from_preview / from_live with edits.";
+    else if (modes > 1) errors.html = "Send exactly one of: full html/css, from_preview, or from_live.";
+    if (hasFull && edits) errors.edits = "Edits apply to from_preview or from_live; with full html, just send the changed html.";
+    if (op === "preview" && (fromPreview !== undefined || fromLive) && !edits) {
+      errors.edits = `Required with ${fromPreview !== undefined ? "from_preview" : "from_live"} (the preview already exists otherwise).`;
+    }
+    if (op === "publish" && fromLive && !edits) errors.edits = "Required with from_live.";
+    if (hasFull && typeof input.html !== "string") errors.html = "Required with css.";
+    if (fromPreview !== undefined && !ID_RE.test(fromPreview)) errors.from_preview = "Not a valid preview id.";
+    if (Object.keys(errors).length) return { ok: false, out: invalid(errors) };
+
+    if (hasFull) {
+      const draft: DesignDraft<TFields> = {
+        html: input.html as string,
+        css: (input.css as string | undefined) ?? "",
+        ...(input.fonts ? { fonts: input.fonts as string[] } : {}),
+        ...(input.fields ? { fields: input.fields as TFields } : {}),
+      };
+      return { ok: true, draft, source: "full", unedited: false };
+    }
+
+    let base: DesignDraft<TFields>;
+    let preview: StoredPreviewDesign<TFields> | undefined;
+    let source: DraftSource;
+    if (fromPreview !== undefined) {
+      const stored = await adapter.getPreview(fromPreview, ctx);
+      if (!stored) return { ok: false, out: invalid({ from_preview: "Unknown or expired preview id." }) };
+      if (stored.target !== target) return { ok: false, out: invalid({ from_preview: `This preview belongs to another ${noun}.` }) };
+      base = stored.draft;
+      preview = stored;
+      source = "from_preview";
+    } else {
+      const live = await adapter.getLive(target, ctx);
+      if (!live) return { ok: false, out: invalid({ from_live: `This ${noun} has no live design yet; send full html instead.` }) };
+      base = live.draft;
+      source = "from_live";
+    }
+
+    // Plain fonts/fields alongside a base act as edits.
+    let mergedEdits: DesignEdits | undefined = edits;
+    if (input.fonts !== undefined || input.fields !== undefined) {
+      mergedEdits = {
+        ...(edits ?? {}),
+        ...(input.fonts !== undefined ? { fonts: input.fonts as string[] } : {}),
+        ...(input.fields !== undefined ? { fields: { ...(edits?.fields ?? {}), ...(input.fields as Record<string, unknown>) } } : {}),
+      };
+    }
+    if (!mergedEdits) return { ok: true, draft: base, source, unedited: true, ...(preview ? { preview } : {}) };
+    const applied = applyDesignEdits<TFields>(base, mergedEdits);
+    if (!applied.ok) return { ok: false, out: invalid({ ...applied.errors }) };
+    return { ok: true, draft: applied.draft, source, unedited: false, ...(preview ? { preview } : {}) };
+  }
+
+  async function challenge(input: Record<string, unknown>, ctx: TContext, info: HookInfo, preview?: StoredPreviewDesign<TFields>): Promise<{ verified: boolean; out?: DesignToolResult }> {
+    if (!adapter.verifyChallenge) return { verified: true };
+    if (info.unedited && preview && preview.verified !== false) return { verified: true };
+    const res = await adapter.verifyChallenge(
+      {
+        ...(typeof input.challenge_token === "string" ? { token: input.challenge_token } : {}),
+        ...(typeof input.challenge_answer === "string" ? { answer: input.challenge_answer } : {}),
+      },
+      ctx,
+      info,
+    );
+    if (!res.ok) return { verified: false, out: { status: "challenge_failed", code: res.code, message: res.message } };
+    return { verified: true };
+  }
+
+  function parse<T extends z.ZodTypeAny>(schema: T, raw: unknown): { ok: true; data: z.infer<T> } | { ok: false; out: DesignToolResult } {
+    const parsed = schema.safeParse(raw ?? {});
+    if (!parsed.success) return { ok: false, out: invalid(zodErrors(parsed.error)) };
+    return { ok: true, data: parsed.data };
+  }
+
+  const tools: DesignMcpTool<TCaller>[] = [];
+  const meta = (key: keyof DesignToolNames) => (options.toolMeta?.[key] ? { _meta: options.toolMeta[key] } : {});
+
+  tools.push({
+    key: "guide",
+    name: names.guide,
+    title: "Design guide",
+    description: `How to write a custom ${noun}: allowed HTML, CSS, slots, links, behaviours, media, fonts, icons, limits and the preview -> publish workflow. Read it before ${names.preview}.`,
+    annotations: { ...READ_ONLY, title: "Design guide" },
+    inputSchema: guideInput,
+    ...meta("guide"),
+    async run(raw, caller) {
+      const p = parse(guideInput, raw);
+      if (!p.ok) return p.out;
+      const input = p.data as Record<string, unknown>;
+      let ctx: TContext | undefined;
+      const target = input[targetField] as string | undefined;
+      if (target) {
+        const c = await context(target, caller, "guide");
+        if (!c.ok) return c.out;
+        ctx = c.ctx;
+      }
+      const guide = buildDesignGuide(spec, {
+        ...options.guide,
+        toolNames: names,
+        targetField,
+        ...(ctx !== undefined ? { context: ctx } : {}),
+      });
+      if (input.format === "markdown") return { status: "ok", markdown: designGuideToMarkdown(guide) };
+      return { status: "ok", guide };
+    },
+  });
+
+  tools.push({
+    key: "get",
+    name: names.get,
+    title: `Get ${noun} design`,
+    description: `Read the live design of a ${noun} (or a stored preview with preview_id). Set include_source: true to get the html and css before writing edits.`,
+    annotations: { ...READ_ONLY, title: `Get ${noun} design` },
+    inputSchema: getInput,
+    ...meta("get"),
+    async run(raw, caller) {
+      const p = parse(getInput, raw);
+      if (!p.ok) return p.out;
+      const input = p.data as Record<string, unknown>;
+      const target = input[targetField] as string;
+      const c = await context(target, caller, "get");
+      if (!c.ok) return c.out;
+      const withSource = input.include_source === true;
+      const describe = (d: DesignDraft<TFields>) => ({
+        ...(withSource ? { html: d.html, css: d.css } : { html_bytes: d.html.length, css_bytes: d.css.length }),
+        fonts: d.fonts ?? [],
+        ...(d.fields ? { fields: d.fields } : {}),
+      });
+      if (typeof input.preview_id === "string") {
+        const prv = await adapter.getPreview(input.preview_id, c.ctx);
+        if (!prv || prv.target !== target) return fail("not_found", "Unknown or expired preview id.");
+        return {
+          status: "ok",
+          kind: "preview",
+          preview_id: prv.id,
+          preview_url: prv.url,
+          ...(prv.expiresAt ? { expires_at: prv.expiresAt } : {}),
+          ...(prv.publishedUrl ? { published_url: prv.publishedUrl } : {}),
+          ...describe(prv.draft),
+        };
+      }
+      const live = await adapter.getLive(target, c.ctx);
+      if (!live) return { status: "ok", kind: "live", live: false };
+      return {
+        status: "ok",
+        kind: "live",
+        live: true,
+        url: live.url,
+        ...(live.updatedAt ? { updated_at: live.updatedAt } : {}),
+        ...describe(live.draft),
+      };
+    },
+  });
+
+  tools.push({
+    key: "preview",
+    name: names.preview,
+    title: `Preview ${noun} design`,
+    description:
+      `Check and store a preview of a ${noun} design without publishing. Send full html + css (+ fonts), or from_preview / from_live with surgical edits. ` +
+      `Returns errors with line and column, warnings, preview_id and preview_url. Publish with ${names.publish} and from_preview.`,
+    annotations: { ...WRITE, idempotentHint: true, title: `Preview ${noun} design` },
+    inputSchema: previewInput,
+    ...meta("preview"),
+    async run(raw, caller) {
+      const p = parse(previewInput, raw);
+      if (!p.ok) return p.out;
+      const input = p.data as Record<string, unknown>;
+      const target = input[targetField] as string;
+      const c = await context(target, caller, "preview");
+      if (!c.ok) return c.out;
+      const r = await resolveDraft(input, target, c.ctx, "preview");
+      if (!r.ok) return r.out;
+      const v = await validate(r.draft, c.ctx);
+      if (!v.ok) return invalidDesign(v);
+      const info: HookInfo = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}) };
+      const ch = await challenge(input, c.ctx, info, r.preview);
+      if (ch.out) return ch.out;
+      const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified });
+      return {
+        status: "ok",
+        preview_id: saved.id,
+        preview_url: saved.url,
+        ...(saved.expiresAt ? { expires_at: saved.expiresAt } : {}),
+        next: `Show preview_url to the person. To publish: ${names.publish} with from_preview: "${saved.id}". To change: ${names.preview} with from_preview: "${saved.id}" + edits.`,
+        ...summary(v),
+      };
+    },
+  });
+
+  tools.push({
+    key: "publish",
+    name: names.publish,
+    title: `Publish ${noun} design`,
+    description:
+      `Publish a ${noun} design live. Preferred: from_preview with the preview_id from ${names.preview} (no need to resend HTML; the open preview tab moves to the live page). ` +
+      "Also accepts full html + css, or from_live with edits.",
+    annotations: { ...WRITE, title: `Publish ${noun} design` },
+    inputSchema: publishInput,
+    ...meta("publish"),
+    async run(raw, caller) {
+      const p = parse(publishInput, raw);
+      if (!p.ok) return p.out;
+      const input = p.data as Record<string, unknown>;
+      const target = input[targetField] as string;
+      const c = await context(target, caller, "publish");
+      if (!c.ok) return c.out;
+      if (typeof input.preview_id === "string" && input.from_preview !== undefined && input.preview_id !== input.from_preview) {
+        return invalid({ preview_id: "Differs from from_preview; send only from_preview." });
+      }
+      const r = await resolveDraft(input, target, c.ctx, "publish");
+      if (!r.ok) return r.out;
+      const v = await validate(r.draft, c.ctx);
+      if (!v.ok) return invalidDesign(v);
+      const previewId = r.preview?.id ?? (typeof input.preview_id === "string" ? input.preview_id : undefined);
+      const info: HookInfo = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}) };
+      const ch = await challenge(input, c.ctx, info, r.preview);
+      if (ch.out) return ch.out;
+      if (adapter.beforePublish) {
+        const mod = await adapter.beforePublish(r.draft, v.rendered, c.ctx, info);
+        if (!mod.ok) return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
+      }
+      const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified });
+      if (previewId && adapter.markPreviewPublished) {
+        // Only redirect previews of this target.
+        const prv = r.preview ?? (await adapter.getPreview(previewId, c.ctx));
+        if (prv && prv.target === target) await adapter.markPreviewPublished(previewId, saved.url, c.ctx);
+      }
+      return {
+        status: "ok",
+        url: saved.url,
+        source: r.source,
+        ...(previewId ? { preview_id: previewId } : {}),
+        ...summary(v),
+      };
+    },
+  });
+
+  if (adapter.removeLive) {
+    const removeLive = adapter.removeLive.bind(adapter);
+    tools.push({
+      key: "remove",
+      name: names.remove,
+      title: `Remove ${noun} design`,
+      description: `Remove the live custom design of a ${noun}. Requires confirm: true.`,
+      annotations: { ...DESTRUCTIVE, title: `Remove ${noun} design` },
+      inputSchema: removeInput,
+      ...meta("remove"),
+      async run(raw, caller) {
+        const p = parse(removeInput, raw);
+        if (!p.ok) return p.out;
+        const input = p.data as Record<string, unknown>;
+        const target = input[targetField] as string;
+        const c = await context(target, caller, "remove");
+        if (!c.ok) return c.out;
+        const res = await removeLive(target, c.ctx);
+        if (res === false) return fail("not_found", `This ${noun} has no live design.`);
+        return { status: "ok", removed: true };
+      },
+    });
+  }
+
+  return tools;
+}
+
+/** Minimal structural MCP server interface (`@modelcontextprotocol/server` McpServer satisfies it). */
+export interface McpServerLike {
+  registerTool(
+    name: string,
+    config: {
+      title?: string;
+      description?: string;
+      inputSchema?: unknown;
+      annotations?: ToolAnnotations;
+      _meta?: Record<string, unknown>;
+    },
+    handler: (args: unknown, extra: unknown) => Promise<CallToolResultLike>,
+  ): unknown;
+}
+
+/**
+ * Register design tools on an MCP server. `getCaller(extra)` maps the request (auth info, session) to the caller
+ * passed to the adapter. Unexpected errors become a short `try_again_later` result and go to `onError`.
+ */
+export function registerDesignMcpTools<TCaller>(
+  server: McpServerLike,
+  tools: readonly DesignMcpTool<TCaller>[],
+  getCaller: (extra: unknown) => TCaller,
+  onError?: (err: unknown, toolName: string) => void,
+): void {
+  for (const tool of tools) {
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations,
+        ...(tool._meta ? { _meta: tool._meta } : {}),
+      },
+      async (args, extra) => {
+        try {
+          return toCallToolResult(await tool.run(args, getCaller(extra)));
+        } catch (err) {
+          onError?.(err, tool.name);
+          return {
+            content: [{ type: "text", text: JSON.stringify({ status: "try_again_later" }) }],
+            structuredContent: { status: "try_again_later" },
+            isError: true,
+          };
+        }
+      },
+    );
+  }
+}

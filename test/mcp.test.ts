@@ -1,0 +1,430 @@
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  buildDesignGuide,
+  buildPreviewViewerHtml,
+  createDesignMcpTools,
+  createDesignViewTool,
+  designGuideToMarkdown,
+  MCP_APP_MIME,
+  previewViewerResourceMeta,
+  previewViewerUri,
+  registerDesignMcpTools,
+  toCallToolResult,
+  toolUiMeta,
+  type DesignHostAdapter,
+  type DesignMcpTool,
+  type StoredLiveDesign,
+  type StoredPreviewDesign,
+} from "../src/mcp/index.js";
+import { definePageSpec } from "../src/spec/index.js";
+
+type Ctx = { target: string; voteMin: number };
+type Caller = { user: string };
+
+const spec = definePageSpec<Ctx>({
+  name: "listing",
+  isolation: "shadow-dom",
+  rootClass: "ap-page",
+  enabledBundles: ["core", "motion"],
+  customBehaviours: [{ name: "auction", description: "Live auction ticker.", childAttrs: ["bid"] }],
+  slots: {
+    vote: {
+      tag: "ship-vote",
+      cardinality: (ctx) => ({ min: ctx.voteMin, max: 2 }),
+      protected: true,
+      protectedClasses: ["ship-vote"],
+      interactive: "htmx",
+      description: "The upvote button.",
+      styleHooks: [".ship-vote"],
+    },
+    maker: { tag: "ship-maker", fallback: "below", attrs: z.object({ handle: z.string().min(1) }) },
+  },
+  links: { policy: "https-and-anchors", maxExternal: 5, requiredAnchors: [{ href: "#visit", min: 1 }] },
+  media: {
+    images: { max: 12, validateSrc: (s) => (s.startsWith("img_") ? { ok: true, resolvedSrc: `https://img.example/${s}` } : { ok: false }) },
+    video: { embeds: { youtube: true, vimeo: false, max: 2 } },
+  },
+  fonts: { allowedFamilies: new Set(["Inter", "Lora"]), maxFonts: 2 },
+  icons: { allowedSets: new Set(["lucide"]) },
+});
+
+const GOOD_HTML = `<h1>Widget</h1>\n<p>Fast.</p>\n<ship-vote></ship-vote>\n<a href="#visit">Visit</a>`;
+const GOOD_CSS = `h1 { font-family: Inter, sans-serif; color: #111; }`;
+
+function memoryAdapter(overrides: Partial<DesignHostAdapter<Ctx, Caller>> = {}) {
+  const live = new Map<string, StoredLiveDesign>();
+  const previews = new Map<string, StoredPreviewDesign>();
+  const published: { previewId: string; url: string }[] = [];
+  let seq = 0;
+  const adapter: DesignHostAdapter<Ctx, Caller> = {
+    resolveContext(target, caller) {
+      if (caller.user !== "owner") return { ok: false, status: "forbidden", message: "Not your page." };
+      if (target === "missing") return { ok: false, status: "not_found" };
+      return { ok: true, context: { target, voteMin: 1 } };
+    },
+    getLive: (target) => live.get(target) ?? null,
+    saveLive(target, draft) {
+      const url = `https://example.com/p/${target}`;
+      live.set(target, { draft, url });
+      return { url };
+    },
+    removeLive: (target) => live.delete(target),
+    getPreview: (id) => previews.get(id) ?? null,
+    savePreview(target, draft, _rendered, _ctx, meta) {
+      const id = `prv_${++seq}`;
+      const url = `https://example.com/preview/${id}`;
+      previews.set(id, { id, target, draft, url, verified: meta.verified });
+      return { id, url };
+    },
+    markPreviewPublished(previewId, url) {
+      published.push({ previewId, url });
+      const p = previews.get(previewId);
+      if (p) previews.set(previewId, { ...p, publishedUrl: url });
+    },
+    ...overrides,
+  };
+  return { adapter, live, previews, published };
+}
+
+function byKey<T>(tools: DesignMcpTool<T>[], key: string): DesignMcpTool<T> {
+  const t = tools.find((x) => x.key === key);
+  if (!t) throw new Error(`missing tool ${key}`);
+  return t;
+}
+
+const owner: Caller = { user: "owner" };
+
+describe("buildDesignGuide", () => {
+  it("documents exactly what the spec allows (zero drift)", () => {
+    const guide = buildDesignGuide(spec, { context: { target: "x", voteMin: 1 }, rules: ["No contact details."] });
+    expect(guide.name).toBe("listing");
+    expect(guide.isolation).toBe("shadow-dom");
+    expect(guide.rules).toEqual(["No contact details."]);
+
+    // Slots: names, syntax, dynamic cardinality resolved from context, protected + fallback notes, attrs schema
+    expect(guide.slots.map((s) => s.name)).toEqual(Object.keys(spec.slots));
+    const vote = guide.slots.find((s) => s.name === "vote")!;
+    expect(vote).toMatchObject({ syntax: "<ship-vote></ship-vote>", required: true, protected: true, interactive: "htmx", cardinality: { min: 1, max: 2 } });
+    expect(vote.notes.join(" ")).toMatch(/Protected/);
+    expect(vote.styleHooks).toEqual([".ship-vote"]);
+    const maker = guide.slots.find((s) => s.name === "maker")!;
+    expect(maker).toMatchObject({ required: false, fallback: "below" });
+    expect(maker.attributes).toMatchObject({ type: "object", properties: { handle: { type: "string" } } });
+
+    // Without context, dynamic cardinality is not guessed
+    const noCtx = buildDesignGuide(spec);
+    expect(noCtx.slots.find((s) => s.name === "vote")!.cardinality).toBe("depends on the page");
+
+    // Behaviours: every enabled behaviour, nothing else, with canonical prefix; custom behaviours listed
+    const listed = Object.values(guide.behaviours.bundles).flat().map((b) => b!.name);
+    const builtinEnabled = [...spec.enabledBehaviours].filter((n) => !spec.customBehaviours.has(n));
+    expect(listed.sort()).toEqual(builtinEnabled.sort());
+    expect(Object.keys(guide.behaviours.bundles).sort()).toEqual(["core", "motion"]);
+    expect(guide.behaviours.bundles.core![0]!.attribute).toMatch(/^data-b-/);
+    expect(guide.behaviours.custom).toEqual([
+      { attribute: "data-b-auction", name: "auction", description: "Live auction ticker.", childAttributes: ["data-b-bid"] },
+    ]);
+
+    // Links, media, fonts, icons and limits come straight from the spec
+    expect(guide.links).toMatchObject({ policy: "https-and-anchors", maxExternal: 5, requiredAnchors: [{ href: "#visit", min: 1 }] });
+    expect(guide.media.images.max).toBe(12);
+    expect(guide.media.audio.allowed).toBe(false);
+    expect(guide.html.elements).not.toContain("audio");
+    expect(guide.html.elements).not.toContain("video");
+    expect(guide.media.video).toMatchObject({ youtube: true, vimeo: false, maxEmbeds: 2, uploaded: false });
+    expect(guide.fonts).toMatchObject({ max: 2, families: ["inter", "lora"] });
+    expect(guide.icons.sets).toEqual([{ prefix: "lucide" }]);
+    expect(guide.html.maxBytes).toBe(spec.html.maxBytes);
+    expect(guide.css).toMatchObject({ maxBytes: spec.css.maxBytes, zIndexLimit: spec.css.zIndexLimit, inlineStyles: false });
+
+    // Workflow quotes the configured tool names
+    const renamed = buildDesignGuide(spec, { toolNames: { preview: "preview_listing_design" } });
+    expect(renamed.workflow.join("\n")).toContain("preview_listing_design");
+  });
+
+  it("renders markdown with every section", () => {
+    const md = designGuideToMarkdown(buildDesignGuide(spec, { context: { target: "x", voteMin: 1 }, example: { html: "<h1>Hi</h1>" } }));
+    for (const heading of ["## Workflow", "## HTML", "## CSS", "## Slots", "### vote (required)", "## Links", "## Behaviours", "## Media", "## Fonts", "## Icons", "## Edits", "## Example"]) {
+      expect(md).toContain(heading);
+    }
+    expect(md).toContain("`data-b-auction`");
+    expect(md).toContain("at least 1 link(s) to `#visit`");
+  });
+});
+
+describe("createDesignMcpTools", () => {
+  it("exposes standard tools with annotations and renamable names", () => {
+    const { adapter } = memoryAdapter();
+    const tools = createDesignMcpTools(spec, adapter, { toolPrefix: "listing_", toolNames: { publish: "submit_listing" } });
+    expect(tools.map((t) => t.name)).toEqual([
+      "listing_get_design_guide",
+      "listing_get_design",
+      "listing_preview_design",
+      "submit_listing",
+      "listing_remove_design",
+    ]);
+    expect(byKey(tools, "guide").annotations.readOnlyHint).toBe(true);
+    expect(byKey(tools, "remove").annotations.destructiveHint).toBe(true);
+    const noRemove = createDesignMcpTools(spec, { ...adapter, removeLive: undefined });
+    expect(noRemove.some((t) => t.key === "remove")).toBe(false);
+  });
+
+  it("runs the full preview -> edit -> publish -> live edit lifecycle", async () => {
+    const challenges: string[] = [];
+    const { adapter, live, published } = memoryAdapter({
+      verifyChallenge(input, _ctx, info) {
+        challenges.push(`${info.operation}:${info.source}:${info.unedited}`);
+        return input.answer === "42" ? { ok: true } : { ok: false, code: "wrong_answer", message: "Incorrect answer." };
+      },
+    });
+    const tools = createDesignMcpTools(spec, adapter);
+    const preview = byKey(tools, "preview");
+    const publish = byKey(tools, "publish");
+    const get = byKey(tools, "get");
+
+    // 1. Full preview
+    const p1 = await preview.run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS, fonts: ["Inter"], challenge_answer: "42" }, owner);
+    expect(p1).toMatchObject({ status: "ok", preview_id: "prv_1", preview_url: "https://example.com/preview/prv_1" });
+    expect(p1.placed_slots).toEqual(["vote"]);
+    expect(p1.auto_placed_slots).toEqual([{ name: "maker", fallback: "below" }]);
+
+    // 2. Surgical edit on the preview
+    const p2 = await preview.run(
+      { target: "w1", from_preview: "prv_1", edits: { html: [{ target: "<p>Fast.</p>", replacement: "<p>Very fast.</p>" }] }, challenge_answer: "42" },
+      owner,
+    );
+    expect(p2).toMatchObject({ status: "ok", preview_id: "prv_2" });
+    const got = await get.run({ target: "w1", preview_id: "prv_2", include_source: true }, owner);
+    expect(got.html).toContain("<p>Very fast.</p>");
+    expect(got.fonts).toEqual(["Inter"]);
+
+    // 3. Publish the unedited preview: no challenge, preview tab redirect hook fires
+    challenges.length = 0;
+    const pub = await publish.run({ target: "w1", from_preview: "prv_2" }, owner);
+    expect(pub).toMatchObject({ status: "ok", url: "https://example.com/p/w1", source: "from_preview", preview_id: "prv_2" });
+    expect(challenges).toEqual([]);
+    expect(published).toEqual([{ previewId: "prv_2", url: "https://example.com/p/w1" }]);
+    expect(live.get("w1")!.draft.html).toContain("Very fast.");
+    const prvAfter = await get.run({ target: "w1", preview_id: "prv_2" }, owner);
+    expect(prvAfter.published_url).toBe("https://example.com/p/w1");
+    expect(prvAfter.html).toBeUndefined();
+    expect(prvAfter.html_bytes).toBeGreaterThan(0);
+
+    // 4. Edit the live page, preview, then publish
+    const p3 = await preview.run(
+      { target: "w1", from_live: true, edits: { css: [{ target: "color: #111;", replacement: "color: #222;" }] }, challenge_answer: "42" },
+      owner,
+    );
+    expect(p3).toMatchObject({ status: "ok", preview_id: "prv_3" });
+    const pub2 = await publish.run({ target: "w1", from_live: true, edits: { html: [{ target: "<h1>Widget</h1>", replacement: "<h1>Widget 2</h1>" }] }, challenge_answer: "42" }, owner);
+    expect(pub2).toMatchObject({ status: "ok", source: "from_live" });
+    expect(challenges).toContain("publish:from_live:false");
+    expect(live.get("w1")!.draft.html).toContain("<h1>Widget 2</h1>");
+
+    // 5. Get live with source, then remove
+    const liveGot = await get.run({ target: "w1", include_source: true }, owner);
+    expect(liveGot).toMatchObject({ status: "ok", kind: "live", live: true, url: "https://example.com/p/w1" });
+    expect(await byKey(tools, "remove").run({ target: "w1" }, owner)).toMatchObject({ status: "invalid" });
+    expect(await byKey(tools, "remove").run({ target: "w1", confirm: true }, owner)).toEqual({ status: "ok", removed: true });
+    expect(await get.run({ target: "w1" }, owner)).toEqual({ status: "ok", kind: "live", live: false });
+  });
+
+  it("rejects invalid HTML, CSS, fonts, slots and edits with line/column diagnostics", async () => {
+    const { adapter, previews } = memoryAdapter();
+    const preview = byKey(createDesignMcpTools(spec, adapter), "preview");
+
+    const bad = await preview.run(
+      {
+        target: "w1",
+        html: `<h1>Hi</h1>\n<p onclick="x()">Bad</p>\n<a href="#visit">v</a>`,
+        css: `.a { position: fixed; }`,
+        fonts: ["Comic Sans MS"],
+      },
+      owner,
+    );
+    expect(bad.status).toBe("invalid");
+    const errors = bad.errors as Record<string, string>;
+    expect(Object.keys(errors).sort()).toEqual(["css", "fonts", "html"]);
+    const htmlErrors = bad.html_errors as { code: string; line: number; column: number }[];
+    expect(htmlErrors.some((e) => e.code === "attr-event-handler" && e.line === 2)).toBe(true);
+    expect(htmlErrors.some((e) => e.code === "slot-missing")).toBe(true);
+    const cssErrors = bad.css_errors as { code: string; line: number; column: number }[];
+    expect(cssErrors[0]).toMatchObject({ code: "position-not-allowed", line: 1 });
+    expect(cssErrors[0]!.column).toBeGreaterThan(0);
+    expect(errors.fonts).toMatch(/Comic Sans MS/);
+    expect(previews.size).toBe(0);
+
+    // Mode errors
+    expect(await preview.run({ target: "w1" }, owner)).toMatchObject({ status: "invalid", errors: { html: expect.any(String) } });
+    expect(await preview.run({ target: "w1", html: GOOD_HTML, from_live: true }, owner)).toMatchObject({ status: "invalid" });
+    expect(await preview.run({ target: "w1", from_preview: "prv_9" }, owner)).toMatchObject({ status: "invalid", errors: { edits: expect.any(String) } });
+    expect(await preview.run({ target: "w1", from_preview: "prv_9", edits: { html: [{ target: "a", replacement: "b" }] } }, owner)).toMatchObject({
+      status: "invalid",
+      errors: { from_preview: "Unknown or expired preview id." },
+    });
+    expect(await preview.run({ target: "w1", from_live: true, edits: { css: [{ target: "x", replacement: "y" }] } }, owner)).toMatchObject({
+      status: "invalid",
+      errors: { from_live: expect.stringMatching(/no live design/) },
+    });
+
+    // Edit target errors carry the field path
+    await preview.run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner);
+    const missEdit = await preview.run({ target: "w1", from_preview: "prv_1", edits: { html: [{ target: "<h2>nope</h2>", replacement: "" }] } }, owner);
+    expect(missEdit).toMatchObject({ status: "invalid", errors: { "edits.html.0": expect.stringMatching(/Target not found/) } });
+
+    // Preview of another target cannot be reused
+    expect(await preview.run({ target: "w2", from_preview: "prv_1", edits: { html: [{ target: "Fast.", replacement: "Slow." }] } }, owner)).toMatchObject({
+      status: "invalid",
+      errors: { from_preview: expect.stringMatching(/another page/) },
+    });
+
+    // Schema errors and auth
+    expect(await preview.run({ target: "", html: "x" }, owner)).toMatchObject({ status: "invalid", errors: { target: expect.any(String) } });
+    expect(await preview.run({ target: "w1", html: GOOD_HTML }, { user: "intruder" })).toEqual({ status: "forbidden", message: "Not your page." });
+    expect(await preview.run({ target: "missing", html: GOOD_HTML }, owner)).toEqual({ status: "not_found" });
+  });
+
+  it("blocks publishing through beforePublish moderation", async () => {
+    const beforePublish = vi.fn((..._args: unknown[]) => ({ ok: false as const, reason: "Hidden text aimed at AI.", issues: [{ rule: 3 }] }));
+    const { adapter, live } = memoryAdapter({ beforePublish });
+    const tools = createDesignMcpTools(spec, adapter);
+    const p = await byKey(tools, "preview").run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner);
+    const pub = await byKey(tools, "publish").run({ target: "w1", from_preview: p.preview_id }, owner);
+    expect(pub).toEqual({ status: "blocked", reason: "Hidden text aimed at AI.", issues: [{ rule: 3 }] });
+    expect(beforePublish).toHaveBeenCalledOnce();
+    expect(beforePublish.mock.calls[0]![3]).toMatchObject({ operation: "publish", source: "from_preview", unedited: true });
+    expect(live.size).toBe(0);
+  });
+
+  it("enforces verifyChallenge on new content and skips it only for unedited verified previews", async () => {
+    const verifyChallenge = vi.fn((input: { token?: string; answer?: string }) =>
+      input.token === "t" && input.answer === "ok" ? ({ ok: true } as const) : ({ ok: false, code: "missing", message: "Solve the challenge." } as const),
+    );
+    const { adapter, previews } = memoryAdapter({ verifyChallenge });
+    const tools = createDesignMcpTools(spec, adapter);
+    expect(Object.keys(byKey(tools, "preview").inputSchema.shape)).toContain("challenge_token");
+
+    const fail = await byKey(tools, "preview").run({ target: "w1", html: GOOD_HTML }, owner);
+    expect(fail).toEqual({ status: "challenge_failed", code: "missing", message: "Solve the challenge." });
+    expect(previews.size).toBe(0);
+
+    const okPrev = await byKey(tools, "preview").run({ target: "w1", html: GOOD_HTML, challenge_token: "t", challenge_answer: "ok" }, owner);
+    expect(okPrev.status).toBe("ok");
+    expect(previews.get(okPrev.preview_id as string)!.verified).toBe(true);
+
+    verifyChallenge.mockClear();
+    // Edited promotion must re-verify
+    const editedPub = await byKey(tools, "publish").run(
+      { target: "w1", from_preview: okPrev.preview_id, edits: { html: [{ target: "Fast.", replacement: "Faster." }] } },
+      owner,
+    );
+    expect(editedPub.status).toBe("challenge_failed");
+    expect(verifyChallenge).toHaveBeenCalledOnce();
+
+    // Unedited promotion skips it
+    verifyChallenge.mockClear();
+    const pub = await byKey(tools, "publish").run({ target: "w1", from_preview: okPrev.preview_id }, owner);
+    expect(pub.status).toBe("ok");
+    expect(verifyChallenge).not.toHaveBeenCalled();
+
+    // A preview stored as unverified is challenged even when unedited
+    previews.set("prv_u", { id: "prv_u", target: "w1", draft: { html: GOOD_HTML, css: "" }, url: "u", verified: false });
+    expect((await byKey(tools, "publish").run({ target: "w1", from_preview: "prv_u" }, owner)).status).toBe("challenge_failed");
+  });
+
+  it("returns the guide as JSON or markdown and registers on a structural MCP server", async () => {
+    const { adapter } = memoryAdapter();
+    const tools = createDesignMcpTools(spec, adapter, { toolMeta: { preview: toolUiMeta("ui://x/view.html") } });
+    const guideTool = byKey(tools, "guide");
+    const json = await guideTool.run({ target: "w1" }, owner);
+    expect((json.guide as { slots: { cardinality: unknown }[] }).slots[0]!.cardinality).toEqual({ min: 1, max: 2 });
+    const md = await guideTool.run({ format: "markdown" }, owner);
+    expect(toCallToolResult(md).content[0]!.text).toMatch(/^# listing design guide/);
+
+    const registered: { name: string; config: Record<string, unknown>; handler: (a: unknown, e: unknown) => Promise<unknown> }[] = [];
+    const server = {
+      registerTool(name: string, config: Record<string, unknown>, handler: (a: unknown, e: unknown) => Promise<never>) {
+        registered.push({ name, config, handler });
+      },
+    };
+    const onError = vi.fn();
+    const boom: DesignMcpTool<Caller> = { ...guideTool, name: "boom", run: () => Promise.reject(new Error("db down")) };
+    registerDesignMcpTools(server, [...tools, boom], (extra) => (extra as { caller: Caller }).caller, onError);
+    expect(registered.map((r) => r.name)).toContain("preview_design");
+    expect(registered.find((r) => r.name === "preview_design")!.config._meta).toEqual({ ui: { resourceUri: "ui://x/view.html" }, "ui/resourceUri": "ui://x/view.html" });
+    const res = (await registered.find((r) => r.name === "preview_design")!.handler({ target: "w1", html: GOOD_HTML }, { caller: owner })) as {
+      structuredContent: { status: string };
+      isError?: boolean;
+    };
+    expect(res.structuredContent.status).toBe("ok");
+    expect(res.isError).toBeUndefined();
+    const err = (await registered.find((r) => r.name === "boom")!.handler({}, { caller: owner })) as { isError: boolean; structuredContent: unknown };
+    expect(err).toMatchObject({ isError: true, structuredContent: { status: "try_again_later" } });
+    expect(onError).toHaveBeenCalledOnce();
+  });
+});
+
+describe("MCP App viewer", () => {
+  it("versions the viewer URI and builds CSP metadata", () => {
+    expect(previewViewerUri("ui://app/design-view", "a1b2-c3d4-e5f6-7890")).toBe("ui://app/design-view.a1b2c3d4e5f6.html");
+    expect(previewViewerUri("ui://app/design-view.html")).toBe("ui://app/design-view.html");
+    expect(MCP_APP_MIME).toBe("text/html;profile=mcp-app");
+    const meta = previewViewerResourceMeta({ resourceDomains: ["https://img.example/x", "javascript:alert(1)"], connectDomains: ["https://example.com/api"] });
+    expect(meta).toEqual({
+      ui: {
+        prefersBorder: false,
+        csp: {
+          resourceDomains: ["https://img.example"],
+          connectDomains: ["https://example.com"],
+          frameDomains: ["https://www.youtube-nocookie.com", "https://player.vimeo.com"],
+        },
+      },
+    });
+  });
+
+  it("builds self-contained HTML with CSP and no script breakouts", () => {
+    const html = buildPreviewViewerHtml({
+      title: `Evil </script><script>alert(1)</script>`,
+      httpFallbackUrl: "https://example.com/api/view",
+      resourceDomains: ["https://img.example"],
+      behaviourScripts: [`window.x = "</script><script>alert(2)</script>";`],
+      labels: { open: "Open </script>" },
+      fontFaceCss: `@font-face{font-family:"X"}</style><script>`,
+    });
+    expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(html).toContain('<meta http-equiv="Content-Security-Policy"');
+    expect(html).toContain("default-src &#39;none&#39;".replace(/&#39;/g, "'"));
+    expect(html).toContain("connect-src https://example.com");
+    expect(html).toContain("img-src data: blob: https://img.example");
+    expect(html).toContain("frame-src https://www.youtube-nocookie.com https://player.vimeo.com");
+    // Only our own three script elements (config, behaviour bundle, controller) ever close
+    expect(html.match(/<\/script>/gi)!.length).toBe(3);
+    expect(html).not.toMatch(/<\/script><script>alert/i);
+    expect(html).toContain("<\\/script><script>alert(2)");
+    expect(html).not.toContain("</style><script>");
+    expect(html).toContain("&lt;/script&gt;");
+    expect(html).toContain('"httpFallbackUrl":"https://example.com/api/view"');
+    expect(html).toContain('"protocolVersion":"2026-01-26"');
+    expect(html).toContain("ui/initialize");
+    expect(html).not.toMatch(/src="https?:/);
+  });
+
+  it("renders live designs and previews through the app-only view tool", async () => {
+    const { adapter } = memoryAdapter();
+    const tools = createDesignMcpTools(spec, adapter);
+    const view = createDesignViewTool(spec, adapter, { resourceUri: "ui://app/design-view.html" });
+    expect(view._meta).toEqual({ ui: { visibility: ["app"], resourceUri: "ui://app/design-view.html" } });
+
+    const p = await byKey(tools, "preview").run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner);
+    const pv = await view.run({ target: "w1", preview_id: p.preview_id }, owner);
+    expect(pv).toMatchObject({ status: "ok", kind: "preview", previewId: p.preview_id, bundles: [] });
+    expect(pv.bodyHtml).toMatch(/^<div class="ap-page"><h1>Widget<\/h1>/);
+    expect(pv.css).toContain("h1{font-family:Inter");
+
+    expect(await view.run({ target: "w1" }, owner)).toEqual({ status: "not_found" });
+    await byKey(tools, "publish").run({ target: "w1", from_preview: p.preview_id }, owner);
+    expect(await view.run({ target: "w1" }, owner)).toMatchObject({ status: "ok", kind: "live", url: "https://example.com/p/w1" });
+    expect(await view.run({ target: "w1" }, { user: "intruder" })).toMatchObject({ status: "forbidden" });
+  });
+});

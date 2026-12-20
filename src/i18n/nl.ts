@@ -102,6 +102,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "z-index-invalid": "Ongeldige z-index-waarde.",
   "number-range": "Numerieke waarde in \"{prop}\" valt buiten het toegestane bereik.",
   "font-not-allowed": "Het lettertype \"{family}\" staat niet in de toegestane lettertypelijst.",
+  "font-too-many": "Maximaal {max} lettertypen per pagina.",
   "hidden-text": "Een grote negatieve text-indent is niet toegestaan.",
   "content-not-allowed": "Deze content-waarde is niet toegestaan.",
 

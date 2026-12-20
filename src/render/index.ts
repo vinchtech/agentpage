@@ -75,6 +75,10 @@ export interface RenderPageResult {
   portableHtml: string;
   errors: Issue[];
   warnings: Issue[];
+  /** HTML-only errors (subset of `errors`). */
+  htmlErrors: Issue[];
+  /** CSS-only errors (subset of `errors`). */
+  cssErrors: Issue[];
 }
 
 const CUSTOM_PROP_NAME_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
@@ -215,5 +219,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     portableHtml: toPortableHtml(h.parts),
     errors: [...h.errors, ...c.errors],
     warnings: [...h.warnings, ...c.warnings],
+    htmlErrors: h.errors,
+    cssErrors: c.errors,
   };
 }

@@ -1,0 +1,499 @@
+// Optional SEP-1865 MCP App (`ui://`) live preview viewer.
+// One self-contained HTML resource renders a sanitized design inside a Shadow DOM in MCP App hosts (Claude Desktop,
+// VS Code, Antigravity, ...), with a desktop/phone width toggle. It speaks the MCP Apps postMessage protocol directly
+// (no `@modelcontextprotocol/ext-apps` dependency): it receives the design tool's input/result, then loads the rendered
+// view through an app-only tool (`serverTools`) or, for hosts that don't proxy tool calls from views, a public GET.
+// Hosts cache viewers by URI, so `previewViewerUri()` puts the deploy id in it.
+import { z } from "zod";
+import { VIDEO_PLAYER_ORIGINS, escAttr, escText } from "../sanitize/index.js";
+import { renderPage, type RenderPageResult } from "../render/index.js";
+import type { PageSpec } from "../spec/index.js";
+import type { DesignFields, DesignHostAdapter, DesignMcpTool, DesignToolResult } from "./tools.js";
+
+export const MCP_APP_MIME = "text/html;profile=mcp-app";
+export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
+export const DEFAULT_VIEW_TOOL_NAME = "render_design_view";
+
+/** Versioned viewer URI: `ui://app/design-view.<deploy>.html`, so hosts never keep a stale cached viewer. */
+export function previewViewerUri(baseUri: string, deployId?: string | null): string {
+  const base = baseUri.replace(/\.html$/i, "");
+  const build = (deployId ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
+  return `${base}${build ? `.${build}` : ""}.html`;
+}
+
+/** `_meta` for a model-facing tool that opens the viewer (current and legacy keys). */
+export function toolUiMeta(resourceUri: string): Record<string, unknown> {
+  return { ui: { resourceUri }, "ui/resourceUri": resourceUri };
+}
+
+export interface ViewerCspOptions {
+  /** Origins images, fonts and media load from (the host site, its image CDN). */
+  resourceDomains?: readonly string[];
+  /** Origins the viewer may fetch (the HTTP fallback's origin). */
+  connectDomains?: readonly string[];
+  /** Origins allowed in iframes (default: YouTube nocookie + Vimeo players). */
+  frameDomains?: readonly string[];
+}
+
+const ORIGIN_RE = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/;
+
+function cleanOrigins(list: readonly string[] | undefined): string[] {
+  const out = new Set<string>();
+  for (const raw of list ?? []) {
+    try {
+      const origin = new URL(raw).origin;
+      if (ORIGIN_RE.test(origin)) out.add(origin);
+    } catch {
+      /* skip invalid */
+    }
+  }
+  return [...out];
+}
+
+/** Resource `_meta` (CSP + display) for the viewer resource. */
+export function previewViewerResourceMeta(options: ViewerCspOptions & { prefersBorder?: boolean } = {}): Record<string, unknown> {
+  const frameDomains = cleanOrigins(options.frameDomains ?? VIDEO_PLAYER_ORIGINS);
+  return {
+    ui: {
+      prefersBorder: options.prefersBorder ?? false,
+      csp: {
+        resourceDomains: cleanOrigins(options.resourceDomains),
+        connectDomains: cleanOrigins(options.connectDomains),
+        ...(frameDomains.length ? { frameDomains } : {}),
+      },
+    },
+  };
+}
+
+/** The data the viewer renders (what the view tool and the HTTP fallback return). */
+export interface ViewerPayload {
+  status: "ok";
+  kind: "live" | "preview";
+  title?: string;
+  url?: string;
+  previewId?: string;
+  publishedUrl?: string;
+  expiresAt?: string;
+  /** Full stylesheet for the shadow root (base + theme + fonts + author CSS). */
+  css: string;
+  /** Root element HTML (`<div class="<rootClass>">…</div>`), already sanitized. */
+  bodyHtml: string;
+  bundles: string[];
+}
+
+/** Convert a render result into a viewer payload. */
+export function viewerPayloadFromRender<TContext>(
+  spec: PageSpec<TContext>,
+  rendered: RenderPageResult,
+  extra: Omit<ViewerPayload, "status" | "css" | "bodyHtml" | "bundles">,
+): ViewerPayload {
+  return {
+    status: "ok",
+    ...extra,
+    css: rendered.css,
+    bodyHtml: `<div class="${escAttr(spec.rootClass)}">${rendered.bodyHtml}</div>`,
+    bundles: rendered.usedBundles,
+  };
+}
+
+export interface DesignViewToolOptions {
+  name?: string;
+  targetField?: string;
+  /** Public URL of the live design (for the "open" button). */
+  liveUrl?: (target: string, liveStoredUrl: string) => string;
+  /** Viewer resource URI, for `_meta.ui.resourceUri` on the app-only tool. */
+  resourceUri?: string;
+}
+
+/**
+ * App-only tool (`_meta.ui.visibility: ["app"]`) the viewer calls to get a rendered live design or preview.
+ * Uses the same adapter and renderer as the design tools, so the view matches the real page.
+ */
+export function createDesignViewTool<TContext, TCaller, TFields extends DesignFields = DesignFields>(
+  spec: PageSpec<TContext>,
+  adapter: DesignHostAdapter<TContext, TCaller, TFields>,
+  options: DesignViewToolOptions = {},
+): DesignMcpTool<TCaller> {
+  const targetField = options.targetField ?? "target";
+  const inputSchema = z.object({
+    [targetField]: z.string().trim().min(1).max(200).describe("Which page to show."),
+    preview_id: z.string().trim().min(1).max(128).optional().describe("Show this stored preview instead of the live design."),
+  });
+  return {
+    key: "view",
+    name: options.name ?? DEFAULT_VIEW_TOOL_NAME,
+    title: "Render design view",
+    description: "App-only tool for the design viewer: returns the sanitized shadow-root HTML and CSS of a live design or preview.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: "Render design view" },
+    inputSchema,
+    _meta: { ui: { visibility: ["app"], ...(options.resourceUri ? { resourceUri: options.resourceUri } : {}) } },
+    async run(raw, caller): Promise<DesignToolResult> {
+      const parsed = inputSchema.safeParse(raw ?? {});
+      if (!parsed.success) return { status: "invalid", errors: { _: parsed.error.issues[0]?.message ?? "Invalid input" } };
+      const input = parsed.data as Record<string, unknown>;
+      const target = input[targetField] as string;
+      const res = await adapter.resolveContext(target, caller, "get");
+      if (!res.ok) return { status: res.status, ...(res.message ? { message: res.message } : {}) };
+      const ctx = res.context;
+      const renderOpts = adapter.renderOptions?.(ctx) ?? {};
+      if (typeof input.preview_id === "string") {
+        const prv = await adapter.getPreview(input.preview_id, ctx);
+        if (!prv || prv.target !== target) return { status: "not_found" };
+        const rendered = await renderPage(spec, { html: prv.draft.html, css: prv.draft.css, ...(prv.draft.fonts ? { fonts: prv.draft.fonts } : {}) }, { ...renderOpts, context: ctx });
+        return {
+          ...viewerPayloadFromRender(spec, rendered, {
+            kind: "preview",
+            url: prv.url,
+            previewId: prv.id,
+            ...(prv.publishedUrl ? { publishedUrl: prv.publishedUrl } : {}),
+            ...(prv.expiresAt ? { expiresAt: prv.expiresAt } : {}),
+          }),
+        };
+      }
+      const live = await adapter.getLive(target, ctx);
+      if (!live) return { status: "not_found" };
+      const rendered = await renderPage(spec, { html: live.draft.html, css: live.draft.css, ...(live.draft.fonts ? { fonts: live.draft.fonts } : {}) }, { ...renderOpts, context: ctx });
+      return { ...viewerPayloadFromRender(spec, rendered, { kind: "live", url: options.liveUrl ? options.liveUrl(target, live.url) : live.url }) };
+    },
+  };
+}
+
+export interface PreviewViewerLabels {
+  loading: string;
+  error: string;
+  desktop: string;
+  phone: string;
+  open: string;
+  preview: string;
+  published: string;
+  problems: string;
+}
+
+const DEFAULT_LABELS: PreviewViewerLabels = {
+  loading: "Loading design…",
+  error: "This design could not be shown.",
+  desktop: "Desktop",
+  phone: "Phone",
+  open: "Open",
+  preview: "Preview, not published yet",
+  published: "Published",
+  problems: "Problems to fix",
+};
+
+export interface PreviewViewerOptions extends ViewerCspOptions {
+  /** Document title and brand text in the bar. */
+  title?: string;
+  /** App-only render tool name (default `render_design_view`). */
+  viewToolName?: string;
+  /** Target argument name in the design tools (default `target`). */
+  targetField?: string;
+  /** Absolute URL of the public GET fallback (`?target=…&preview_id=…` returns a `ViewerPayload`). */
+  httpFallbackUrl?: string;
+  /** Phone frame width in px (default 390). */
+  phoneWidth?: number;
+  /** Extra CSS for the shell around the page (light DOM). */
+  shellCss?: string;
+  /** `@font-face` CSS for the document head (shadow roots ignore @font-face). */
+  fontFaceCss?: string;
+  /** Behaviour bundle sources to inline (e.g. the contents of dist/bundles/agentpage-core.js). */
+  behaviourScripts?: readonly string[];
+  /** UI strings. */
+  labels?: Partial<PreviewViewerLabels>;
+  /** `lang` of the viewer document (default "en"). */
+  lang?: string;
+}
+
+/** Escape JS so it can sit inside an inline <script> without closing it. */
+export function safeInlineScript(code: string): string {
+  return code.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
+}
+
+/** JSON safe to embed inside an inline <script>. */
+export function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function escStyle(css: string): string {
+  return css.replace(/<\/style/gi, "\\3c /style");
+}
+
+const SHELL_CSS = `
+:root{color-scheme:light dark;--v-bg:var(--color-background-secondary,#f4f4f5);--v-surface:var(--color-background-primary,#fff);--v-text:var(--color-text-primary,#18181b);--v-muted:var(--color-text-secondary,#52525b);--v-border:var(--color-border-primary,#d4d4d8);--v-accent:#2563eb;--v-danger:#b42318;--v-font:var(--font-sans,system-ui,-apple-system,"Segoe UI",sans-serif)}
+:root[data-theme="dark"]{--v-bg:var(--color-background-secondary,#18181b);--v-surface:var(--color-background-primary,#09090b);--v-text:var(--color-text-primary,#fafafa);--v-muted:var(--color-text-secondary,#a1a1aa);--v-border:var(--color-border-primary,#3f3f46)}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--v-bg);color:var(--v-text);font-family:var(--v-font);font-size:14px;line-height:1.5}
+[hidden]{display:none!important}
+.v-bar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:6px 10px;background:var(--v-surface);border-bottom:1px solid var(--v-border)}
+.v-brand{font-weight:600;overflow-wrap:anywhere}
+.v-actions{display:flex;gap:6px;flex-wrap:wrap}
+.v-btn{appearance:none;font:inherit;font-size:13px;padding:4px 10px;border-radius:6px;border:1px solid var(--v-border);background:transparent;color:var(--v-text);cursor:pointer}
+.v-btn[aria-pressed="true"]{background:var(--v-text);color:var(--v-surface);border-color:var(--v-text)}
+.v-btn:focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
+.v-banner{padding:6px 10px;font-size:13px;border-bottom:1px solid var(--v-border);background:var(--v-surface);color:var(--v-muted)}
+.v-state{margin:16px 12px;padding:12px 14px;border:1px solid var(--v-border);border-radius:8px;background:var(--v-surface)}
+.v-state--error{border-color:var(--v-danger);color:var(--v-danger)}
+.v-state ul{margin:6px 0 0;padding-left:18px}
+.v-stage{min-height:200px}
+.v-stage.is-phone{display:flex;justify-content:center;padding:12px}
+.v-stage.is-phone .v-host{max-width:100%;border:1px solid var(--v-border);border-radius:12px;overflow:hidden}
+.v-host{display:block;position:relative;z-index:0;isolation:isolate;contain:paint;min-height:200px;background:#fff}
+`.trim();
+
+// The view controller: plain ES2020, no template literals, inlined as-is.
+const VIEWER_JS = String.raw`
+(function () {
+  "use strict";
+  var cfg = window.__AP_VIEWER__ || {};
+  var L = cfg.labels || {};
+  var $ = function (id) { return document.getElementById(id); };
+  var parentWin = window.parent && window.parent !== window ? window.parent : null;
+  var nextId = 1;
+  var pending = {};
+  var hostCaps = {};
+  var lastArgs = {};
+  var current = null;
+  var host = null;
+
+  function send(msg) { if (parentWin) parentWin.postMessage(msg, "*"); }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++;
+      pending[id] = { resolve: resolve, reject: reject };
+      send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+      setTimeout(function () { if (pending[id]) { delete pending[id]; reject(new Error("timeout")); } }, 20000);
+    });
+  }
+  function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
+
+  function setState(title, items, isError) {
+    var box = $("v-state");
+    box.hidden = false;
+    box.className = "v-state" + (isError ? " v-state--error" : "");
+    box.textContent = "";
+    var p = document.createElement("p");
+    p.style.margin = "0";
+    p.textContent = title;
+    box.appendChild(p);
+    if (items && items.length) {
+      var ul = document.createElement("ul");
+      items.slice(0, 12).forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+      box.appendChild(ul);
+    }
+  }
+
+  function applyContext(ctx) {
+    if (!ctx) return;
+    if (ctx.theme === "dark" || ctx.theme === "light") document.documentElement.setAttribute("data-theme", ctx.theme);
+    var vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === "object") {
+      Object.keys(vars).forEach(function (k) {
+        if (/^--[A-Za-z0-9_-]{1,64}$/.test(k) && typeof vars[k] === "string") document.documentElement.style.setProperty(k, vars[k]);
+      });
+    }
+  }
+
+  function issuesOf(sc) {
+    var out = [];
+    ["html_errors", "css_errors"].forEach(function (key) {
+      (sc[key] || []).forEach(function (e) { out.push((key === "css_errors" ? "CSS " : "HTML ") + e.line + ":" + e.column + " " + e.message); });
+    });
+    if (!out.length && sc.errors) Object.keys(sc.errors).forEach(function (k) { out.push(k + ": " + sc.errors[k]); });
+    if (!out.length && sc.message) out.push(String(sc.message));
+    if (!out.length && sc.reason) out.push(String(sc.reason));
+    return out;
+  }
+
+  function render(p) {
+    current = p;
+    var stage = $("v-stage");
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "v-host";
+      host.setAttribute("data-agentpage", "true");
+      host.attachShadow({ mode: "open" });
+      stage.appendChild(host);
+    }
+    var rt = window.__agentpage;
+    if (rt && rt.unmountRoot) { try { rt.unmountRoot(host.shadowRoot); } catch (e) {} }
+    var faces = String(p.css || "").match(/@font-face\s*\{[^}]*\}/g) || [];
+    var headFonts = $("v-page-fonts");
+    headFonts.textContent = faces.join("\n");
+    var root = host.shadowRoot;
+    root.textContent = "";
+    var style = document.createElement("style");
+    style.textContent = String(p.css || "");
+    root.appendChild(style);
+    var wrap = document.createElement("div");
+    wrap.innerHTML = String(p.bodyHtml || "");
+    while (wrap.firstChild) root.appendChild(wrap.firstChild);
+    if (rt && rt.mountRoot) { try { rt.mountRoot(root, host); } catch (e) {} }
+    $("v-state").hidden = true;
+    stage.hidden = false;
+    $("v-viewport").hidden = false;
+    var banner = $("v-banner");
+    if (p.publishedUrl) { banner.hidden = false; banner.textContent = (L.published || "Published") + ": " + p.publishedUrl; }
+    else if (p.kind === "preview") { banner.hidden = false; banner.textContent = L.preview || "Preview"; }
+    else banner.hidden = true;
+    $("v-open").hidden = !(p.publishedUrl || p.url);
+    resize();
+  }
+
+  function load(target, previewId) {
+    var args = {};
+    args[cfg.targetField || "target"] = target;
+    if (previewId) args.preview_id = previewId;
+    var viaTool = hostCaps.serverTools
+      ? request("tools/call", { name: cfg.viewTool, arguments: args }).then(function (res) { return res && res.structuredContent; })
+      : Promise.reject(new Error("no serverTools"));
+    return viaTool.catch(function () {
+      if (!cfg.httpFallbackUrl) throw new Error("no fallback");
+      var q = Object.keys(args).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(args[k]); }).join("&");
+      return fetch(cfg.httpFallbackUrl + (cfg.httpFallbackUrl.indexOf("?") >= 0 ? "&" : "?") + q, { credentials: "omit" }).then(function (r) { return r.json(); });
+    }).then(function (p) {
+      if (p && p.status === "ok" && typeof p.bodyHtml === "string") render(p);
+      else setState(L.error || "Error", p ? issuesOf(p) : [], true);
+    }).catch(function () { setState(L.error || "Error", [], true); });
+  }
+
+  function onToolResult(result) {
+    var sc = (result && result.structuredContent) || {};
+    if (sc.status && sc.status !== "ok") { setState(L.problems || "Problems", issuesOf(sc), true); return; }
+    if (typeof sc.bodyHtml === "string") { render(sc); return; }
+    var target = lastArgs[cfg.targetField || "target"];
+    if (!target) return;
+    var previewId = sc.url ? null : (sc.preview_id || null);
+    load(target, previewId);
+  }
+
+  function resize() {
+    var h = Math.ceil(document.documentElement.scrollHeight);
+    notify("ui/notifications/size-changed", { height: h });
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (parentWin && ev.source !== parentWin) return;
+    var m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && pending[m.id] && (m.result !== undefined || m.error !== undefined)) {
+      var pr = pending[m.id];
+      delete pending[m.id];
+      if (m.error) pr.reject(m.error); else pr.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/tool-input") { lastArgs = (m.params && m.params.arguments) || {}; return; }
+    if (m.method === "ui/notifications/tool-result") { onToolResult(m.params); return; }
+    if (m.method === "ui/notifications/host-context-changed") { applyContext(m.params); return; }
+    if (m.method === "ui/resource-teardown" && m.id !== undefined) { send({ jsonrpc: "2.0", id: m.id, result: {} }); return; }
+    if (m.id !== undefined && m.method) send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } });
+  });
+
+  $("v-viewport").addEventListener("click", function () {
+    var btn = $("v-viewport");
+    var phone = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", phone ? "true" : "false");
+    btn.textContent = phone ? (L.desktop || "Desktop") : (L.phone || "Phone");
+    $("v-stage").classList.toggle("is-phone", phone);
+    if (host) host.style.width = phone ? (cfg.phoneWidth || 390) + "px" : "";
+    resize();
+  });
+  $("v-open").addEventListener("click", function () {
+    var url = current && (current.publishedUrl || current.url);
+    if (!url || !/^https?:\/\//.test(url)) return;
+    if (hostCaps.openLinks) request("ui/open-link", { url: url }).catch(function () {});
+    else window.open(url, "_blank", "noopener");
+  });
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(document.body);
+
+  request("ui/initialize", {
+    appInfo: { name: cfg.title || "Design viewer", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: cfg.protocolVersion
+  }).then(function (res) {
+    hostCaps = (res && res.hostCapabilities) || {};
+    applyContext(res && res.hostContext);
+    notify("ui/notifications/initialized", {});
+  }).catch(function () {
+    var q = new URLSearchParams(location.search);
+    var t = q.get(cfg.targetField || "target");
+    if (t) load(t, q.get("preview_id"));
+  });
+})();
+`;
+
+/** Build the single-file viewer HTML (serve it as the `ui://` resource with `MCP_APP_MIME`). */
+export function buildPreviewViewerHtml(options: PreviewViewerOptions = {}): string {
+  const labels = { ...DEFAULT_LABELS, ...options.labels };
+  const title = options.title ?? "Design preview";
+  const resource = cleanOrigins(options.resourceDomains);
+  const connect = cleanOrigins([...(options.connectDomains ?? []), ...(options.httpFallbackUrl ? [options.httpFallbackUrl] : [])]);
+  const frames = cleanOrigins(options.frameDomains ?? VIDEO_PLAYER_ORIGINS);
+  const src = (list: string[]) => (list.length ? ` ${list.join(" ")}` : "");
+  const csp = [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    `img-src data: blob:${src(resource)}`,
+    `font-src data:${src(resource)}`,
+    `media-src blob:${src(resource)}`,
+    `connect-src${connect.length ? src(connect) : " 'none'"}`,
+    `frame-src${frames.length ? src(frames) : " 'none'"}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+
+  let fallback: string | undefined;
+  if (options.httpFallbackUrl) {
+    try {
+      const u = new URL(options.httpFallbackUrl);
+      if (u.protocol === "https:" || u.protocol === "http:") fallback = u.href;
+    } catch {
+      fallback = undefined;
+    }
+  }
+  const config = {
+    title,
+    viewTool: options.viewToolName ?? DEFAULT_VIEW_TOOL_NAME,
+    targetField: options.targetField ?? "target",
+    ...(fallback ? { httpFallbackUrl: fallback } : {}),
+    phoneWidth: Math.min(Math.max(Math.round(options.phoneWidth ?? 390), 240), 1200),
+    protocolVersion: MCP_APPS_PROTOCOL_VERSION,
+    labels,
+  };
+  const scripts = (options.behaviourScripts ?? []).map((code) => `<script>${safeInlineScript(code)}</script>`).join("\n");
+
+  return `<!DOCTYPE html>
+<html lang="${escAttr(options.lang ?? "en")}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${escAttr(csp)}">
+<title>${escText(title)}</title>
+<style>${escStyle(options.fontFaceCss ?? "")}</style>
+<style id="v-page-fonts"></style>
+<style>${escStyle(SHELL_CSS)}${options.shellCss ? `\n${escStyle(options.shellCss)}` : ""}</style>
+</head>
+<body>
+<header class="v-bar">
+  <span class="v-brand">${escText(title)}</span>
+  <span class="v-actions">
+    <button id="v-viewport" type="button" class="v-btn" aria-pressed="false" hidden>${escText(labels.phone)}</button>
+    <button id="v-open" type="button" class="v-btn" hidden>${escText(labels.open)}</button>
+  </span>
+</header>
+<div id="v-banner" class="v-banner" role="status" hidden></div>
+<main>
+  <section id="v-state" class="v-state" role="status" aria-live="polite">${escText(labels.loading)}</section>
+  <div id="v-stage" class="v-stage" hidden></div>
+</main>
+<script>window.__AP_VIEWER__=${safeInlineJson(config)};</script>
+${scripts}
+<script>${safeInlineScript(VIEWER_JS)}</script>
+</body>
+</html>
+`;
+}
