@@ -195,7 +195,7 @@ describe("icon size and behaviour child attributes", () => {
     isolation: "shadow-dom",
     behaviourPrefix: "dv",
     enabledBehaviours: [],
-    customBehaviours: [{ name: "lens" }],
+    customBehaviours: [{ name: "lens", valuePattern: /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/ }],
     iconTag: "dv-icon",
     links: { policy: "https-and-anchors" },
     media: { images: { validateSrc: () => ({ ok: false }) } },
@@ -214,5 +214,8 @@ describe("icon size and behaviour child attributes", () => {
     expect(r.html).toContain('data-dv-lens="systems"');
     expect(r.html).not.toContain("data-dv-tab");
     expect(r.html).not.toContain("data-dv-panel");
+    const bad = sanitizeHtml(`<p data-dv-lens="no spaces!">x</p>`, minimal);
+    expect(bad.errors.map((e) => e.code)).toContain("behaviour-value-invalid");
+    expect(bad.html).toBe("<p>x</p>");
   });
 });

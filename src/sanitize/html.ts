@@ -1012,7 +1012,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             pushErr(tok.pos, "behaviour-limit", { max: spec.html.maxBehaviours });
             continue;
           }
-          if (rawVal && !BEHAVIOUR_VALUE_RE.test(rawVal)) {
+          const customPattern = spec.customBehaviours.get(canonical)?.valuePattern;
+          if ((rawVal && !BEHAVIOUR_VALUE_RE.test(rawVal)) || (customPattern && !customPattern.test(rawVal.trim()))) {
             pushErr(tok.pos, "behaviour-value-invalid", { attr });
             continue;
           }

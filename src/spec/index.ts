@@ -120,6 +120,8 @@ export interface CustomBehaviourDef {
   childAttrs?: readonly string[];
   labelAttrs?: readonly string[];
   description?: string;
+  /** Optional pattern the attribute value must match (e.g. a lens tag); otherwise the attribute is refused. */
+  valuePattern?: RegExp;
 }
 
 export interface LegacyAliasesConfig {
