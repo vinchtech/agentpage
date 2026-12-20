@@ -1,10 +1,13 @@
 {
   "name": "agentpage",
   "version": "0.1.0",
-  "description": "Spec-first sanitizer, renderer, surgical edits, and behaviours contract for AI/MCP-authored custom HTML + CSS pages.",
+  "description": "Spec-first sanitizer, renderer, surgical edits, behaviours runtime, and assets CLI for AI/MCP-authored custom HTML + CSS pages.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
+  "bin": {
+    "agentpage": "./dist/assets/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -26,9 +29,33 @@
       "types": "./dist/edits/index.d.ts",
       "import": "./dist/edits/index.js"
     },
+    "./behaviours": {
+      "types": "./dist/behaviours/index.d.ts",
+      "import": "./dist/behaviours/index.js"
+    },
     "./behaviours/manifest": {
       "types": "./dist/behaviours/manifest.d.ts",
       "import": "./dist/behaviours/manifest.js"
+    },
+    "./behaviours/core": {
+      "types": "./dist/behaviours/bundles/core.d.ts",
+      "import": "./dist/behaviours/bundles/core.js"
+    },
+    "./behaviours/media": {
+      "types": "./dist/behaviours/bundles/media.d.ts",
+      "import": "./dist/behaviours/bundles/media.js"
+    },
+    "./behaviours/motion": {
+      "types": "./dist/behaviours/bundles/motion.d.ts",
+      "import": "./dist/behaviours/bundles/motion.js"
+    },
+    "./behaviours/showcase": {
+      "types": "./dist/behaviours/bundles/showcase.d.ts",
+      "import": "./dist/behaviours/bundles/showcase.js"
+    },
+    "./assets": {
+      "types": "./dist/assets/index.d.ts",
+      "import": "./dist/assets/index.js"
     },
     "./i18n/nl": {
       "types": "./dist/i18n/nl.d.ts",
@@ -42,7 +69,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
+    "build:bundles": "node scripts/build-bundles.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
     "test": "vitest run"
   },
   "dependencies": {
@@ -52,7 +80,9 @@
   "devDependencies": {
     "@types/css-tree": "^3.2.0",
     "@types/node": "^24.0.0",
-    "typescript": "^5.8.3",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }
 }

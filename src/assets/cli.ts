@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// CLI: agentpage copy-assets --out=<dir> [--behaviours=all|core,media] [--fonts=all|inter,dm-sans] [--icons=lucide,tabler] [--node-modules=<dir>]
+import { BEHAVIOUR_BUNDLES, type BehaviourBundle } from "../behaviours/manifest.js";
+import { copyAssets } from "./copy.js";
+
+function parseArgs(argv: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const arg of argv) {
+    if (!arg.startsWith("--")) continue;
+    const eq = arg.indexOf("=");
+    if (eq >= 0) out[arg.slice(2, eq)] = arg.slice(eq + 1);
+    else out[arg.slice(2)] = "true";
+  }
+  return out;
+}
+
+const [command, ...rest] = process.argv.slice(2);
+if (command !== "copy-assets") {
+  console.error("Usage: agentpage copy-assets --out=<dir> [--behaviours=all|core,media,motion,showcase] [--fonts=all|inter,dm-sans] [--icons=lucide,tabler] [--node-modules=<dir>]");
+  process.exit(1);
+}
+
+const flags = parseArgs(rest);
+const outDir = flags.out;
+if (!outDir) {
+  console.error("Missing required flag: --out=<dir>");
+  process.exit(1);
+}
+
+const parseBehaviours = (raw?: string): "all" | BehaviourBundle[] | undefined => {
+  if (!raw) return undefined;
+  if (raw === "all") return "all";
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s): s is BehaviourBundle => (BEHAVIOUR_BUNDLES as readonly string[]).includes(s));
+};
+
+const parseList = (raw?: string): string[] | undefined =>
+  raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+
+const result = copyAssets({
+  out: outDir,
+  behaviours: parseBehaviours(flags.behaviours),
+  fonts: flags.fonts === "all" ? "all" : parseList(flags.fonts),
+  icons: parseList(flags.icons),
+  nodeModulesDir: flags["node-modules"],
+  fontBasePath: flags["font-base-path"],
+});
+
+if (result.copiedBundles.length) console.log(`copied bundles: ${result.copiedBundles.join(", ")}`);
+if (result.copiedFonts) console.log(`copied ${result.copiedFonts} font file(s) -> ${result.fontCssPath ?? ""}`);
+for (const [set, info] of Object.entries(result.builtIconSets)) {
+  console.log(`built icon set ${set}: ${info.icons} icons in ${info.chunks} chunks (skipped ${info.skipped})`);
+}
+if (result.missing.length) {
+  console.error(`missing assets:\n- ${result.missing.join("\n- ")}`);
+  process.exit(1);
+}

@@ -1,0 +1,67 @@
+// Curated Iconify icon sets, FNV-1a chunk hashing, safety validation, and inline SVG rendering.
+import type { IconUse } from "../sanitize/html.js";
+
+export interface CuratedIconSet {
+  readonly prefix: string;
+  readonly name: string;
+  readonly license: string;
+  readonly chunks: number;
+  readonly style: string;
+}
+
+export const CURATED_ICON_SETS: readonly CuratedIconSet[] = [
+  { prefix: "lucide", name: "Lucide", license: "ISC", chunks: 8, style: "Outline, 24 px grid, 2 px stroke" },
+  { prefix: "tabler", name: "Tabler Icons", license: "MIT", chunks: 24, style: "Outline and filled, 24 px grid" },
+  { prefix: "ph", name: "Phosphor", license: "MIT", chunks: 40, style: "Six weights: regular, thin, light, bold, fill, duotone" },
+  { prefix: "heroicons", name: "Heroicons", license: "MIT", chunks: 6, style: "Outline, solid, mini, micro" },
+  { prefix: "ri", name: "Remix Icon", license: "Apache-2.0", chunks: 16, style: "Line and fill" },
+  { prefix: "material-symbols", name: "Material Symbols", license: "Apache-2.0", chunks: 64, style: "Filled, outline, rounded, sharp" },
+  { prefix: "bi", name: "Bootstrap Icons", license: "MIT", chunks: 8, style: "16 px grid, outline and fill" },
+  { prefix: "simple-icons", name: "Simple Icons", license: "CC0-1.0", chunks: 40, style: "Brand logos in one color" },
+] as const;
+
+export const CURATED_ICON_PREFIXES: ReadonlySet<string> = new Set(CURATED_ICON_SETS.map((s) => s.prefix));
+
+/** FNV-1a 32-bit hash used to split Iconify sets into deterministic small chunks. */
+export function hashIconName(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+export function iconChunkOf(name: string, chunkCount: number): number {
+  return hashIconName(name) % chunkCount;
+}
+
+const UNSAFE_ICON_BODY_RE = /<\s*(script|foreignObject|image|use|iframe|style|a)\b|\son\w+\s*=|(?:xlink:)?href\s*=|javascript:|url\(\s*['"]?(?!#)/i;
+const VALID_ICON_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function isValidIconName(name: string): boolean {
+  return VALID_ICON_NAME_RE.test(name);
+}
+
+/** Reject any SVG icon body containing active elements, handlers, hrefs, or external URLs. */
+export function isSafeIconBody(body: string): boolean {
+  return typeof body === "string" && body.length > 0 && !UNSAFE_ICON_BODY_RE.test(body);
+}
+
+export type IconChunkEntry = readonly [body: string] | readonly [body: string, width: number, height: number];
+
+const escAttr = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Render a validated icon chunk entry as a safe inline `<svg>` string. */
+export function renderSvgIcon(
+  icon: Pick<IconUse, "set" | "name" | "label" | "classes">,
+  entry: IconChunkEntry,
+  defaultWidth = 24,
+  defaultHeight = 24,
+): string {
+  const [body, w = defaultWidth, h = defaultHeight] = entry;
+  if (!isSafeIconBody(body)) return "";
+  const cls = icon.classes ? `ap-icon ${icon.classes}` : "ap-icon";
+  const a11y = icon.label ? `role="img" aria-label="${escAttr(icon.label)}"` : `aria-hidden="true"`;
+  return `<svg class="${escAttr(cls)}" viewBox="0 0 ${w} ${h}" width="1em" height="1em" fill="none" ${a11y}>${body}</svg>`;
+}

@@ -1,0 +1,501 @@
+// Bundle 1: core (11 behaviours)
+// tabs, accordion, expand, switch, drawer, filter, sort, copy, share, theme, estimate
+import { LIMITS, type BehaviourContext, type BehaviourFn } from "../runtime.js";
+
+function docOf(el: Element): Document {
+  return el.ownerDocument ?? document;
+}
+
+function fallbackCopyText(text: string, doc: Document): void {
+  const ta = doc.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "absolute";
+  ta.style.left = "-9999px";
+  doc.body.appendChild(ta);
+  ta.select();
+  try {
+    doc.execCommand?.("copy");
+  } catch {
+    /* ignore */
+  }
+  ta.remove();
+}
+
+function copyText(text: string, doc: Document): Promise<void> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text, doc));
+  }
+  fallbackCopyText(text, doc);
+  return Promise.resolve();
+}
+
+export const tabs: BehaviourFn = (el, _raw, ctx) => {
+  const heads = ctx.queryAllChild(el, "tab").slice(0, LIMITS.tabsMaxPanels);
+  const panels = ctx.queryAllChild(el, "tab-panel").slice(0, LIMITS.tabsMaxPanels);
+  const altPanels = panels.length ? panels : ctx.queryAllChild(el, "panel").slice(0, LIMITS.tabsMaxPanels);
+  if (!heads.length || !altPanels.length) return;
+
+  const listParent = heads[0]!.parentElement;
+  if (listParent) {
+    listParent.setAttribute("role", "tablist");
+    listParent.classList.add("ap-b-tablist");
+  }
+
+  const keyFor = (node: Element, idx: number, attr: string) => ctx.getChildAttr(node, attr) ?? String(idx);
+
+  const select = (idx: number, focus = false) => {
+    const activeHead = heads[idx];
+    if (!activeHead) return;
+    const activeKey = keyFor(activeHead, idx, "tab");
+    heads.forEach((h, i) => {
+      const active = i === idx;
+      h.setAttribute("role", "tab");
+      h.setAttribute("aria-selected", String(active));
+      h.setAttribute("tabindex", active ? "0" : "-1");
+      h.classList.add("ap-b-tab");
+      if (active && focus && typeof (h as HTMLElement).focus === "function") (h as HTMLElement).focus();
+    });
+    altPanels.forEach((p, i) => {
+      p.setAttribute("role", "tabpanel");
+      const pKey = ctx.getChildAttr(p, "tab-panel") ?? ctx.getChildAttr(p, "panel") ?? String(i);
+      const match = pKey === activeKey || (activeKey === String(idx) && i === idx);
+      p.hidden = !match;
+    });
+  };
+
+  heads.forEach((h, i) => {
+    const onClick = () => select(i);
+    const onKey = (ev: Event) => {
+      const ke = ev as KeyboardEvent;
+      if (ke.key === "ArrowRight") {
+        ke.preventDefault();
+        select((i + 1) % heads.length, true);
+      } else if (ke.key === "ArrowLeft") {
+        ke.preventDefault();
+        select((i - 1 + heads.length) % heads.length, true);
+      } else if (ke.key === "Home") {
+        ke.preventDefault();
+        select(0, true);
+      } else if (ke.key === "End") {
+        ke.preventDefault();
+        select(heads.length - 1, true);
+      }
+    };
+    h.addEventListener("click", onClick);
+    h.addEventListener("keydown", onKey);
+    ctx.addCleanup(() => {
+      h.removeEventListener("click", onClick);
+      h.removeEventListener("keydown", onKey);
+    });
+  });
+
+  select(0);
+};
+
+export const accordion: BehaviourFn = (el, raw, ctx) => {
+  const opts = ctx.parseOpts(raw);
+  const multi = opts.has("multi");
+  const details = Array.from(el.querySelectorAll<HTMLDetailsElement>("details"));
+
+  if (details.length > 0) {
+    if (multi) return;
+    details.forEach((d) => {
+      const onToggle = () => {
+        if (!d.open) return;
+        details.forEach((other) => {
+          if (other !== d) other.open = false;
+        });
+      };
+      d.addEventListener("toggle", onToggle);
+      ctx.addCleanup(() => d.removeEventListener("toggle", onToggle));
+    });
+    return;
+  }
+
+  // Button + panel fold fallback (Games AI Made `data-g-fold`)
+  const btn = el.querySelector<HTMLElement>("button") ?? el;
+  const panel = ctx.queryChild(el, "fold-panel") ?? (el.nextElementSibling as HTMLElement | null);
+  if (!panel) return;
+  const onClick = () => {
+    const open = btn.getAttribute("aria-expanded") !== "true";
+    btn.setAttribute("aria-expanded", String(open));
+    panel.hidden = !open;
+  };
+  btn.addEventListener("click", onClick);
+  ctx.addCleanup(() => btn.removeEventListener("click", onClick));
+};
+
+export const expand: BehaviourFn = (el, raw, ctx) => {
+  const opts = ctx.parseOpts(raw);
+  const doc = docOf(el);
+  const linesRaw = Number.parseInt(opts.get("lines") ?? "4", 10);
+  const lines = Number.isFinite(linesRaw) ? Math.min(LIMITS.expandMaxLines, Math.max(1, linesRaw)) : 4;
+  const labelMore = ctx.getChildAttr(el, "label-off") ?? ctx.strings.expandMore;
+  const labelLess = ctx.getChildAttr(el, "label-on") ?? ctx.strings.expandLess;
+
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.className = "ap-b-expand-btn";
+  btn.textContent = labelMore;
+  btn.setAttribute("aria-expanded", "false");
+
+  const itemsRaw = opts.get("items");
+  if (itemsRaw) {
+    const maxItems = Math.min(LIMITS.expandMaxItems, Math.max(1, Number.parseInt(itemsRaw, 10) || 3));
+    const children = Array.from(el.children) as HTMLElement[];
+    if (children.length <= maxItems) return;
+    const setOpen = (open: boolean) => {
+      children.forEach((child, i) => {
+        if (i >= maxItems) child.hidden = !open;
+      });
+      btn.setAttribute("aria-expanded", String(open));
+      btn.textContent = open ? labelLess : labelMore;
+      el.setAttribute("data-expanded", String(open));
+    };
+    const onClick = () => setOpen(btn.getAttribute("aria-expanded") !== "true");
+    btn.addEventListener("click", onClick);
+    el.after(btn);
+    setOpen(false);
+    ctx.addCleanup(() => {
+      btn.removeEventListener("click", onClick);
+      btn.remove();
+    });
+    return;
+  }
+
+  el.style.setProperty("--ap-expand-lines", String(lines));
+  el.classList.add("ap-b-clamped");
+  const onClick = () => {
+    const open = btn.getAttribute("aria-expanded") !== "true";
+    el.classList.toggle("ap-b-clamped", !open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = open ? labelLess : labelMore;
+    el.setAttribute("data-expanded", String(open));
+  };
+  btn.addEventListener("click", onClick);
+  el.after(btn);
+  ctx.addCleanup(() => {
+    btn.removeEventListener("click", onClick);
+    btn.remove();
+  });
+};
+
+export const switchBehaviour: BehaviourFn = (el, raw, ctx) => {
+  // Single toggle button mode (Shippibility `data-s-toggle` + `data-toggle-target="#id"`)
+  const targetSel = ctx.getChildAttr(el, "toggle-target");
+  if (targetSel) {
+    const targetId = targetSel.startsWith("#") ? targetSel.slice(1) : targetSel;
+    const target = ctx.root.querySelector<HTMLElement>(`#${CSS.escape ? CSS.escape(targetId) : targetId}`);
+    if (!target) return;
+    const onClick = () => {
+      const next = el.getAttribute("aria-expanded") !== "true";
+      el.setAttribute("aria-expanded", String(next));
+      target.toggleAttribute("data-open", next);
+      target.hidden = !next;
+    };
+    el.addEventListener("click", onClick);
+    ctx.addCleanup(() => el.removeEventListener("click", onClick));
+    return;
+  }
+
+  // Multi-state mode (Manolea `data-m-switch` with `[data-switch-to]` and `[data-when]`)
+  const triggers = ctx.queryAllChild(el, "switch-to");
+  const whenNodes = ctx.queryAllChild(el, "when");
+  if (!triggers.length) return;
+  const opts = ctx.parseOpts(raw);
+  const initial = opts.get("default") ?? ctx.getChildAttr(triggers[0]!, "switch-to") ?? "";
+
+  const setState = (state: string) => {
+    el.setAttribute("data-state", state);
+    triggers.forEach((t) => {
+      const val = ctx.getChildAttr(t, "switch-to") ?? "";
+      t.setAttribute("aria-pressed", String(val === state));
+      t.classList.add("ap-b-switch-btn");
+    });
+    whenNodes.forEach((w) => {
+      const vals = (ctx.getChildAttr(w, "when") ?? "")
+        .split(/[,\s]+/)
+        .filter(Boolean);
+      const match = vals.includes(state);
+      w.hidden = !match;
+      w.toggleAttribute("data-when-active", match);
+    });
+  };
+
+  triggers.forEach((t) => {
+    const onClick = () => setState(ctx.getChildAttr(t, "switch-to") ?? "");
+    t.addEventListener("click", onClick);
+    ctx.addCleanup(() => t.removeEventListener("click", onClick));
+  });
+  setState(initial);
+};
+
+export const drawer: BehaviourFn = (el, _raw, ctx) => {
+  const trigger = ctx.queryChild(el, "drawer-trigger") ?? el.querySelector<HTMLElement>("button");
+  const panel = el.querySelector<HTMLElement>("dialog, [role='dialog']");
+  if (!trigger || !panel) return;
+  panel.classList.add("ap-b-drawer");
+
+  const openDrawer = () => {
+    panel.hidden = false;
+    panel.setAttribute("data-open", "true");
+    trigger.setAttribute("aria-expanded", "true");
+    if (panel.tagName === "DIALOG" && typeof (panel as HTMLDialogElement).showModal === "function") {
+      try {
+        (panel as HTMLDialogElement).showModal();
+      } catch {
+        panel.setAttribute("open", "");
+      }
+    } else {
+      panel.setAttribute("open", "");
+    }
+  };
+
+  const closeDrawer = () => {
+    panel.removeAttribute("data-open");
+    trigger.setAttribute("aria-expanded", "false");
+    if (panel.tagName === "DIALOG" && typeof (panel as HTMLDialogElement).close === "function") {
+      try {
+        (panel as HTMLDialogElement).close();
+      } catch {
+        panel.removeAttribute("open");
+      }
+    } else {
+      panel.removeAttribute("open");
+    }
+    panel.hidden = true;
+    trigger.focus?.();
+  };
+
+  const closeBtns = ctx.queryAllChild(panel, "drawer-close");
+  const onKey = (ev: Event) => {
+    if ((ev as KeyboardEvent).key === "Escape" && panel.hasAttribute("data-open")) closeDrawer();
+  };
+  trigger.addEventListener("click", openDrawer);
+  closeBtns.forEach((b) => b.addEventListener("click", closeDrawer));
+  el.addEventListener("keydown", onKey);
+  ctx.addCleanup(() => {
+    trigger.removeEventListener("click", openDrawer);
+    closeBtns.forEach((b) => b.removeEventListener("click", closeDrawer));
+    el.removeEventListener("keydown", onKey);
+  });
+};
+
+export const filter: BehaviourFn = (el, _raw, ctx) => {
+  const buttons = ctx.queryAllChild(el, "filter-by").slice(0, LIMITS.filterMaxTags);
+  const altButtons = buttons.length ? buttons : Array.from(el.querySelectorAll<HTMLElement>("[data-filter]")).slice(0, LIMITS.filterMaxTags);
+  const items = ctx.queryAllChild(el, "tags").slice(0, LIMITS.filterMaxItems);
+  const altItems = items.length ? items : Array.from(el.querySelectorAll<HTMLElement>("[data-filter-item]")).slice(0, LIMITS.filterMaxItems);
+  const counter = ctx.queryChild(el, "filter-count");
+  if (!altButtons.length || !altItems.length) return;
+
+  const getTag = (b: Element) => (ctx.getChildAttr(b, "filter-by") ?? b.getAttribute("data-filter") ?? "all").trim().toLowerCase();
+  const getItemTags = (item: Element) =>
+    (ctx.getChildAttr(item, "tags") ?? item.getAttribute("data-filter-item") ?? "")
+      .toLowerCase()
+      .split(/[,\s]+/)
+      .filter(Boolean);
+
+  const apply = (tag: string) => {
+    let shown = 0;
+    altButtons.forEach((b) => {
+      b.classList.add("ap-b-filter");
+      b.setAttribute("aria-pressed", String(getTag(b) === tag));
+    });
+    altItems.forEach((item) => {
+      const match = tag === "all" || getItemTags(item).includes(tag);
+      item.hidden = !match;
+      if (match) shown++;
+    });
+    if (counter) counter.textContent = String(shown);
+  };
+
+  altButtons.forEach((b) => {
+    const onClick = () => apply(getTag(b));
+    b.addEventListener("click", onClick);
+    ctx.addCleanup(() => b.removeEventListener("click", onClick));
+  });
+  apply("all");
+};
+
+const collator = typeof Intl !== "undefined" ? new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }) : null;
+
+export const sort: BehaviourFn = (el, _raw, ctx) => {
+  const table = el.tagName === "TABLE" ? (el as HTMLTableElement) : el.querySelector<HTMLTableElement>("table");
+  if (!table || !table.tBodies[0]) return;
+  const tbody = table.tBodies[0];
+  const headers = Array.from(table.querySelectorAll<HTMLTableCellElement>("thead th"));
+  headers.forEach((th, colIdx) => {
+    let dir: 1 | -1 = 1;
+    const onClick = () => {
+      const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>(":scope > tr"));
+      rows.sort((a, b) => {
+        const aCells = a.querySelectorAll("td, th");
+        const bCells = b.querySelectorAll("td, th");
+        const av = (aCells[colIdx]?.textContent ?? "").trim();
+        const bv = (bCells[colIdx]?.textContent ?? "").trim();
+        const cmp = collator ? collator.compare(av, bv) : av.localeCompare(bv);
+        return cmp * dir;
+      });
+      rows.forEach((r) => tbody.appendChild(r));
+      headers.forEach((h) => h.removeAttribute("aria-sort"));
+      th.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending");
+      dir = dir === 1 ? -1 : 1;
+    };
+    th.style.cursor = "pointer";
+    th.addEventListener("click", onClick);
+    ctx.addCleanup(() => th.removeEventListener("click", onClick));
+  });
+};
+
+export const copy: BehaviourFn = (el, raw, ctx) => {
+  const doc = docOf(el);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onClick = () => {
+    const explicit = ctx.getChildAttr(el, "copy-text") ?? (raw || null);
+    const code = el.closest("pre")?.querySelector("code") ?? el.parentElement?.querySelector("code, pre");
+    const text = explicit ?? (code?.textContent ?? "").trim();
+    if (!text) return;
+    void copyText(text, doc).then(() => {
+      el.setAttribute("data-copied", "true");
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => el.removeAttribute("data-copied"), 1800);
+    });
+  };
+  el.addEventListener("click", onClick);
+  ctx.addCleanup(() => {
+    el.removeEventListener("click", onClick);
+    if (timer) clearTimeout(timer);
+  });
+};
+
+export const share: BehaviourFn = (el, _raw, ctx) => {
+  const doc = docOf(el);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onClick = () => {
+    const title = ctx.getChildAttr(el, "share-title") ?? doc.title;
+    const text = ctx.getChildAttr(el, "share-text") ?? "";
+    const url = ctx.getChildAttr(el, "share-url") ?? (typeof location !== "undefined" ? location.href : "");
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      void navigator.share({ title, text, url }).catch(() => {});
+      return;
+    }
+    if (url) {
+      void copyText(url, doc).then(() => {
+        el.setAttribute("data-copied", "true");
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => el.removeAttribute("data-copied"), 1800);
+      });
+    }
+  };
+  el.addEventListener("click", onClick);
+  ctx.addCleanup(() => {
+    el.removeEventListener("click", onClick);
+    if (timer) clearTimeout(timer);
+  });
+};
+
+export const theme: BehaviourFn = (el, raw, ctx) => {
+  const opts = ctx.parseOpts(raw);
+  const target = ctx.hostElement ?? el;
+  const toggles = ctx.queryAllChild(el, "theme-toggle");
+  const buttons = toggles.length ? toggles : [el];
+
+  const getCurrent = (): "light" | "dark" => {
+    const attr = target.getAttribute("data-theme") ?? el.getAttribute("data-theme");
+    if (attr === "dark" || attr === "light") return attr;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) return "dark";
+    return "light";
+  };
+
+  const storageKey = opts.get("key") ? `ap-theme:${opts.get("key")}` : null;
+  const apply = (mode: "light" | "dark") => {
+    target.setAttribute("data-theme", mode);
+    el.setAttribute("data-theme-active", mode);
+    buttons.forEach((b) => {
+      b.classList.add("ap-b-theme-toggle");
+      b.setAttribute("aria-pressed", String(mode === "dark"));
+      b.setAttribute("aria-label", mode === "dark" ? ctx.strings.themeToLight : ctx.strings.themeToDark);
+    });
+    if (storageKey) {
+      try {
+        sessionStorage.setItem(storageKey, mode);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  let initial = getCurrent();
+  if (storageKey) {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved === "light" || saved === "dark") initial = saved;
+    } catch {
+      /* ignore */
+    }
+  }
+  apply(initial);
+
+  buttons.forEach((b) => {
+    const onClick = () => apply(getCurrent() === "dark" ? "light" : "dark");
+    b.addEventListener("click", onClick);
+    ctx.addCleanup(() => b.removeEventListener("click", onClick));
+  });
+};
+
+export const estimate: BehaviourFn = (el, raw, ctx) => {
+  const opts = ctx.parseOpts(raw);
+  const currency = opts.get("currency") ?? "€";
+  const optionEls = ctx.queryAllChild(el, "option").slice(0, LIMITS.estimateMaxOptions);
+  const totalEl = ctx.queryChild(el, "total");
+  if (!optionEls.length) return;
+
+  const selected = new Set<Element>();
+  const priceOf = (node: Element): number => {
+    const v = Number.parseFloat(ctx.getChildAttr(node, "option") ?? "0");
+    if (!Number.isFinite(v)) return 0;
+    return Math.min(LIMITS.estimateMaxPrice, Math.max(0, v));
+  };
+
+  const recalc = () => {
+    let sum = 0;
+    selected.forEach((node) => {
+      sum += priceOf(node);
+    });
+    if (totalEl) totalEl.textContent = `${currency} ${sum.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  };
+
+  optionEls.forEach((node) => {
+    const onClick = () => {
+      if (selected.has(node)) {
+        selected.delete(node);
+        node.setAttribute("aria-pressed", "false");
+        node.removeAttribute("data-selected");
+      } else {
+        selected.add(node);
+        node.setAttribute("aria-pressed", "true");
+        node.setAttribute("data-selected", "true");
+      }
+      recalc();
+    };
+    node.addEventListener("click", onClick);
+    ctx.addCleanup(() => node.removeEventListener("click", onClick));
+  });
+  recalc();
+};
+
+export const CORE_BEHAVIOURS: Readonly<Record<string, BehaviourFn>> = {
+  tabs,
+  accordion,
+  expand,
+  switch: switchBehaviour,
+  drawer,
+  filter,
+  sort,
+  copy,
+  share,
+  theme,
+  estimate,
+};
