@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { renderPage } from "../src/render/index.js";
+import { definePageSpec } from "../src/spec/index.js";
+
+describe("renderPage", () => {
+  it("renders a cmsfor-style scoped-css page with batched slot resolution", async () => {
+    const cmsSpec = definePageSpec({
+      name: "cmsfor-sim",
+      isolation: "scoped-css",
+      rootClass: "c-post",
+      spareLinkSelectorClass: "button",
+      slots: {
+        product: {
+          tag: "c-product",
+          attrs: z.object({ slug: z.string().min(1) }),
+        },
+        post: {
+          tag: "c-post",
+          attrs: z.object({ slug: z.string().min(1) }),
+        },
+      },
+      links: { policy: "https-and-anchors" },
+      media: { images: { validateSrc: (s) => (s.startsWith("/media/") ? { ok: true, resolvedSrc: s } : { ok: false }) } },
+    });
+
+    const resolveSlots = vi.fn(async (uses) => {
+      const m = new Map();
+      for (const u of uses) {
+        m.set(u, `<aside class="card">${u.name}:${u.attrs.slug}</aside>`);
+      }
+      return m;
+    });
+
+    const res = await renderPage(
+      cmsSpec,
+      {
+        html: `<h1 id="top">Post Title</h1><p>Intro</p><c-product slug="widget"></c-product><c-post slug="other"></c-post><a href="https://example.com">Link</a>`,
+        css: `:scope { max-width: 720px; } a { color: #05a; }`,
+      },
+      { resolveSlots },
+    );
+
+    expect(resolveSlots).toHaveBeenCalledTimes(1);
+    expect(resolveSlots.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(res.errors).toEqual([]);
+    expect(res.html).toBe(
+      `<div class="c-post"><h1 id="top">Post Title</h1><p>Intro</p><aside class="card">product:widget</aside><aside class="card">post:other</aside><a href="https://example.com/" target="_blank" rel="noopener noreferrer nofollow">Link</a></div>`,
+    );
+    expect(res.css).toContain(".c-post{max-width:720px}");
+    expect(res.css).toContain(".c-post a:where(:not(.button)){color:#05a}");
+    expect(res.toc).toEqual([{ level: 1, id: "top", text: "Post Title" }]);
+    expect(res.portableHtml).toContain("<h1>Post Title</h1>");
+    expect(res.portableHtml).not.toContain("<aside");
+  });
+
+  it("renders a Shadow DOM page with protected slot, omitted fallback slots, legacy aliases, and lazy bundles", async () => {
+    const appSpec = definePageSpec({
+      name: "hybrid-shadow",
+      isolation: "shadow-dom",
+      rootClass: "ap-page",
+      enabledBundles: ["core", "media", "motion", "showcase"],
+      legacyAliases: { behaviourPrefixes: ["m", "g"], iconTags: ["m-icon"] },
+      slots: {
+        vote: { tag: "ship-vote", cardinality: { min: 1 }, protected: true, protectedClasses: ["ship-vote"], interactive: "htmx" },
+        maker: { tag: "ship-maker", fallback: "below" },
+        notice: { fallback: "above" },
+      },
+      links: { policy: "https-and-anchors" },
+      media: { images: { validateSrc: (s) => (s.startsWith("/media/") ? { ok: true, resolvedSrc: s } : { ok: false }) } },
+      fonts: { allowedFamilies: new Set(["Inter"]) },
+    });
+
+    const res = await renderPage(
+      appSpec,
+      {
+        html: `<div data-m-tabs data-g-weather="snow"><h1>Showcase</h1><m-icon name="lucide:star"></m-icon><ship-vote class="v"></ship-vote></div>`,
+        css: `.hero { font-family: Inter, sans-serif; color: #fff; }`,
+        themeVars: { "--bg": "#000", "--evil": "red</style><script>" },
+        theme: "dark",
+        lang: "en",
+      },
+      {
+        baseCss: `.ap-page { margin: 0; }`,
+        fontFaceCss: (fonts) => fonts.map((f) => `@font-face{font-family:"${f}"}`).join(""),
+        renderIcon: (i) => `<svg data-icon="${i.set}:${i.name}"></svg>`,
+        resolveSlots: () => ({ vote: `<button hx-post="/vote">12</button>` }),
+      },
+    );
+
+    expect(res.errors).toEqual([]);
+    expect(res.placedSlots).toEqual(new Set(["vote"]));
+    expect(res.omittedFallbackSlots).toEqual([
+      { name: "maker", fallback: "below" },
+      { name: "notice", fallback: "above" },
+    ]);
+    expect(res.usedBehaviours.sort()).toEqual(["tabs", "weather"]);
+    expect(res.usedBundles.sort()).toEqual(["core", "showcase"]);
+    expect(res.usedFonts).toEqual(["Inter"]);
+    expect(res.html).toContain('<template shadowrootmode="open">');
+    expect(res.html).toContain('contain:paint;isolation:isolate;position:relative;z-index:0');
+    expect(res.html).toContain('data-ap-bundles="core,showcase"');
+    expect(res.html).toContain('<style data-ap-base>.ap-page { margin: 0; }</style>');
+    expect(res.html).toContain('<style data-ap-theme>:host{--bg:#000}</style>');
+    expect(res.html).not.toContain("--evil");
+    expect(res.html).toContain('<style data-ap-fonts>@font-face{font-family:"Inter"}</style>');
+    expect(res.html).toContain('<div class="ap-slot-live v" data-slot-live="true"><button hx-post="/vote">12</button></div>');
+    expect(res.html).toContain('<svg data-icon="lucide:star"></svg>');
+    expect(res.html).toContain('data-theme="dark"');
+    expect(res.html).toContain('lang="en"');
+  });
+});

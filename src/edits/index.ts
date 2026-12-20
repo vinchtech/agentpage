@@ -1,0 +1,156 @@
+// Atomic surgical search-and-replace edits for AI-authored designs.
+// Pure and atomic: locates every edit against the pre-edit text, verifies unique matches
+// (unless `replaceAll: true`) and zero overlaps, and reports every failing edit with its
+// field path so the AI fixes all missed targets in one turn.
+import { z } from "zod";
+
+export const MAX_EDITS_PER_FIELD = 30;
+
+export const TextEditSchema = z.object({
+  target: z.string().min(1).describe("Exact existing text to replace; include surrounding lines if it appears more than once."),
+  replacement: z.string().describe("Replacement text (empty string removes target)."),
+  replaceAll: z.boolean().optional().describe("Replace every occurrence instead of requiring a single unique match."),
+});
+export type TextEdit = z.infer<typeof TextEditSchema>;
+
+export const DesignEditsSchema = z.object({
+  html: z.array(TextEditSchema).min(1).max(MAX_EDITS_PER_FIELD).optional().describe("Exact search-and-replace edits on the design HTML."),
+  css: z.array(TextEditSchema).min(1).max(MAX_EDITS_PER_FIELD).optional().describe("Exact search-and-replace edits on the design CSS."),
+  fonts: z.array(z.string().trim().min(1).max(80)).max(8).optional().describe("Replace the hosted font list (pass [] to clear)."),
+  fields: z.record(z.string(), z.unknown()).optional().describe("Partial field updates merged shallowly into the draft fields (null deletes a field)."),
+});
+export type DesignEdits = z.infer<typeof DesignEditsSchema>;
+
+export interface DesignDraft<TFields extends Record<string, unknown> = Record<string, unknown>> {
+  readonly html: string;
+  readonly css: string;
+  readonly fonts?: readonly string[];
+  readonly fields?: TFields;
+}
+
+export type ApplyDesignEditsResult<TFields extends Record<string, unknown> = Record<string, unknown>> =
+  | { readonly ok: true; readonly draft: DesignDraft<TFields> }
+  | { readonly ok: false; readonly errors: Readonly<Record<string, string>> };
+
+interface Span {
+  readonly start: number;
+  readonly end: number;
+  readonly replacement: string;
+  readonly editIndex: number;
+}
+
+function applyTextEdits(
+  source: string,
+  edits: readonly TextEdit[],
+  pathPrefix: string,
+  label: string,
+  errors: Record<string, string>,
+): string {
+  const spans: Span[] = [];
+  for (let i = 0; i < edits.length; i++) {
+    const edit = edits[i];
+    if (edit === undefined) continue;
+    const starts: number[] = [];
+    let from = 0;
+    while (from <= source.length) {
+      const pos = source.indexOf(edit.target, from);
+      if (pos === -1) break;
+      starts.push(pos);
+      from = pos + edit.target.length;
+    }
+    const key = `${pathPrefix}.${i}`;
+    if (starts.length === 0) {
+      errors[key] =
+        source.length === 0
+          ? `Target not found: ${label} is currently empty.`
+          : `Target not found in ${label}. Read the current source and copy exact text.`;
+      continue;
+    }
+    if (starts.length > 1 && edit.replaceAll !== true) {
+      errors[key] = `Target matched ${starts.length} times in ${label}; include more surrounding context or set replaceAll: true.`;
+      continue;
+    }
+    for (const start of starts) {
+      spans.push({ start, end: start + edit.target.length, replacement: edit.replacement, editIndex: i });
+    }
+  }
+
+  spans.sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let i = 1; i < spans.length; i++) {
+    const prev = spans[i - 1];
+    const curr = spans[i];
+    if (prev !== undefined && curr !== undefined && prev.end > curr.start) {
+      const key = `${pathPrefix}.${curr.editIndex}`;
+      if (!(key in errors)) {
+        errors[key] = `Overlaps with edit ${prev.editIndex} in ${label}; combine neighboring changes into one edit.`;
+      }
+    }
+  }
+
+  // Only skip splicing if any error occurred for this field (still return original source).
+  if (Object.keys(errors).some((k) => k === pathPrefix || k.startsWith(`${pathPrefix}.`))) {
+    return source;
+  }
+
+  let out = "";
+  let cursor = 0;
+  for (const s of spans) {
+    out += source.slice(cursor, s.start) + s.replacement;
+    cursor = s.end;
+  }
+  return out + source.slice(cursor);
+}
+
+/** Apply surgical HTML/CSS search-and-replace edits plus optional font and field updates atomically. */
+export function applyDesignEdits<TFields extends Record<string, unknown> = Record<string, unknown>>(
+  base: DesignDraft<TFields>,
+  edits: DesignEdits,
+): ApplyDesignEditsResult<TFields> {
+  const errors: Record<string, string> = {};
+  if (
+    edits.html === undefined &&
+    edits.css === undefined &&
+    edits.fonts === undefined &&
+    edits.fields === undefined
+  ) {
+    return {
+      ok: false,
+      errors: { edits: "Provide at least one of edits.html, edits.css, edits.fonts, or edits.fields." },
+    };
+  }
+
+  const nextHtml =
+    edits.html !== undefined ? applyTextEdits(base.html, edits.html, "edits.html", "HTML", errors) : base.html;
+  const nextCss =
+    edits.css !== undefined ? applyTextEdits(base.css, edits.css, "edits.css", "CSS", errors) : base.css;
+  const nextFonts = edits.fonts !== undefined ? [...edits.fonts] : base.fonts;
+
+  let nextFields = base.fields;
+  if (edits.fields !== undefined) {
+    const merged: Record<string, unknown> = { ...(base.fields ?? {}) };
+    for (const [key, value] of Object.entries(edits.fields)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        errors[`edits.fields.${key}`] = `Field "${key}" is not allowed.`;
+        continue;
+      }
+      if (value === null) {
+        delete merged[key];
+      } else {
+        merged[key] = value;
+      }
+    }
+    nextFields = merged as TFields;
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { ok: false, errors };
+  }
+
+  const draft: DesignDraft<TFields> = {
+    html: nextHtml,
+    css: nextCss,
+    ...(nextFonts !== undefined ? { fonts: nextFonts } : {}),
+    ...(nextFields !== undefined ? { fields: nextFields } : {}),
+  };
+  return { ok: true, draft };
+}

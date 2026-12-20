@@ -1,0 +1,371 @@
+// Declarative specification contract for AgentPage.
+// Every sanitizer, renderer, behaviour bundle loader, and MCP design guide reads from one
+// `PageSpec` created by `definePageSpec()`, keeping documented === allowed permanently.
+import type { z } from "zod";
+import {
+  BEHAVIOUR_CATALOG,
+  BEHAVIOUR_CHILD_ATTRS,
+  BEHAVIOUR_LABEL_ATTRS,
+  DEFAULT_BEHAVIOUR_PREFIX,
+  behavioursInBundles,
+  type BehaviourBundle,
+} from "../behaviours/manifest.js";
+
+export type IsolationMode = "shadow-dom" | "scoped-css";
+
+export type Cardinality = {
+  min?: number;
+  max?: number;
+};
+
+export type SlotFallback = "none" | "above" | "below";
+export type SlotInteractiveMode = "static" | "form" | "htmx";
+
+export interface SlotDef<TContext = Record<string, unknown>> {
+  /** Optional semantic custom element tag (e.g. "ship-vote", "c-product", "dv-timeline"). */
+  tag?: string;
+  /** Optional legacy attribute trigger (e.g. "data-g-buy"). */
+  legacyAttr?: string;
+  /** Optional Zod schema validating the slot's attributes. */
+  attrs?: z.ZodTypeAny;
+  /** Required/allowed occurrence count, optionally derived from the page context. */
+  cardinality?: Cardinality | ((ctx: TContext) => Cardinality);
+  /** When true, author CSS is barred from hiding, shrinking, or disabling pointer events on this slot. */
+  protected?: boolean;
+  /** Classes rendered by the host for this slot that CSS anti-hiding also protects. */
+  protectedClasses?: readonly string[];
+  /** Optional auto-fallback placement when the author omits an optional inline slot. */
+  fallback?: SlotFallback;
+  /** Interaction model. "htmx" wraps server-rendered HTML in `<div data-slot-live="true">`. */
+  interactive?: SlotInteractiveMode;
+  /** Human/LLM description for the MCP design guide. */
+  description?: string;
+  /** Documented CSS class hooks emitted by the host's slot renderer. */
+  styleHooks?: readonly string[];
+}
+
+export interface RequiredAnchorDef<TContext = Record<string, unknown>> {
+  /** Required in-page href (e.g. "#visit", "#contact"). */
+  href: string;
+  /** Minimum occurrences required (default 1). */
+  min?: number;
+  /** Optional URL rewriter (e.g. "#visit" -> canonical liveUrl). */
+  rewriteTo?: (ctx: TContext) => string | null;
+  /** Optional dynamic `rel` attribute stamper (e.g. "nofollow" / "sponsored" / "noopener"). */
+  stampRel?: (ctx: TContext) => string;
+}
+
+export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
+  policy: "https-and-anchors" | "single-destination" | "allowlist";
+  /** Maximum distinct external links allowed (default 10 for https-and-anchors/allowlist). */
+  maxExternal?: number;
+  /** Allow root-relative paths like `/roles/123` (default false). */
+  allowRelativePaths?: boolean;
+  /** Allowed external hostnames (for "allowlist" policy). */
+  allowedDomains?: readonly string[];
+  /** Canonical external destination resolver for "single-destination" policy. */
+  getCanonicalUrl?: (ctx: TContext) => string | null;
+  /** Dynamic `rel` stamper for allowed external links (e.g. Shippibility outbound rel policy). */
+  stampExternalRel?: (ctx: TContext) => string;
+  /** Required anchor links such as `#visit` or `#contact`. */
+  requiredAnchors?: readonly RequiredAnchorDef<TContext>[];
+}
+
+export type MediaValidationResult =
+  | { ok: true; resolvedSrc: string; srcset?: string }
+  | { ok: false; reason?: string };
+
+export interface MediaAssetRule<TContext = Record<string, unknown>> {
+  max?: number;
+  validateSrc: (src: string, ctx: TContext) => MediaValidationResult;
+}
+
+export interface VideoEmbedRule {
+  youtube?: boolean;
+  vimeo?: boolean;
+  max?: number;
+}
+
+export interface MediaConfig<TContext = Record<string, unknown>> {
+  images: MediaAssetRule<TContext>;
+  audio?: MediaAssetRule<TContext>;
+  video?: {
+    maxUploaded?: number;
+    validateSrc?: (src: string, ctx: TContext) => MediaValidationResult;
+    embeds?: VideoEmbedRule;
+  };
+}
+
+export interface FontSpec {
+  family: string;
+  stack?: string;
+  weights?: readonly (number | string)[];
+}
+
+export interface FontsConfig {
+  /** Allowed lowercase or exact font family names. */
+  allowedFamilies?: ReadonlySet<string>;
+  /** Optional resolver returning metadata for an allowed font family. */
+  resolveFamily?: (family: string) => FontSpec | null;
+  /** Maximum distinct font families referenced in a page (default 8). */
+  maxFonts?: number;
+}
+
+export interface IconsConfig {
+  allowedSets?: ReadonlySet<string>;
+  hasIcon?: (set: string, name: string) => boolean;
+  maxIcons?: number;
+}
+
+export interface CustomBehaviourDef {
+  name: string;
+  childAttrs?: readonly string[];
+  labelAttrs?: readonly string[];
+  description?: string;
+}
+
+export interface LegacyAliasesConfig {
+  /** Legacy `data-<prefix>-*` prefixes accepted alongside canonical `data-b-*`. */
+  behaviourPrefixes?: readonly string[];
+  /** Legacy generic slot tags accepted alongside `slotTag` (e.g. `["mp-slot", "dv-slot", "s-slot"]`). */
+  slotTags?: readonly string[];
+  /** Legacy icon tags accepted alongside `iconTag` (e.g. `["m-icon", "mp-icon", "dv-icon", "s-icon", "c-icon"]`). */
+  iconTags?: readonly string[];
+}
+
+export interface CssConfig {
+  allowContainerQueries?: boolean;
+  allowInlineStyles?: boolean;
+  allowedVariables?: readonly string[];
+  maxBytes?: number;
+  maxRules?: number;
+  maxDeclarations?: number;
+  zIndexLimit?: number;
+  /** If true, only `allowedVariables` + author custom props are allowed; otherwise any valid `--*`. */
+  strictHostVariables?: boolean;
+  /** Optional host variable prefix (e.g. "--m-", "--dv-") whose unknown names are rejected when strictHostVariables is true. */
+  hostVariablePrefix?: string;
+}
+
+export interface HtmlConfig {
+  maxBytes?: number;
+  maxElements?: number;
+  maxDepth?: number;
+  maxText?: number;
+  maxAttributeLength?: number;
+  maxPathLength?: number;
+  maxBehaviours?: number;
+  warnMissingH1?: boolean;
+}
+
+export interface PageSpecInput<TContext = Record<string, unknown>> {
+  name: string;
+  isolation: IsolationMode;
+  rootClass?: string;
+  /** In scoped-css mode, spare bare `a` selectors from overriding this button class via `:where(:not(.<class>))`. */
+  spareLinkSelectorClass?: string;
+  behaviourPrefix?: string;
+  enabledBundles?: readonly BehaviourBundle[];
+  /** Explicit allowlist of canonical behaviour names; overrides `enabledBundles` if supplied. */
+  enabledBehaviours?: readonly string[];
+  /** App-specific plugin behaviours (e.g. `auction`, `add-to-cart`, `chart-hover`, `period`, `lens`). */
+  customBehaviours?: readonly CustomBehaviourDef[];
+  slotTag?: string;
+  iconTag?: string;
+  slots?: Record<string, SlotDef<TContext>>;
+  legacyAliases?: LegacyAliasesConfig;
+  links: LinkPolicyConfig<TContext>;
+  media: MediaConfig<TContext>;
+  fonts?: FontsConfig;
+  icons?: IconsConfig;
+  css?: CssConfig;
+  html?: HtmlConfig;
+}
+
+export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
+  readonly name: string;
+  readonly isolation: IsolationMode;
+  readonly rootClass: string;
+  readonly spareLinkSelectorClass?: string;
+  readonly behaviourPrefix: string;
+  readonly allBehaviourPrefixes: readonly string[];
+  readonly enabledBundles: readonly BehaviourBundle[];
+  readonly enabledBehaviours: ReadonlySet<string>;
+  readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
+  readonly allowedChildAttrs: ReadonlySet<string>;
+  readonly allowedLabelAttrs: ReadonlySet<string>;
+  readonly slotTag: string;
+  readonly allSlotTags: ReadonlySet<string>;
+  readonly iconTag: string;
+  readonly allIconTags: ReadonlySet<string>;
+  readonly slots: Readonly<Record<string, SlotDef<TContext>>>;
+  readonly slotTagToName: ReadonlyMap<string, string>;
+  readonly slotAttrToName: ReadonlyMap<string, string>;
+  readonly protectedSlotNames: ReadonlySet<string>;
+  readonly protectedSlotTags: ReadonlySet<string>;
+  readonly protectedSlotClasses: ReadonlySet<string>;
+  readonly legacyAliases: {
+    readonly behaviourPrefixes: readonly string[];
+    readonly slotTags: readonly string[];
+    readonly iconTags: readonly string[];
+  };
+  readonly links: LinkPolicyConfig<TContext>;
+  readonly media: MediaConfig<TContext>;
+  readonly fonts: Required<Pick<FontsConfig, "maxFonts">> & Omit<FontsConfig, "maxFonts">;
+  readonly icons: Required<Pick<IconsConfig, "maxIcons">> & Omit<IconsConfig, "maxIcons">;
+  readonly css: Required<Pick<CssConfig, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">> &
+    Omit<CssConfig, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">;
+  readonly html: Required<Pick<HtmlConfig, "maxBytes" | "maxElements" | "maxDepth" | "maxText" | "maxAttributeLength" | "maxPathLength" | "maxBehaviours" | "warnMissingH1">>;
+}
+
+export type PageSpec<TContext = Record<string, unknown>> = ResolvedPageSpec<TContext>;
+
+/** Resolve a slot's cardinality for the given render/validation context. */
+export function resolveSlotCardinality<TContext>(slot: SlotDef<TContext>, ctx: TContext): Cardinality {
+  if (!slot.cardinality) return {};
+  return typeof slot.cardinality === "function" ? slot.cardinality(ctx) : slot.cardinality;
+}
+
+/** Check whether a font family is allowed by the spec's font configuration. */
+export function isFontAllowed<TContext>(spec: PageSpec<TContext>, rawFamily: string): boolean {
+  const family = rawFamily.trim().replace(/^["']|["']$/g, "");
+  if (!family) return false;
+  if (spec.fonts.resolveFamily) {
+    return spec.fonts.resolveFamily(family) !== null;
+  }
+  if (spec.fonts.allowedFamilies) {
+    return spec.fonts.allowedFamilies.has(family.toLowerCase()) || spec.fonts.allowedFamilies.has(family);
+  }
+  return true;
+}
+
+/** Build a normalized, immutable `PageSpec` shared by sanitization, rendering, behaviours, and MCP guides. */
+export function definePageSpec<TContext = Record<string, unknown>>(
+  input: PageSpecInput<TContext>,
+): PageSpec<TContext> {
+  const rootClass = input.rootClass ?? "ap-page";
+  const behaviourPrefix = (input.behaviourPrefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
+  const legacyBehaviourPrefixes = (input.legacyAliases?.behaviourPrefixes ?? []).map((p) => p.toLowerCase());
+  const allBehaviourPrefixes = Array.from(new Set([behaviourPrefix, ...legacyBehaviourPrefixes]));
+
+  const enabledBundles: readonly BehaviourBundle[] = input.enabledBundles ?? ["core", "media", "motion"];
+  const enabledBehaviours = new Set<string>(
+    input.enabledBehaviours
+      ? input.enabledBehaviours.map((b) => b.toLowerCase())
+      : behavioursInBundles(enabledBundles),
+  );
+
+  const customBehaviours = new Map<string, CustomBehaviourDef>();
+  const allowedChildAttrs = new Set<string>(BEHAVIOUR_CHILD_ATTRS);
+  const allowedLabelAttrs = new Set<string>(BEHAVIOUR_LABEL_ATTRS);
+
+  for (const cb of input.customBehaviours ?? []) {
+    const key = cb.name.toLowerCase();
+    customBehaviours.set(key, { ...cb, name: key });
+    enabledBehaviours.add(key);
+    for (const a of cb.childAttrs ?? []) allowedChildAttrs.add(a.toLowerCase());
+    for (const a of cb.labelAttrs ?? []) allowedLabelAttrs.add(a.toLowerCase());
+  }
+
+  // Ensure any canonical behaviour listed explicitly in enabledBehaviours exposes its child/label attrs.
+  for (const name of enabledBehaviours) {
+    const def = (BEHAVIOUR_CATALOG as Record<string, { childAttrs?: readonly string[]; labelAttrs?: readonly string[] }>)[name];
+    if (def?.childAttrs) for (const a of def.childAttrs) allowedChildAttrs.add(a);
+    if (def?.labelAttrs) for (const a of def.labelAttrs) allowedLabelAttrs.add(a);
+  }
+
+  const slotTag = (input.slotTag ?? "ap-slot").toLowerCase();
+  const legacySlotTags = (input.legacyAliases?.slotTags ?? []).map((t) => t.toLowerCase());
+  const allSlotTags = new Set<string>([slotTag, ...legacySlotTags]);
+
+  const iconTag = (input.iconTag ?? "ap-icon").toLowerCase();
+  const legacyIconTags = (input.legacyAliases?.iconTags ?? []).map((t) => t.toLowerCase());
+  const allIconTags = new Set<string>([iconTag, ...legacyIconTags]);
+
+  const slots = input.slots ?? {};
+  const slotTagToName = new Map<string, string>();
+  const slotAttrToName = new Map<string, string>();
+  const protectedSlotNames = new Set<string>();
+  const protectedSlotTags = new Set<string>();
+  const protectedSlotClasses = new Set<string>();
+
+  for (const [name, def] of Object.entries(slots)) {
+    if (def.tag) {
+      const t = def.tag.toLowerCase();
+      slotTagToName.set(t, name);
+      if (def.protected) protectedSlotTags.add(t);
+    }
+    if (def.legacyAttr) {
+      slotAttrToName.set(def.legacyAttr.toLowerCase(), name);
+    }
+    if (def.protected) {
+      protectedSlotNames.add(name);
+      for (const cls of def.protectedClasses ?? []) {
+        protectedSlotClasses.add(cls.replace(/^\./, "").toLowerCase());
+      }
+    }
+  }
+
+  const normalizedAllowedFamilies = input.fonts?.allowedFamilies
+    ? new Set(Array.from(input.fonts.allowedFamilies, (f) => f.toLowerCase()))
+    : undefined;
+
+  return {
+    name: input.name,
+    isolation: input.isolation,
+    rootClass,
+    ...(input.spareLinkSelectorClass ? { spareLinkSelectorClass: input.spareLinkSelectorClass } : {}),
+    behaviourPrefix,
+    allBehaviourPrefixes,
+    enabledBundles,
+    enabledBehaviours,
+    customBehaviours,
+    allowedChildAttrs,
+    allowedLabelAttrs,
+    slotTag,
+    allSlotTags,
+    iconTag,
+    allIconTags,
+    slots,
+    slotTagToName,
+    slotAttrToName,
+    protectedSlotNames,
+    protectedSlotTags,
+    protectedSlotClasses,
+    legacyAliases: {
+      behaviourPrefixes: legacyBehaviourPrefixes,
+      slotTags: legacySlotTags,
+      iconTags: legacyIconTags,
+    },
+    links: input.links,
+    media: input.media,
+    fonts: {
+      ...input.fonts,
+      allowedFamilies: normalizedAllowedFamilies,
+      maxFonts: input.fonts?.maxFonts ?? 8,
+    },
+    icons: {
+      ...input.icons,
+      maxIcons: input.icons?.maxIcons ?? 300,
+    },
+    css: {
+      ...input.css,
+      allowContainerQueries: input.css?.allowContainerQueries ?? true,
+      allowInlineStyles: input.css?.allowInlineStyles ?? false,
+      maxBytes: input.css?.maxBytes ?? 60_000,
+      maxRules: input.css?.maxRules ?? 500,
+      maxDeclarations: input.css?.maxDeclarations ?? 2_000,
+      zIndexLimit: input.css?.zIndexLimit ?? 100,
+    },
+    html: {
+      maxBytes: input.html?.maxBytes ?? 100_000,
+      maxElements: input.html?.maxElements ?? 3_000,
+      maxDepth: input.html?.maxDepth ?? 40,
+      maxText: input.html?.maxText ?? 30_000,
+      maxAttributeLength: input.html?.maxAttributeLength ?? 1_000,
+      maxPathLength: input.html?.maxPathLength ?? 20_000,
+      maxBehaviours: input.html?.maxBehaviours ?? 60,
+      warnMissingH1: input.html?.warnMissingH1 ?? true,
+    },
+  };
+}

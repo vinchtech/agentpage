@@ -1,0 +1,119 @@
+import { createDictionaryFormatter, interpolateTemplate, type IssueParams } from "./types.js";
+
+/** Default English message templates keyed by stable issue code. */
+export const EN_MESSAGES: Readonly<Record<string, string>> = {
+  // HTML limits & structure
+  "html-too-large": "The HTML is larger than the maximum of {max} bytes.",
+  "html-too-many-elements": "Too many elements (maximum {max}).",
+  "html-too-deep": "Elements are nested too deeply (maximum {max} levels).",
+  "html-too-many-errors": "More than {max} HTML errors; stopping error output here.",
+  "html-too-many-warnings": "More than {max} HTML warnings; stopping warning output here.",
+  "html-text-too-long": "Visible text exceeds the maximum of {max} characters.",
+  "html-h1-count": "A page should preferably have exactly one <h1> (currently {count}).",
+
+  // HTML elements & attributes
+  "element-not-allowed": "The element <{tag}> is not allowed and was removed.",
+  "svg-outside-svg": "SVG element <{tag}> is only allowed inside <svg>.",
+  "html-inside-svg": "HTML element <{tag}> is not allowed inside <svg>.",
+  "attr-not-allowed": "The attribute \"{attr}\" on <{tag}> is not allowed and was removed.",
+  "attr-event-handler": "Event handler \"{attr}\" on <{tag}> is not allowed (no JavaScript).",
+  "attr-htmx": "HTMX attribute \"{attr}\" on <{tag}> is not allowed in author HTML.",
+  "attr-inline-style-disallowed": "Inline style attributes are not allowed; put styles in the stylesheet.",
+  "attr-invalid-value": "The value of \"{attr}\" on <{tag}> is invalid ({reason}).",
+  "attr-too-long": "The value of \"{attr}\" on <{tag}> exceeds {max} characters.",
+  "attr-id-invalid": "Invalid id \"{value}\" (use letters, digits, - and _, starting with a letter).",
+  "attr-class-invalid": "Invalid class \"{value}\" dropped.",
+  "attr-media-invalid": "The media source on <{tag}> is not allowed ({reason}).",
+  "attr-media-limit": "Too many {kind} assets (maximum {max}).",
+  "attr-src-missing": "<{tag}> has no valid src and was removed.",
+
+  // Links & videos
+  "link-invalid": "The link href \"{href}\" is not allowed ({reason}).",
+  "link-not-single-destination": "External link \"{href}\" must point to the canonical product URL.",
+  "link-domain-not-allowed": "External link domain \"{href}\" is not in the allowlist.",
+  "link-too-many": "Too many distinct external links (maximum {max}).",
+  "link-required-anchor-missing": "Required link \"{href}\" must appear at least {min} time(s).",
+  "video-not-allowed": "Only supported video embeds (YouTube/Vimeo) are allowed in <iframe>.",
+  "video-too-many": "Too many video embeds (maximum {max}).",
+
+  // Icons & slots
+  "icon-invalid": "Invalid icon name \"{name}\". Use \"set:icon\" (e.g. lucide:rocket).",
+  "icon-unknown": "Unknown icon \"{name}\".",
+  "icon-set-not-allowed": "Icon set \"{set}\" is not allowed.",
+  "icon-too-many": "Too many icons (maximum {max}).",
+  "slot-unknown": "Unknown slot \"{name}\".",
+  "slot-attr-invalid": "Invalid attribute \"{attr}\" on slot \"{name}\": {reason}",
+  "slot-missing": "Required slot \"{name}\" must appear at least {min} time(s) (currently {count}).",
+  "slot-too-many": "Slot \"{name}\" may appear at most {max} time(s) (currently {count}).",
+  "slot-twice": "Slot \"{name}\" appears more than once; only the first counts.",
+
+  // Behaviours
+  "behaviour-unknown": "Unknown behaviour \"{attr}\".{suggestion}",
+  "behaviour-disabled": "Behaviour \"{name}\" is not enabled for this page.",
+  "behaviour-value-invalid": "The value of \"{attr}\" is not allowed.",
+  "behaviour-limit": "Too many behaviour attributes (maximum {max}).",
+
+  // Inline styles & CSS general
+  "css-too-large": "The stylesheet exceeds the maximum of {max} bytes.",
+  "css-parse-error": "Could not parse this CSS syntax.",
+  "css-too-many-rules": "Too many CSS rules (maximum {max}).",
+  "css-too-many-declarations": "Too many CSS declarations (maximum {max}).",
+  "css-too-many-errors": "More than {max} CSS errors; stopping error output here.",
+  "css-too-many-warnings": "More than {max} CSS warnings; stopping warning output here.",
+  "css-escape-not-allowed": "CSS escapes are not allowed in {where}.",
+  "css-important-stripped": "!important on \"{prop}\" was removed.",
+  "css-important-many": "Lots of !important declarations ({count}). Prefer cleaner specificity.",
+  "css-invalid-value": "Declaration \"{prop}\" has an invalid CSS value.",
+  "css-empty-rule": "Rule has no remaining valid declarations and was dropped.",
+
+  // At-rules
+  "at-rule-not-allowed": "@{name} is not allowed.",
+  "at-rule-too-deep": "Nested at-rules may be at most {max} levels deep.",
+  "media-query-not-allowed": "This @media query is not allowed ({reason}).",
+  "container-query-not-allowed": "This @container query is not allowed ({reason}).",
+  "supports-not-allowed": "This @supports condition is not allowed.",
+  "keyframes-nested": "Put @keyframes at the top level, not inside @media, @container, or @supports.",
+  "keyframes-name": "Give @keyframes a plain name (letters, digits, - and _).",
+  "keyframes-invalid": "Only from, to, or percentages are allowed inside @keyframes.",
+
+  // Selectors
+  "too-many-selectors": "At most {max} selectors per rule.",
+  "selector-too-complex": "This selector is too complex (maximum {compounds} parts / {simples} simple selectors).",
+  "selector-combinator": "The combinator \"{combinator}\" is not allowed.",
+  "selector-host": "{reason}",
+  "selector-not-scoped": "This selector is not allowed. Start with a valid element, class, id, or :host/:scope.",
+  "selector-element": "Selecting element <{tag}> is not allowed.",
+  "selector-class": "Invalid class selector \".{name}\".",
+  "selector-id": "Invalid id selector \"#{name}\".",
+  "selector-attr": "Attribute selector [{name}] is not allowed.",
+  "selector-pseudo": "Pseudo-class or pseudo-element \"{name}\" is not allowed.",
+  "selector-universal": "\"*\" is not allowed inside :not().",
+
+  // Properties, values & security
+  "property-not-allowed": "Property \"{prop}\" is not allowed.",
+  "host-custom-prop-only": ":host may only set CSS custom properties (--*).",
+  "function-not-allowed": "Function \"{name}()\" is not allowed.",
+  "var-not-allowed": "var() is not allowed in \"{prop}\".",
+  "url-not-allowed": "url() value \"{url}\" is not allowed ({reason}).",
+  "string-not-allowed": "Strings are not allowed in \"{prop}\".",
+  "string-too-long": "String exceeds {max} characters.",
+  "position-not-allowed": "position: {value} is not allowed (fixed positioning is blocked).",
+  "z-index-range": "z-index must be between -{max} and {max}.",
+  "z-index-invalid": "Invalid z-index value.",
+  "number-range": "Numeric value in \"{prop}\" is outside the allowed range.",
+  "font-not-allowed": "Font family \"{family}\" is not in the allowed font catalogue.",
+  "hidden-text": "Large negative text-indent is not allowed.",
+  "content-not-allowed": "This content value is not allowed.",
+
+  // Protected slot anti-hiding
+  "protected-slot-hidden": "Cannot hide protected slot with {reason}.",
+  "protected-slot-disabled": "Cannot disable pointer interaction on protected slot.",
+  "protected-slot-var": "var() is not allowed in \"{prop}\" on a protected slot.",
+};
+
+export const enFormatter = createDictionaryFormatter(EN_MESSAGES);
+
+export function enMessage(code: string, params?: IssueParams): string {
+  const tpl = EN_MESSAGES[code];
+  return tpl ? interpolateTemplate(tpl, params) : code;
+}

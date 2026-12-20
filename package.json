@@ -1,0 +1,58 @@
+{
+  "name": "agentpage",
+  "version": "0.1.0",
+  "description": "Spec-first sanitizer, renderer, surgical edits, and behaviours contract for AI/MCP-authored custom HTML + CSS pages.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./spec": {
+      "types": "./dist/spec/index.d.ts",
+      "import": "./dist/spec/index.js"
+    },
+    "./sanitize": {
+      "types": "./dist/sanitize/index.d.ts",
+      "import": "./dist/sanitize/index.js"
+    },
+    "./render": {
+      "types": "./dist/render/index.d.ts",
+      "import": "./dist/render/index.js"
+    },
+    "./edits": {
+      "types": "./dist/edits/index.d.ts",
+      "import": "./dist/edits/index.js"
+    },
+    "./behaviours/manifest": {
+      "types": "./dist/behaviours/manifest.d.ts",
+      "import": "./dist/behaviours/manifest.js"
+    },
+    "./i18n/nl": {
+      "types": "./dist/i18n/nl.d.ts",
+      "import": "./dist/i18n/nl.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "css-tree": "^3.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/css-tree": "^3.2.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}
