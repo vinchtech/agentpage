@@ -164,7 +164,7 @@ const SVG_ATTRS = words(`
   focusable maskunits maskcontentunits clippathunits vector-effect`);
 const SILENT_IGNORED_ATTRS = words("xmlns xmlns:xlink version target rel referrerpolicy");
 
-const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 const CLASS_RE = /^-?[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const ICON_NAME_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const ICON_SIZE_RE = /^\d{1,3}$|^\d{1,4}(\.\d{1,3})?(px|em|rem|%)$/;
