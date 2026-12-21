@@ -246,6 +246,14 @@ function isDangerousScheme(raw) {
     const compact = raw.replace(/[\s\x00-\x1f]+/g, "").toLowerCase();
     return /^(?:javascript|vbscript|data):/.test(compact);
 }
+/** A link the host may decide about, or answer with: http(s), an #anchor or a root-relative path. */
+function isResolvable(href) {
+    if (href.startsWith("#"))
+        return true;
+    if (href.startsWith("/"))
+        return !/^\/[\\/]/.test(href);
+    return /^https?:\/\//i.test(href) && URL.canParse(href);
+}
 function normalizeUrlForCompare(raw) {
     try {
         const u = new URL(raw);
@@ -408,6 +416,28 @@ export function sanitizeHtml(input, spec, options = {}) {
             return u ? normalizeUrlForCompare(u) : null;
         })()
         : null;
+    /** Whether a <summary> opened now is the one its <details> shows: the first directly inside it. */
+    const firstSummary = () => {
+        const parent = stack[stack.length - 1];
+        if (parent?.tag !== "details" || parent.hasSummary)
+            return false;
+        parent.hasSummary = true;
+        return true;
+    };
+    /** Anchors that carry a message for the host have their own rewrite. */
+    const hasMessage = (href) => (spec.links.requiredAnchors ?? []).some((r) => r.href === href && r.messageAttr);
+    /** How the elements open right now hide what is written next, or null when it shows. */
+    const hiddenBy = () => {
+        for (let i = 0; i < stack.length; i++) {
+            const entry = stack[i];
+            if (entry.hides === "hidden")
+                return "a hidden element around it";
+            // The summary of a closed <details> still shows.
+            if (entry.hides === "details" && stack[i + 1]?.summary !== true)
+                return "a closed <details> around it";
+        }
+        return null;
+    };
     const idOk = (id) => ID_RE.test(id) && !spec.html.reservedIds?.test(id);
     const validateSlotAndPush = (slotName, def, attrs, id, classes, innerText, pos) => {
         if (openTemplate && !def.needsItem) {
@@ -417,6 +447,13 @@ export function sanitizeHtml(input, spec, options = {}) {
         if (!openTemplate && slotNeedsItem(def, ctx)) {
             pushErr(pos, "slot-needs-item", { name: slotName });
             return null;
+        }
+        if (def.protected) {
+            const reason = Object.hasOwn(attrs, "hidden") ? "the hidden attribute" : hiddenBy();
+            if (reason) {
+                pushErr(pos, "protected-slot-hidden", { reason });
+                return null;
+            }
         }
         const validatedAttrs = {};
         if (def.attrs) {
@@ -942,6 +979,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         let anchorHref = null;
         let stampedRel = null;
         let openInNewTab = false;
+        const hostAttrs = new Map();
         let dropElement = false;
         for (const [attr, rawVal] of tok.attrs) {
             if (SILENT_IGNORED_ATTRS.has(attr))
@@ -1044,6 +1082,28 @@ export function sanitizeHtml(input, spec, options = {}) {
                     }
                     if (isDangerousScheme(href)) {
                         pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
+                        continue;
+                    }
+                    const answer = spec.links.resolve && !hasMessage(href) && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
+                    if (answer) {
+                        if ("refuse" in answer) {
+                            pushErr(tok.pos, "link-invalid", { href, reason: answer.refuse });
+                            continue;
+                        }
+                        if (!isResolvable(answer.href)) {
+                            pushErr(tok.pos, "link-invalid", { href, reason: "the site's own address for it is not a valid link" });
+                            continue;
+                        }
+                        const counted = href.startsWith("#") ? [href] : (spec.links.requiredAnchors ?? []).filter((r) => r.rewriteTo?.(ctx) === answer.href).map((r) => r.href);
+                        for (const anchor of counted)
+                            anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
+                        anchorHref = answer.href;
+                        stampedRel = answer.rel ?? null;
+                        openInNewTab = /^https?:/i.test(answer.href);
+                        for (const [n, v] of Object.entries(answer.attrs ?? {})) {
+                            if (/^data-[a-z][a-z0-9-]{0,40}$/.test(n) && !n.startsWith("data-hx-"))
+                                hostAttrs.set(n, v);
+                        }
                         continue;
                     }
                     if (href.startsWith("#")) {
@@ -1261,6 +1321,10 @@ export function sanitizeHtml(input, spec, options = {}) {
                 outAttrs.push(`target="_blank"`);
             if (stampedRel)
                 outAttrs.push(`rel="${escAttr(stampedRel)}"`);
+            for (const [n, v] of hostAttrs) {
+                if (!outAttrs.some((a) => a === n || a.startsWith(`${n}=`)))
+                    outAttrs.push(`${n}="${escAttr(v)}"`);
+            }
         }
         if (tag === "img" && !hasValidSrc) {
             pushErr(tok.pos, "attr-src-missing", { tag });
@@ -1288,6 +1352,8 @@ export function sanitizeHtml(input, spec, options = {}) {
             tag,
             outTag,
             svg: tag === "svg",
+            ...(outAttrs.includes("hidden") ? { hides: "hidden" } : tag === "details" && !outAttrs.includes("open") ? { hides: "details" } : {}),
+            ...(tag === "summary" && firstSummary() ? { summary: true } : {}),
             ...(headingMatch
                 ? { heading: { level: Number(headingMatch[1]), ...(idForHeading ? { id: idForHeading } : {}), text: "" } }
                 : {}),

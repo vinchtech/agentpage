@@ -85,7 +85,7 @@ Your lockfile pins the exact commit. To pick up a newer release, run `npm update
 
 ## Releasing
 
-After committing a change on `main`, `pnpm release` typechecks, tests, builds and pushes the result to the `release` branch. `pnpm update-consumers` then pulls it into each app listed in a local, gitignored `.consumers` file, checks every one, and commits its lockfile. Nothing is pushed for you.
+After committing a change on `main`, run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch. Then, in each app that uses agentpage, run `npm update agentpage` (or `pnpm update agentpage`), check it, and commit the lockfile. Apps on other machines do the same there; they need nothing from this checkout.
 
 ## Development
 

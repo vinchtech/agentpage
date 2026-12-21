@@ -52,7 +52,7 @@ function buildSlots(spec, ctx) {
             notes.push("How many are required depends on the page; preview reports the exact count.");
         }
         if (def.protected) {
-            notes.push("Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked).");
+            notes.push("Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked). Keep it out of hidden elements and closed <details>.");
         }
         if (def.fallback && def.fallback !== "none") {
             notes.push(`Optional: if you leave it out, the host places it ${def.fallback} the page automatically.`);

@@ -16,7 +16,11 @@ export interface SlotDef<TContext = Record<string, unknown>> {
     attrs?: z.ZodTypeAny;
     /** Required/allowed occurrence count, optionally derived from the page context. */
     cardinality?: Cardinality | ((ctx: TContext) => Cardinality);
-    /** When true, author CSS is barred from hiding, shrinking, or disabling pointer events on this slot. */
+    /**
+     * When true, author CSS is barred from hiding, shrinking, or disabling pointer events on this slot, and it may not
+     * stand inside a `hidden` element or the folded part of a closed `<details>`. Hiding it by way of the elements
+     * around it in CSS is not caught: that takes a look at the rendered page.
+     */
     protected?: boolean;
     /** Classes rendered by the host for this slot that CSS anti-hiding also protects. */
     protectedClasses?: readonly string[];
@@ -68,8 +72,26 @@ export interface RequiredAnchorDef<TContext = Record<string, unknown>> {
         attrs?: Record<string, string>;
     } | null;
 }
+/** What `links.resolve` answers for one link: write this, refuse it, or (undefined) leave it to the policy. */
+export type LinkResolution = {
+    /** The address to write: http(s), `#anchor` or a root-relative path. */
+    href: string;
+    /** `rel` to write (default: none). */
+    rel?: string;
+    /** Extra attributes to write; only plain `data-*` names (not `data-hx-*`). */
+    attrs?: Record<string, string>;
+} | {
+    refuse: string;
+} | undefined;
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
     policy: "https-and-anchors" | "single-destination" | "allowlist";
+    /**
+     * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above.
+     * Use it for what only your app knows: which addresses are the same place, a cap of its own, an attribute to
+     * write. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. An anchor
+     * with a `messageAttr` keeps its own `rewrite`. A link resolved to a required anchor's address counts as that anchor.
+     */
+    resolve?: (href: string, ctx: TContext) => LinkResolution;
     /** Maximum distinct external links allowed (default 10 for https-and-anchors/allowlist). */
     maxExternal?: number;
     /** Allow root-relative paths like `/roles/123` (default false). */
