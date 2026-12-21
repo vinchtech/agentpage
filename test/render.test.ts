@@ -139,6 +139,19 @@ describe("renderPage shadow host", () => {
     expect(r.usedBundles).toEqual(["core"]);
   });
 
+  it("loads the icons of the page and its templates once, and draws them in both", async () => {
+    const withList = definePageSpec({ name: "icons", isolation: "shadow-dom", slots: { list: { tag: "x-list", template: true } }, links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } }, icons: { allowedSets: new Set(["lucide"]) } });
+    const loadIcons = vi.fn(async (icons: readonly { name: string }[]) => new Map(icons.map((i) => [`lucide:${i.name}`, [`<path id="${i.name}"/>`] as const])));
+    const r = await renderPage(withList, { html: `<ap-icon name="lucide:star"></ap-icon><x-list><p><ap-icon name="lucide:sun"></ap-icon></p></x-list>` }, {
+      loadIcons,
+      resolveSlots: (uses, _ctx, { renderIcon }) => new Map(uses.map((u) => [u, renderTemplate(u.template!, { renderIcon, renderSlot: () => "" })])),
+    });
+    expect(r.errors).toEqual([]);
+    expect(loadIcons).toHaveBeenCalledTimes(1);
+    expect(r.bodyHtml).toContain('id="star"');
+    expect(r.bodyHtml).toMatch(/<p><svg[^>]*data-icon="lucide:sun"/);
+  });
+
   it("asks for the core bundle when a shadow page links to a part of itself", async () => {
     const bundles = async (html: string, isolation: "shadow-dom" | "scoped-css" = "shadow-dom") => (await renderPage({ ...spec, isolation }, { html })).usedBundles;
     expect(await bundles(`<a href="#part">Go</a><h2 id="part">Part</h2>`)).toEqual(["core"]);

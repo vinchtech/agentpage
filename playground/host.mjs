@@ -1,18 +1,11 @@
 // A made-up app that uses agentpage the way a real one does: its own spec, storage and slots, and nothing else.
 // Everything is kept in memory, so a restart puts the starter pages back.
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CURATED_FONT_FAMILIES, CURATED_ICON_SETS, buildFontFaceCss, iconChunkOf, isValidIconName, renderSvgIcon } from "agentpage/assets";
+import { CURATED_FONT_FAMILIES, buildFontFaceCss, createIconCheck, createIconLoader } from "agentpage/assets";
 import { BASE_CSS } from "agentpage/behaviours";
-import {
-  buildPreviewViewerHtml,
-  createDesignMcpTools,
-  createDesignViewTool,
-  previewViewerResourceMeta,
-  previewViewerUri,
-  toolUiMeta,
-} from "agentpage/mcp";
+import { createDesignMcpApp } from "agentpage/mcp";
 import { renderPage, renderTemplate } from "agentpage/render";
 import { definePageSpec } from "agentpage/spec";
 import { STARTER_PAGES } from "./samples.mjs";
@@ -73,30 +66,16 @@ export function createSpec({ media, hasIcon }) {
 export function createHost({ origin, assetsDir }) {
   const media = `${origin}/media`;
 
-  const spec = createSpec({ media, hasIcon: (set, name) => loadIcon(set, name) !== null });
-
-  function loadIcon(set, name) {
-    const chunks = CURATED_ICON_SETS.find((s) => s.prefix === set)?.chunks;
-    if (!chunks || !isValidIconName(name)) return null;
-    const file = join(assetsDir, "icons", set, `${iconChunkOf(name, chunks)}.json`);
-    if (!existsSync(file)) return null;
-    const chunk = JSON.parse(readFileSync(file, "utf8"));
-    if (!Object.hasOwn(chunk.icons, name)) return null;
-    const [body, w = chunk.w, h = chunk.h] = chunk.icons[name];
-    return [body, w, h];
-  }
-  const renderIcon = (icon) => {
-    const entry = loadIcon(icon.set, icon.name);
-    return entry ? renderSvgIcon(icon, entry) : "";
-  };
+  const spec = createSpec({ media, hasIcon: createIconCheck(JSON.parse(readFileSync(join(assetsDir, "icon-names.json"), "utf8"))) });
+  const loadIcons = createIconLoader(async (path) => new Response(readFileSync(join(assetsDir, path))));
 
   const contactHtml = `<p class="host-contact"><button type="button">Contact (drawn by the host)</button></p>`;
   const renderOptions = () => ({
     baseCss: BASE_CSS,
     fontFaceCss: (used) => buildFontFaceCss(used, { basePath: `${origin}/fonts` }),
-    renderIcon,
+    loadIcons,
     renderFallback: () => contactHtml,
-    resolveSlots: (uses) =>
+    resolveSlots: (uses, _ctx, { renderIcon }) =>
       new Map(
         uses.map((use) => {
           if (use.name === "contact") return [use, contactHtml];
@@ -150,30 +129,22 @@ export function createHost({ origin, assetsDir }) {
     renderOptions,
   };
 
-  const viewer = {
-    uri: previewViewerUri("ui://example-host/design-view.html"),
-    meta: previewViewerResourceMeta({ resourceDomains: [origin], connectDomains: [origin] }),
-    html: buildPreviewViewerHtml({
+  const { tools, viewer, register } = createDesignMcpApp(spec, adapter, {
+    targetDescription: `Which page: ${[...titles.keys()].join(", ")}.`,
+    viewer: {
+      uri: "ui://example-host/design-view.html",
       title: "Example Host",
-      publishToolName: "publish_design",
       resourceDomains: [origin],
       httpFallbackUrl: `${origin}/api/view`,
-      behaviourScripts: ["core", "media", "motion", "showcase"].map((b) => readFileSync(join(assetsDir, "js", `agentpage-${b}.js`), "utf8")),
-    }),
-  };
-
-  const tools = [
-    ...createDesignMcpTools(spec, adapter, {
-      targetDescription: `Which page: ${[...titles.keys()].join(", ")}.`,
-      toolMeta: { preview: toolUiMeta(viewer.uri), publish: toolUiMeta(viewer.uri) },
-    }),
-    createDesignViewTool(spec, adapter, { resourceUri: viewer.uri }),
-  ];
+      behaviourScripts: () => ["core", "media", "motion", "showcase"].map((b) => readFileSync(join(assetsDir, "js", `agentpage-${b}.js`), "utf8")),
+    },
+  });
 
   return {
     spec,
     tools,
     viewer,
+    register,
     media,
     pages: () => [...titles].map(([slug, title]) => ({ slug, title, live: live.has(slug) })),
     getLive: (slug) => live.get(slug) ?? null,

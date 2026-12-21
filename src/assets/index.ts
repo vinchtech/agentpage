@@ -9,6 +9,7 @@ export {
 export {
   CURATED_ICON_PREFIXES,
   CURATED_ICON_SETS,
+  createIconCheck,
   createIconLoader,
   hashIconName,
   iconChunkOf,

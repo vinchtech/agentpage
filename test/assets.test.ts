@@ -7,6 +7,7 @@ import {
   CURATED_ICON_SETS,
   buildFontFaceCss,
   copyAssets,
+  createIconCheck,
   createIconLoader,
   hashIconName,
   iconChunkOf,
@@ -40,6 +41,11 @@ describe("assets module", () => {
     expect([...(await load(refs))]).toEqual([["lucide:star", ["<path/>", 24, 24]]]);
     await load(refs);
     expect(calls).toBe(2);
+  });
+
+  it("knows which icons exist from the names copyAssets writes", () => {
+    const has = createIconCheck({ lucide: "camera star" });
+    expect([has("lucide", "star"), has("lucide", "sta"), has("lucide", ""), has("tabler", "star"), has("constructor", "name")]).toEqual([true, false, false, false, false]);
   });
 
   it("hashes icon names deterministically, rejects unsafe icon bodies, and renders safe SVGs", () => {

@@ -8,7 +8,6 @@ import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidati
 import { McpServer } from "@modelcontextprotocol/server";
 import { copyAssets } from "agentpage/assets";
 import { BEHAVIOUR_BUNDLES, BEHAVIOUR_CATALOG } from "agentpage/behaviours/manifest";
-import { MCP_APP_MIME, registerDesignMcpTools } from "agentpage/mcp";
 import { behaviourScripts } from "agentpage/render";
 import { formatIssues } from "agentpage";
 import { createHost } from "./host.mjs";
@@ -26,6 +25,7 @@ const copied = copyAssets({
   behaviours: "all",
   fonts: ["fraunces", "inter-tight"],
   icons: ["lucide"],
+  iconNamesOut: join(assetsDir, "icon-names.json"),
   nodeModulesDir: join(here, "..", "node_modules"),
 });
 if (copied.missing.length) throw new Error(`Missing: ${copied.missing.join(", ")}. Run pnpm install.`);
@@ -133,10 +133,7 @@ async function guidePage() {
 
 function mcpServer() {
   const server = new McpServer({ name: "example-host", version: "1.0.0" }, { instructions: "A made-up site for trying agentpage. Read the design guide first, then preview, then publish." });
-  registerDesignMcpTools(server, host.tools, () => caller, (err, name) => console.error(name, err));
-  server.registerResource("design-view", host.viewer.uri, { title: "Design preview", mimeType: MCP_APP_MIME, _meta: host.viewer.meta }, () => ({
-    contents: [{ uri: host.viewer.uri, mimeType: MCP_APP_MIME, text: host.viewer.html, _meta: host.viewer.meta }],
-  }));
+  host.register(server, () => caller, (err, name) => console.error(name, err));
   return server;
 }
 
@@ -207,7 +204,7 @@ async function handle(req, res) {
   if (path === "/chat") return send(res, 200, chatPage());
   if (path === "/behaviours") return send(res, 200, await behavioursPage());
   if (path === "/guide") return send(res, 200, await guidePage());
-  if (path === "/api/viewer") return send(res, 200, host.viewer.html, "text/plain; charset=utf-8");
+  if (path === "/api/viewer") return send(res, 200, await host.viewer.html(), "text/plain; charset=utf-8");
   if (path === "/api/broken") return sendJson(res, BROKEN_DRAFT);
   if (path === "/api/view") return sendJson(res, await tool.get("view").run(Object.fromEntries(url.searchParams), caller), OPEN);
 

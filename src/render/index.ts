@@ -10,6 +10,7 @@
 // own behaviour prefix names it on the host element (`data-agentpage-prefix`), so the shared
 // runtime bundles find its attributes. `behaviourScripts` writes the script tags for `usedBundles`.
 import type { BehaviourBundle } from "../behaviours/manifest.js";
+import { renderSvgIcon, type IconMap } from "../assets/icons.js";
 import type { Issue, IssueFormatter } from "../i18n/index.js";
 import {
   escAttr,
@@ -39,15 +40,22 @@ export interface RenderPageInput {
 
 export type SlotResolutionMap = Map<SlotUse, string> | Record<string, string>;
 
+export interface SlotTools {
+  /** Draws an icon the way the rest of the page does: pass it on to `renderTemplate`. */
+  renderIcon: (icon: IconUse) => string;
+}
+
 export interface RenderPageOptions<TContext = Record<string, unknown>> {
   context?: TContext;
   /** Override root/scope class (scoped-css mode). */
   scopeClass?: string;
   /** Batched slot resolver invoked once per render with all validated slot uses. */
-  resolveSlots?: (uses: readonly SlotUse[], ctx: TContext) => Promise<SlotResolutionMap> | SlotResolutionMap;
+  resolveSlots?: (uses: readonly SlotUse[], ctx: TContext, tools: SlotTools) => Promise<SlotResolutionMap> | SlotResolutionMap;
   /** Trusted HTML for a slot with `fallback` that the author left out; it goes above or below the page, inside its root. */
   renderFallback?: (slotName: string, ctx: TContext) => string;
-  /** Render an allowlisted icon use to safe SVG HTML. */
+  /** Load the page's icons, templates included, once before it renders: `createIconLoader()` from `agentpage/assets`. */
+  loadIcons?: (icons: readonly IconUse[]) => Promise<IconMap> | IconMap;
+  /** Render an allowlisted icon use to safe SVG HTML yourself, instead of `loadIcons`. */
   renderIcon?: (icon: IconUse) => string;
   /** Generate trusted `@font-face` CSS for the used font families. */
   fontFaceCss?: (usedFonts: readonly string[]) => string;
@@ -216,9 +224,17 @@ export async function renderPage<TContext = Record<string, unknown>>(
   // Its problems were reported when it was saved; here it is only cleaned.
   const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
 
+  const loaded = options.loadIcons && !options.renderIcon && h.icons.length > 0 ? await options.loadIcons(h.icons) : undefined;
+  const renderIcon =
+    options.renderIcon ??
+    ((icon: IconUse) => {
+      const entry = loaded?.get(`${icon.set}:${icon.name}`);
+      return entry ? renderSvgIcon(icon, entry) : "";
+    });
+
   // Batch-resolve all slots once per render
   const resolved: SlotResolutionMap =
-    h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx) : new Map();
+    h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx, { renderIcon }) : new Map();
 
   const placedSlots = new Set<string>();
   const bodyChunks: string[] = [];
@@ -228,7 +244,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     if (part.kind === "html") {
       bodyChunks.push(options.itemHref === undefined ? part.html : fillItemHref(part.html, options.itemHref));
     } else if (part.kind === "icon") {
-      bodyChunks.push(options.renderIcon ? options.renderIcon(part.icon) : "");
+      bodyChunks.push(renderIcon(part.icon));
     } else {
       const use = part.slot;
       const idx = slotCursor++;

@@ -73,7 +73,7 @@ Core:
 - `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
 - `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
 - `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
-- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview in the chat, with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
+- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
 
 Optional:
 
@@ -85,7 +85,24 @@ Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, 
 
 ### Preview in the chat
 
-`buildPreviewViewerHtml()` builds the `ui://` viewer. It only shows the buttons that work in the chat app at hand:
+`createDesignMcpApp()` sets up the design tools and the `ui://` viewer together:
+
+```js
+const app = createDesignMcpApp(spec, adapter, {
+  viewer: {
+    uri: "ui://your-app/design-view.html",
+    deployId, // changes with every deploy, because chat apps keep the viewer
+    title: "Your app",
+    resourceDomains: ["https://your-app.example"], // where images and fonts come from
+    behaviourScripts: () => readBundles(), // contents of the js/ files from `agentpage copy-assets`
+  },
+});
+app.register(mcpServer, getCaller);
+```
+
+If chat apps that don't pass on tool calls should show pages too, add a public `httpFallbackUrl` that answers with the `view` tool's result. To wire the parts up yourself, use `createDesignMcpTools()`, `createDesignViewTool()` and `buildPreviewViewerHtml()`.
+
+The viewer only shows the buttons that work in the chat app at hand:
 
 | Button | Shown when |
 | --- | --- |
@@ -93,9 +110,16 @@ Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, 
 | Full screen | the chat app offers it |
 | Open in browser, Copy link | the page has a link |
 | Ask for changes | the chat app accepts messages from apps (`message`); sends what the person types into the chat |
-| Approve | you set `publishToolName`, the chat app passes on tool calls (`serverTools`), and an unpublished preview is on screen |
+| Approve | the chat app passes on tool calls (`serverTools`), and an unpublished preview is on screen; `approve: false` turns it off |
 
 Approve publishes that exact preview after a second click, through your publish tool, so your sign-in, `beforePublish` and challenge checks all apply. `labels` translates every text. Chat apps that never open viewers still get the preview link from the preview tool.
+
+### Icons
+
+Run `agentpage copy-assets --icons=lucide --icon-names=icon-names.json`, then:
+
+- `icons.hasIcon: createIconCheck(names)` in the spec refuses icons that don't exist, with a reason. `names` is that JSON file.
+- `loadIcons: createIconLoader(fetchAsset)` in the render options loads the icons a page uses. `resolveSlots` gets the matching `renderIcon` as `(uses, ctx, { renderIcon })`, for `renderTemplate()`.
 
 ## Install
 

@@ -1,9 +1,11 @@
+import { McpServer } from "@modelcontextprotocol/server";
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   buildDesignGuide,
   buildPreviewViewerHtml,
+  createDesignMcpApp,
   createDesignMcpTools,
   createDesignViewTool,
   designGuideToMarkdown,
@@ -570,6 +572,27 @@ describe("MCP App viewer", () => {
       expect(v.el("v-panel-input").value).toBe("https://example.com/preview/prv_1");
       expect(v.el("v-panel-ok").hidden).toBe(true);
     });
+  });
+
+  it("sets up the tools and the viewer from one set of names and addresses", async () => {
+    const { adapter } = memoryAdapter();
+    const viewer = { uri: "ui://app/design-view.html", deployId: "abc123", httpFallbackUrl: "https://example.com/api/view", behaviourScripts: async () => ["/*core*/"] };
+    const app = createDesignMcpApp(spec, adapter, { toolPrefix: "listing_", targetField: "listing", toolMeta: { publish: { ui: { visibility: ["model", "app"] }, own: 1 } }, viewer });
+    const uri = "ui://app/design-view.abc123.html";
+    const view = app.tools.find((t) => t.key === "view")!;
+    expect(view.name).toBe("listing_render_design_view");
+    expect(byKey(app.tools, "preview")._meta).toEqual({ ui: { resourceUri: uri }, "ui/resourceUri": uri });
+    expect(byKey(app.tools, "publish")._meta).toEqual({ ui: { resourceUri: uri, visibility: ["model", "app"] }, "ui/resourceUri": uri, own: 1 });
+    expect(app.viewer.meta).toMatchObject({ ui: { csp: { connectDomains: ["https://example.com"] } } });
+    const [resource] = (await app.viewer.read()).contents;
+    expect(resource).toMatchObject({ uri, mimeType: MCP_APP_MIME, _meta: app.viewer.meta });
+    for (const part of ['"viewTool":"listing_render_design_view"', '"publishTool":"listing_publish_design"', '"targetField":"listing"', "/*core*/"]) expect(resource!.text).toContain(part);
+    const p = await byKey(app.tools, "preview").run({ listing: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner);
+    expect(await view.run({ listing: "w1", preview_id: p.preview_id }, owner)).toMatchObject({ status: "ok", kind: "preview" });
+
+    expect(await createDesignMcpApp(spec, adapter, { viewer: { uri, approve: false } }).viewer.html()).not.toContain('"publishTool"');
+    // The real server type and its own checks accept it.
+    app.register(new McpServer({ name: "test", version: "1" }), () => owner);
   });
 
   it("renders live designs and previews through the app-only view tool", async () => {
