@@ -72,6 +72,8 @@ export interface GuideBehaviour {
     name: string;
     description: string;
     childAttributes: string[];
+    /** Attributes the behaviour writes itself while it runs: for CSS selectors, not for the HTML. */
+    stateAttributes?: string[];
 }
 export interface DesignGuide {
     version: 1;

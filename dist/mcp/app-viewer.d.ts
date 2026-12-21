@@ -55,16 +55,43 @@ export interface PreviewViewerLabels {
     error: string;
     desktop: string;
     phone: string;
+    fullscreen: string;
+    exitFullscreen: string;
     open: string;
     preview: string;
     published: string;
     problems: string;
+    copyLink: string;
+    copied: string;
+    copyByHand: string;
+    approve: string;
+    approveConfirm: string;
+    publish: string;
+    publishing: string;
+    publishFailed: string;
+    /** No answer came back, so the design may or may not be live. */
+    publishUnknown: string;
+    requestChanges: string;
+    requestChangesPrompt: string;
+    /** Start of the chat message sent for the person, before the page and what they wrote. */
+    requestChangesMessage: string;
+    send: string;
+    sent: string;
+    sendFailed: string;
+    cancel: string;
+    close: string;
 }
 export interface PreviewViewerOptions extends ViewerCspOptions {
     /** Document title and brand text in the bar. */
     title?: string;
     /** App-only render tool name (default `render_design_view`). */
     viewToolName?: string;
+    /**
+     * Publish tool name, such as `publish_design`: adds an Approve button to previews, which publishes the one on screen
+     * after a second click, through the same checks as when the agent calls it. The tool must be callable from views
+     * (`_meta.ui.visibility`, when set, includes "app"). Leave out for no button.
+     */
+    publishToolName?: string;
     /** Target argument name in the design tools (default `target`). */
     targetField?: string;
     /** Absolute URL of the public GET fallback (`?target=…&preview_id=…` returns a `ViewerPayload`). */

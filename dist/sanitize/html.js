@@ -77,7 +77,8 @@ const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 const CLASS_RE = /^-?[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const ICON_NAME_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const ICON_SIZE_RE = /^\d{1,3}$|^\d{1,4}(\.\d{1,3})?(px|em|rem|%)$/;
-const BEHAVIOUR_VALUE_RE = /^[A-Za-z0-9\s:;.,%#()|/_'"-]{0,300}$/;
+// Any visible character of any language, but no markup, escapes, braces or invisible characters. URLs in it are checked by the runtime.
+const BEHAVIOUR_VALUE_RE = /^(?:(?![<>`\\{}])[\p{L}\p{M}\p{N}\p{P}\p{S}\s]){0,300}$/u;
 const TRACK_VALUE_RE = /^[0-9,;\s]{1,16000}$/;
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
 /** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
@@ -533,6 +534,16 @@ export function sanitizeHtml(input, spec, options = {}) {
         }
         behaviourCount++;
         usedBehaviours.add(canonical);
+        // What the runtime shows of a value is page text too: redacted, and part of what moderation reads.
+        const shown = (s) => {
+            const clean = transformText(s);
+            textChunks.push(` ${clean.replace(/\|/g, " ")} `);
+            return clean;
+        };
+        if (canonical === "typewriter" && rawVal)
+            return written(shown(rawVal));
+        if (canonical === "estimate")
+            return written(rawVal.replace(/((?:^|;)\s*currency\s*:)([^;]*)/gi, (_, key, currency) => key + shown(currency)));
         return written(rawVal);
     };
     /** Start a template slot: what follows, up to its end tag, is collected as its template. */

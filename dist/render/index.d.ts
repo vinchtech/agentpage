@@ -1,4 +1,5 @@
 import type { BehaviourBundle } from "../behaviours/manifest.js";
+import { type IconMap } from "../assets/icons.js";
 import type { Issue, IssueFormatter } from "../i18n/index.js";
 import { type DesignPart, type IconUse, type SlotUse, type TocEntry } from "../sanitize/index.js";
 import type { PageSpec, SlotFallback } from "../spec/index.js";
@@ -14,15 +15,21 @@ export interface RenderPageInput {
     theme?: "light" | "dark";
 }
 export type SlotResolutionMap = Map<SlotUse, string> | Record<string, string>;
+export interface SlotTools {
+    /** Draws an icon the way the rest of the page does: pass it on to `renderTemplate`. */
+    renderIcon: (icon: IconUse) => string;
+}
 export interface RenderPageOptions<TContext = Record<string, unknown>> {
     context?: TContext;
     /** Override root/scope class (scoped-css mode). */
     scopeClass?: string;
     /** Batched slot resolver invoked once per render with all validated slot uses. */
-    resolveSlots?: (uses: readonly SlotUse[], ctx: TContext) => Promise<SlotResolutionMap> | SlotResolutionMap;
+    resolveSlots?: (uses: readonly SlotUse[], ctx: TContext, tools: SlotTools) => Promise<SlotResolutionMap> | SlotResolutionMap;
     /** Trusted HTML for a slot with `fallback` that the author left out; it goes above or below the page, inside its root. */
     renderFallback?: (slotName: string, ctx: TContext) => string;
-    /** Render an allowlisted icon use to safe SVG HTML. */
+    /** Load the page's icons, templates included, once before it renders: `createIconLoader()` from `agentpage/assets`. */
+    loadIcons?: (icons: readonly IconUse[]) => Promise<IconMap> | IconMap;
+    /** Render an allowlisted icon use to safe SVG HTML yourself, instead of `loadIcons`. */
     renderIcon?: (icon: IconUse) => string;
     /** Generate trusted `@font-face` CSS for the used font families. */
     fontFaceCss?: (usedFonts: readonly string[]) => string;
@@ -57,6 +64,7 @@ export interface RenderPageResult {
     /** Optional slots declaring `fallback: "above" | "below"` that were omitted by the author. */
     omittedFallbackSlots: OmittedFallbackSlot[];
     usedBehaviours: string[];
+    /** Bundles the page needs: those of its behaviours, and `core` when it links to a part of itself inside a shadow root. */
     usedBundles: BehaviourBundle[];
     usedFonts: string[];
     usedIcons: IconUse[];

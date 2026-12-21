@@ -42,9 +42,24 @@ export function renderSvgIcon(icon, entry, defaultWidth = 24, defaultHeight = 24
     return `<svg class="${escAttr(cls)}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${dim}" height="${dim}" focusable="false" data-icon="${escAttr(`${icon.set}:${icon.name}`)}" ${a11y}>${body}</svg>`;
 }
 /**
+ * `icons.hasIcon` for a page spec, from the names `copyAssets` wrote (`iconNamesOut`, or `--icon-names` on the command
+ * line), so a page with an unknown icon is refused with a reason.
+ */
+export function createIconCheck(names) {
+    const sets = new Map();
+    return (set, name) => {
+        if (!Object.hasOwn(names, set))
+            return false;
+        let known = sets.get(set);
+        if (!known)
+            sets.set(set, (known = new Set(names[set].split(" "))));
+        return known.has(name);
+    };
+}
+/**
  * Loads the icons a page uses from the chunks `copyAssets` built (`/icons/<set>/<chunk>.json`), before it renders.
  * `fetchAsset` gets such a path (on Cloudflare Workers: `(path) => env.ASSETS.fetch(new Request(origin + path))`).
- * Chunks stay in memory; a chunk that failed to load is tried again for the next page. Unknown icons are left out.
+ * Give the result to `renderPage` as `loadIcons`. Chunks stay in memory; a chunk that failed to load is tried again for the next page. Unknown icons are left out.
  */
 export function createIconLoader(fetchAsset, options = {}) {
     const counts = new Map(CURATED_ICON_SETS.map((s) => [s.prefix, s.chunks]));

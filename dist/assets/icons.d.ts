@@ -20,9 +20,14 @@ export declare function renderSvgIcon(icon: Pick<IconUse, "set" | "name" | "labe
 /** Icons keyed "set:name", ready for `renderSvgIcon`. */
 export type IconMap = ReadonlyMap<string, IconChunkEntry>;
 /**
+ * `icons.hasIcon` for a page spec, from the names `copyAssets` wrote (`iconNamesOut`, or `--icon-names` on the command
+ * line), so a page with an unknown icon is refused with a reason.
+ */
+export declare function createIconCheck(names: Readonly<Record<string, string>>): (set: string, name: string) => boolean;
+/**
  * Loads the icons a page uses from the chunks `copyAssets` built (`/icons/<set>/<chunk>.json`), before it renders.
  * `fetchAsset` gets such a path (on Cloudflare Workers: `(path) => env.ASSETS.fetch(new Request(origin + path))`).
- * Chunks stay in memory; a chunk that failed to load is tried again for the next page. Unknown icons are left out.
+ * Give the result to `renderPage` as `loadIcons`. Chunks stay in memory; a chunk that failed to load is tried again for the next page. Unknown icons are left out.
  */
 export declare function createIconLoader<TEnv = void>(fetchAsset: (path: string, env: TEnv) => Promise<{
     ok: boolean;

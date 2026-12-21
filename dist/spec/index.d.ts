@@ -173,7 +173,7 @@ export interface CssConfig<TContext = Record<string, unknown>> {
     hooks?: (ctx: TContext) => readonly string[] | null | undefined;
     /** Allow `:has()` (default false). */
     allowHas?: boolean;
-    /** Attribute names a selector may test (default: data-<behaviourPrefix>-*, aria-*, open, hidden, disabled, role, lang, dir). */
+    /** Attribute names a selector may test (default: data-<behaviourPrefix>-*, the enabled behaviours' own state attributes such as data-revealed, aria-*, open, hidden, disabled, role, lang, dir). */
     attributeSelectorNames?: RegExp;
     /**
      * Allow quoted text in `content` (default false). When false, `content` takes only none/normal, the quote

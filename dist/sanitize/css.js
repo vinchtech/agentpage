@@ -18,6 +18,7 @@ import parse from "css-tree/parser";
 import generate from "css-tree/generator";
 import convertor from "css-tree/convertor";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
+import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { isFontAllowed } from "../spec/index.js";
 const DEFAULTS = {
     selectorsPerRule: 20,
@@ -255,6 +256,7 @@ function makeCtx(spec, context, scopeClass) {
         allowedElements.add(tag);
     allowedElements.add(spec.slotTag);
     allowedElements.add(spec.iconTag);
+    const stateAttrs = new Set([...behaviourStateAttrs(spec.enabledBehaviours)].map((a) => `data-${a}`));
     const s = {
         spec,
         ctx: context,
@@ -278,7 +280,7 @@ function makeCtx(spec, context, scopeClass) {
         refusedFunctions: new Set((spec.css.refusedFunctions ?? []).map((f) => f.toLowerCase())),
         attrNameOk: (name) => spec.css.attributeSelectorNames
             ? spec.css.attributeSelectorNames.test(name)
-            : SAFE_ATTR_SELECTOR_RE.test(name) || (name.startsWith(`data-${spec.behaviourPrefix}-`) && /^[a-z-]{2,30}$/.test(name.slice(spec.behaviourPrefix.length + 6))),
+            : SAFE_ATTR_SELECTOR_RE.test(name) || stateAttrs.has(name) || (name.startsWith(`data-${spec.behaviourPrefix}-`) && /^[a-z-]{2,30}$/.test(name.slice(spec.behaviourPrefix.length + 6))),
         positions: ALLOWED_POSITIONS,
         err(node, code, params) {
             if (this.errors.length >= DEFAULTS.errors) {

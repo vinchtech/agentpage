@@ -6,6 +6,8 @@ export interface BehaviourDefinition {
     readonly description: string;
     readonly childAttrs?: readonly string[];
     readonly labelAttrs?: readonly string[];
+    /** Plain `data-<name>` attributes the runtime writes while it runs, for the page's CSS to react to. */
+    readonly stateAttrs?: readonly string[];
 }
 export declare const BEHAVIOUR_CATALOG: {
     readonly tabs: {
@@ -26,18 +28,21 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Read-more / collapse-long-content toggle.";
         readonly childAttrs: readonly ["label-on", "label-off", "expanded"];
         readonly labelAttrs: readonly ["label-on", "label-off"];
+        readonly stateAttrs: readonly ["expanded"];
     };
     readonly switch: {
         readonly name: "switch";
         readonly bundle: "core";
         readonly description: "Multi-state switcher (e.g. monthly/yearly pricing or mode toggles) with conditional visibility.";
         readonly childAttrs: readonly ["switch-to", "when", "toggle-target", "open"];
+        readonly stateAttrs: readonly ["state", "when-active", "open"];
     };
     readonly drawer: {
         readonly name: "drawer";
         readonly bundle: "core";
         readonly description: "Accessible overlay dialog or slide-over sheet.";
         readonly childAttrs: readonly ["drawer-trigger", "drawer-close", "open"];
+        readonly stateAttrs: readonly ["open"];
     };
     readonly filter: {
         readonly name: "filter";
@@ -56,6 +61,7 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly bundle: "core";
         readonly description: "Click-to-copy text (data-copy-text or nearest <code>/<pre>) with copied feedback state.";
         readonly childAttrs: readonly ["copy-text", "copied"];
+        readonly stateAttrs: readonly ["copied"];
     };
     readonly share: {
         readonly name: "share";
@@ -63,24 +69,28 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Native Web Share API trigger with copy-link fallback.";
         readonly childAttrs: readonly ["share-title", "share-text", "share-url"];
         readonly labelAttrs: readonly ["share-title", "share-text"];
+        readonly stateAttrs: readonly ["copied"];
     };
     readonly theme: {
         readonly name: "theme";
         readonly bundle: "core";
         readonly description: "Scoped light/dark theme toggle respecting prefers-color-scheme.";
         readonly childAttrs: readonly ["theme-toggle", "theme-active"];
+        readonly stateAttrs: readonly ["theme-active"];
     };
     readonly estimate: {
         readonly name: "estimate";
         readonly bundle: "core";
         readonly description: "Declarative scope/price estimator summing toggled options into a readout. Name the currency yourself, as in currency: € (none by default).";
         readonly childAttrs: readonly ["option", "total", "selected"];
+        readonly stateAttrs: readonly ["selected"];
     };
     readonly carousel: {
         readonly name: "carousel";
         readonly bundle: "media";
         readonly description: "Swipeable horizontal carousel/gallery with prev/next controls, dots, optional thumbnails, and keyboard arrows.";
         readonly childAttrs: readonly ["slide"];
+        readonly stateAttrs: readonly ["slide-index"];
     };
     readonly lightbox: {
         readonly name: "lightbox";
@@ -104,6 +114,7 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly bundle: "media";
         readonly description: "Hover/touch cross-fade to an alternate image or silent muted preview clip.";
         readonly childAttrs: readonly ["swapped"];
+        readonly stateAttrs: readonly ["swapped"];
     };
     readonly "video-facade": {
         readonly name: "video-facade";
@@ -124,11 +135,13 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Audited inline audio player or ambient sound toggle using verified media URLs.";
         readonly childAttrs: readonly ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off", "audio-playing"];
         readonly labelAttrs: readonly ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off"];
+        readonly stateAttrs: readonly ["audio-playing"];
     };
     readonly reveal: {
         readonly name: "reveal";
         readonly bundle: "motion";
         readonly description: "IntersectionObserver entrance animations (up, fade, left, right, scale). Respects reduced motion.";
+        readonly stateAttrs: readonly ["revealed"];
     };
     readonly "count-up": {
         readonly name: "count-up";
@@ -166,18 +179,21 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly bundle: "motion";
         readonly description: "Exposes pointer coordinates as CSS variables --mx and --my for radial glow effects.";
         readonly childAttrs: readonly ["pointer-active", "cursor"];
+        readonly stateAttrs: readonly ["pointer-active"];
     };
     readonly countdown: {
         readonly name: "countdown";
         readonly bundle: "motion";
         readonly description: "Live countdown timer to an ISO timestamp or launch date.";
         readonly childAttrs: readonly ["date"];
+        readonly stateAttrs: readonly ["ended"];
     };
     readonly tour: {
         readonly name: "tour";
         readonly bundle: "showcase";
         readonly description: "Multi-scene narrated/timed tour with Web Audio sync, cues, progress dial, captions, and video sync.";
         readonly childAttrs: readonly ["scene", "cue", "slot", "beat", "narrator", "at", "tour-controls", "tour-action", "tour-readout", "tour-progress", "tour-sector", "tour-timer", "tour-voice-label", "tour-stage", "tour-error", "keyframes", "video-fallback", "video-still", "video-sync"];
+        readonly stateAttrs: readonly ["active"];
     };
     readonly sprite: {
         readonly name: "sprite";
@@ -207,6 +223,7 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly name: "keys";
         readonly bundle: "showcase";
         readonly description: "Live <kbd> keyboard press visualizer highlighting pressed keys.";
+        readonly stateAttrs: readonly ["down"];
     };
     readonly weather: {
         readonly name: "weather";
@@ -222,6 +239,8 @@ export declare const DEFAULT_BEHAVIOUR_PREFIX = "b";
 export declare const BEHAVIOUR_CHILD_ATTRS: ReadonlySet<string>;
 /** Unprefixed label attribute names whose short text is extracted for search/moderation. */
 export declare const BEHAVIOUR_LABEL_ATTRS: ReadonlySet<string>;
+/** Names of the plain `data-*` state attributes the given behaviours write (see `stateAttrs`), without `data-`. */
+export declare function behaviourStateAttrs(behaviours: Iterable<string>): Set<string>;
 /** A built-in behaviour's name in lower case, or null when there is no such behaviour. */
 export declare function resolveBehaviourName(rawName: string): BehaviourName | null;
 /** Return the set of lazy bundles required for a set of canonical behaviour names. */

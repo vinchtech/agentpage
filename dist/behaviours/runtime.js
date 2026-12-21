@@ -111,6 +111,65 @@ function injectBaseStyles(root) {
     target.prepend(style);
 }
 /**
+ * In-page links (`<a href="#dates">`) inside a shadow root: a browser only looks for `#dates` in the document around it,
+ * so the page finds its own. An id the page does not have (`#contact` in the host's layout) is left to the browser.
+ */
+function initPageLinks(root, addCleanup) {
+    const doc = root.ownerDocument;
+    const find = (hash) => {
+        let id = hash.slice(1);
+        try {
+            id = decodeURIComponent(id);
+        }
+        catch {
+            /* use it as written */
+        }
+        return id ? root.getElementById(id) : null;
+    };
+    const goTo = (target) => {
+        for (let d = target.closest("details"); d; d = d.parentElement?.closest("details") ?? null)
+            d.open = true;
+        target.scrollIntoView();
+        // Keyboard and screen reader users go on from there, as with any in-page link.
+        target.focus({ preventScroll: true });
+        if (root.activeElement !== target) {
+            target.setAttribute("tabindex", "-1");
+            target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
+            target.focus({ preventScroll: true });
+        }
+    };
+    const onClick = (ev) => {
+        const me = ev;
+        if (me.defaultPrevented || me.button || me.metaKey || me.ctrlKey || me.shiftKey || me.altKey)
+            return;
+        const href = me.target?.closest?.("a[href^='#']")?.getAttribute("href");
+        const target = href ? find(href) : null;
+        if (!href || !target)
+            return;
+        me.preventDefault();
+        // Keep the address and the back button working, except in a frame whose links resolve against another page.
+        if (location.href.split("#")[0] === doc.baseURI.split("#")[0] && location.hash !== href)
+            location.hash = href;
+        goTo(target);
+    };
+    // Back, forward and a shared address. The host's own element with that id goes first, as it does in the browser.
+    const followAddress = () => {
+        const target = location.hash ? find(location.hash) : null;
+        if (target && !doc.getElementById(target.id))
+            goTo(target);
+    };
+    root.addEventListener("click", onClick);
+    window.addEventListener("hashchange", followAddress);
+    addCleanup(() => {
+        root.removeEventListener("click", onClick);
+        window.removeEventListener("hashchange", followAddress);
+    });
+    // Only when the page is first opened: after a reload or "back" the browser restores the scroll position itself.
+    const visit = performance.getEntriesByType?.("navigation")[0];
+    if (doc.readyState !== "complete" && (visit?.type ?? "navigate") === "navigate")
+        followAddress();
+}
+/**
  * Strictly scoped HTMX activation: processes ONLY library-stamped `[data-slot-live="true"]`
  * wrappers, never the outer ShadowRoot or author-controlled HTML.
  */
@@ -253,6 +312,8 @@ export function createBehaviourRuntime(config = {}) {
         if (!liveSlotsBound.has(root)) {
             liveSlotsBound.add(root);
             initLiveSlots(root, ctx.addCleanup);
+            if (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot)
+                initPageLinks(root, ctx.addCleanup);
         }
         const counts = Object.create(null);
         const allEls = Array.from(root.querySelectorAll("*"));

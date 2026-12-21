@@ -1,3 +1,4 @@
+import { renderSvgIcon } from "../assets/icons.js";
 import { escAttr, ITEM_HREF, sanitizeCss, sanitizeHtml, toPortableHtml, } from "../sanitize/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 const CUSTOM_PROP_NAME_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
@@ -23,6 +24,11 @@ function lookupSlotHtml(resolved, use, index) {
         return resolved.get(use) ?? "";
     }
     return resolved[`${use.name}#${index}`] ?? resolved[use.name] ?? "";
+}
+/** Whether the page links to a part of itself. */
+function hasPageLinks(html) {
+    const ids = new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g), (m) => m[1]));
+    return ids.size > 0 && Array.from(html.matchAll(/\shref="#([^"]+)"/g)).some((m) => ids.has(m[1]));
 }
 const ITEM_HREF_ATTR = `href="${ITEM_HREF}"`;
 /** Put an item's address in every `href="{url}"` of already sanitised HTML. */
@@ -93,8 +99,14 @@ export async function renderPage(spec, input, options = {}) {
     });
     // Its problems were reported when it was saved; here it is only cleaned.
     const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
+    const loaded = options.loadIcons && !options.renderIcon && h.icons.length > 0 ? await options.loadIcons(h.icons) : undefined;
+    const renderIcon = options.renderIcon ??
+        ((icon) => {
+            const entry = loaded?.get(`${icon.set}:${icon.name}`);
+            return entry ? renderSvgIcon(icon, entry) : "";
+        });
     // Batch-resolve all slots once per render
-    const resolved = h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx) : new Map();
+    const resolved = h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx, { renderIcon }) : new Map();
     const placedSlots = new Set();
     const bodyChunks = [];
     let slotCursor = 0;
@@ -103,7 +115,7 @@ export async function renderPage(spec, input, options = {}) {
             bodyChunks.push(options.itemHref === undefined ? part.html : fillItemHref(part.html, options.itemHref));
         }
         else if (part.kind === "icon") {
-            bodyChunks.push(options.renderIcon ? options.renderIcon(part.icon) : "");
+            bodyChunks.push(renderIcon(part.icon));
         }
         else {
             const use = part.slot;
@@ -151,6 +163,8 @@ export async function renderPage(spec, input, options = {}) {
         bodyChunks.push(...at("below"));
     }
     const bodyHtml = bodyChunks.join("");
+    // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
+    const usedBundles = spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
     const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
     const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";
     const rootDiv = `<div class="${escAttr(scopeClass)}"${langAttr}${themeAttr}>${bodyHtml}</div>`;
@@ -162,7 +176,7 @@ export async function renderPage(spec, input, options = {}) {
         const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
         const sharedStyleTag = shared.css ? `<style data-ap-shared>${escStyleTag(shared.css)}</style>` : "";
         const customStyleTag = c.css ? `<style data-ap-custom>${escStyleTag(c.css)}</style>` : "";
-        const bundlesAttr = h.usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(h.usedBundles.join(","))}"` : "";
+        const bundlesAttr = usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(usedBundles.join(","))}"` : "";
         html =
             fontStyleTag +
                 `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
@@ -180,7 +194,7 @@ export async function renderPage(spec, input, options = {}) {
         placedSlots,
         omittedFallbackSlots,
         usedBehaviours: h.usedBehaviours,
-        usedBundles: h.usedBundles,
+        usedBundles,
         usedFonts,
         usedIcons: h.icons,
         text: h.text,

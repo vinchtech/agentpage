@@ -73,7 +73,7 @@ Core:
 - `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
 - `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
 - `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
-- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview.
+- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
 
 Optional:
 
@@ -82,6 +82,44 @@ Optional:
 - `agentpage/i18n/nl`: Dutch diagnostics (English is built in).
 
 Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
+
+### Preview in the chat
+
+`createDesignMcpApp()` sets up the design tools and the `ui://` viewer together:
+
+```js
+const app = createDesignMcpApp(spec, adapter, {
+  viewer: {
+    uri: "ui://your-app/design-view.html",
+    deployId, // changes with every deploy, because chat apps keep the viewer
+    title: "Your app",
+    resourceDomains: ["https://your-app.example"], // where images and fonts come from
+    behaviourScripts: () => readBundles(), // contents of the js/ files from `agentpage copy-assets`
+  },
+});
+app.register(mcpServer, getCaller);
+```
+
+If chat apps that don't pass on tool calls should show pages too, add a public `httpFallbackUrl` that answers with the `view` tool's result. To wire the parts up yourself, use `createDesignMcpTools()`, `createDesignViewTool()` and `buildPreviewViewerHtml()`.
+
+The viewer only shows the buttons that work in the chat app at hand:
+
+| Button | Shown when |
+| --- | --- |
+| Phone / Desktop | always |
+| Full screen | the chat app offers it |
+| Open in browser, Copy link | the page has a link |
+| Ask for changes | the chat app accepts messages from apps (`message`); sends what the person types into the chat |
+| Approve | the chat app passes on tool calls (`serverTools`), and an unpublished preview is on screen; `approve: false` turns it off |
+
+Approve publishes that exact preview after a second click, through your publish tool, so your sign-in, `beforePublish` and challenge checks all apply. `labels` translates every text. Chat apps that never open viewers still get the preview link from the preview tool.
+
+### Icons
+
+Run `agentpage copy-assets --icons=lucide --icon-names=icon-names.json`, then:
+
+- `icons.hasIcon: createIconCheck(names)` in the spec refuses icons that don't exist, with a reason. `names` is that JSON file.
+- `loadIcons: createIconLoader(fetchAsset)` in the render options loads the icons a page uses. `resolveSlots` gets the matching `renderIcon` as `(uses, ctx, { renderIcon })`, for `renderTemplate()`.
 
 ## Install
 
@@ -103,7 +141,20 @@ After committing a change on `main`, run `pnpm release`. It typechecks, tests, b
 pnpm typecheck
 pnpm build
 pnpm test
+pnpm playground
 ```
+
+### Playground
+
+`pnpm playground` builds agentpage and starts a made-up site at `http://localhost:4400` that uses it as an app would. It has no brand, keeps everything in memory, and is not part of the released package.
+
+- **Pages** and **Editor**: change a page's HTML and CSS and see the result and the diagnostics as you type.
+- **Mock chat**: the `ui://` viewer in a chat column, with switches for full screen, acting on the page (approve, ask for changes), limited height, narrow and dark.
+- **Behaviours**: every behaviour with a small sample.
+- **Guide**: what an agent reads.
+- **MCP server** at `/mcp`: connect an agent and let it preview and publish.
+
+It has no sign-in, so it only listens on this computer. `PORT`, `HOST` and `PUBLIC_URL` (the address you open it at) change that. After changing `src/`, restart it.
 
 ## License
 
