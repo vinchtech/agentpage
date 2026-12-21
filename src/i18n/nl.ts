@@ -21,7 +21,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "attr-inline-style-disallowed": "Inline style-attributen zijn niet toegestaan; zet stijlen in de stylesheet.",
   "attr-invalid-value": "De waarde van \"{attr}\" op <{tag}> is ongeldig ({reason}).",
   "attr-too-long": "De waarde van \"{attr}\" op <{tag}> is langer dan {max} tekens.",
-  "attr-id-invalid": "Ongeldig id \"{value}\" (gebruik letters, cijfers, - en _, beginnend met een letter).",
+  "attr-id-invalid": "Ongeldig id \"{value}\" (gebruik letters, cijfers, - en _, beginnend met een letter; sommige namen gebruikt de site zelf).",
   "attr-class-invalid": "Ongeldige klasse \"{value}\" verwijderd.",
   "attr-media-invalid": "De mediabron op <{tag}> is niet toegestaan ({reason}).",
   "attr-media-limit": "Te veel {kind}-bestanden (maximaal {max}).",

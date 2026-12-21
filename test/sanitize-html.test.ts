@@ -304,4 +304,11 @@ describe("manolea-style link, contact and video options", () => {
     expect(r.html).toBe(html.replace("&prime;", "′"));
     expect(r.text).toContain("Say hello now");
   });
+
+  it("refuses ids the host's own page uses", () => {
+    const own = definePageSpec({ name: "own", isolation: "scoped-css", links: spec.links, media: spec.media, html: { reservedIds: /^c-/ } });
+    const r = sanitizeHtml(`<h2 id="c-title">a</h2><h2 id="title">b</h2>`, own);
+    expect(r.errors.map((e) => e.code)).toEqual(["attr-id-invalid"]);
+    expect(r.html).toBe(`<h2>a</h2><h2 id="title">b</h2>`);
+  });
 });

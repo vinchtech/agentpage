@@ -535,6 +535,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         })()
       : null;
 
+  const idOk = (id: string): boolean => ID_RE.test(id) && !spec.html.reservedIds?.test(id);
+
   const validateSlotAndPush = (
     slotName: string,
     def: SlotDef<TContext>,
@@ -834,7 +836,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       let slotName = "";
       for (const [k, v] of tok.attrs) {
         if (k === "name") slotName = v.trim();
-        else if (k === "id" && ID_RE.test(v)) id = v;
+        else if (k === "id" && idOk(v)) id = v;
         else if (k === "class") classes = cleanClasses(v) || undefined;
         else attrsObj[k] = v;
       }
@@ -862,7 +864,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       let id: string | undefined;
       let classes: string | undefined;
       for (const [k, v] of tok.attrs) {
-        if (k === "id" && ID_RE.test(v)) id = v;
+        if (k === "id" && idOk(v)) id = v;
         else if (k === "class") classes = cleanClasses(v) || undefined;
         else attrsObj[k] = v;
       }
@@ -893,7 +895,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       let id: string | undefined;
       let classes: string | undefined;
       for (const [k, v] of tok.attrs) {
-        if (k === "id" && ID_RE.test(v)) id = v;
+        if (k === "id" && idOk(v)) id = v;
         else if (k === "class") classes = cleanClasses(v) || undefined;
         else if (k === "href") attrsObj.href = v;
       }
@@ -966,7 +968,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       const cls = attrMap.get("class") ? cleanClasses(attrMap.get("class")!) : "";
       if (cls) outAttrs.push(`class="${escAttr(cls)}"`);
       const id = attrMap.get("id");
-      if (id && ID_RE.test(id)) outAttrs.push(`id="${escAttr(id)}"`);
+      if (id && idOk(id)) outAttrs.push(`id="${escAttr(id)}"`);
       for (const dim of ["width", "height"] as const) {
         const v = attrMap.get(dim);
         if (v && /^\d{1,4}$/.test(v)) outAttrs.push(`${dim}="${v}"`);
@@ -1071,7 +1073,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       // Global attributes
       if (GLOBAL_ATTRS.has(attr)) {
         if (attr === "id") {
-          if (!ID_RE.test(rawVal)) {
+          if (!idOk(rawVal)) {
             pushErr(tok.pos, "attr-id-invalid", { value: rawVal });
             continue;
           }

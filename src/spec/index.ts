@@ -232,6 +232,8 @@ export interface HtmlConfig {
   maxPathLength?: number;
   maxBehaviours?: number;
   warnMissingH1?: boolean;
+  /** Ids the host's own page uses around a scoped-css design (e.g. /^c-/): refused like an invalid id. */
+  reservedIds?: RegExp;
 }
 
 export interface PageSpecInput<TContext = Record<string, unknown>> {
@@ -292,7 +294,7 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
   readonly icons: Required<Pick<IconsConfig, "maxIcons">> & Omit<IconsConfig, "maxIcons">;
   readonly css: Required<Pick<CssConfig<TContext>, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">> &
     Omit<CssConfig<TContext>, "allowContainerQueries" | "allowInlineStyles" | "maxBytes" | "maxRules" | "maxDeclarations" | "zIndexLimit">;
-  readonly html: Required<Pick<HtmlConfig, "maxBytes" | "maxElements" | "maxDepth" | "maxText" | "maxAttributeLength" | "maxPathLength" | "maxBehaviours" | "warnMissingH1">>;
+  readonly html: Required<Pick<HtmlConfig, "maxBytes" | "maxElements" | "maxDepth" | "maxText" | "maxAttributeLength" | "maxPathLength" | "maxBehaviours" | "warnMissingH1">> & Pick<HtmlConfig, "reservedIds">;
 }
 
 export type PageSpec<TContext = Record<string, unknown>> = ResolvedPageSpec<TContext>;
@@ -450,6 +452,7 @@ export function definePageSpec<TContext = Record<string, unknown>>(
       maxPathLength: input.html?.maxPathLength ?? 20_000,
       maxBehaviours: input.html?.maxBehaviours ?? Number.POSITIVE_INFINITY,
       warnMissingH1: input.html?.warnMissingH1 ?? false,
+      ...(input.html?.reservedIds ? { reservedIds: input.html.reservedIds } : {}),
     },
   };
 }

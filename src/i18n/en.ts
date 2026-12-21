@@ -21,7 +21,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "attr-inline-style-disallowed": "Inline style attributes are not allowed; put styles in the stylesheet.",
   "attr-invalid-value": "The value of \"{attr}\" on <{tag}> is invalid ({reason}).",
   "attr-too-long": "The value of \"{attr}\" on <{tag}> exceeds {max} characters.",
-  "attr-id-invalid": "Invalid id \"{value}\" (use letters, digits, - and _, starting with a letter).",
+  "attr-id-invalid": "Invalid id \"{value}\" (use letters, digits, - and _, starting with a letter; some names are taken by the site itself).",
   "attr-class-invalid": "Invalid class \"{value}\" dropped.",
   "attr-media-invalid": "The media source on <{tag}> is not allowed ({reason}).",
   "attr-media-limit": "Too many {kind} assets (maximum {max}).",
