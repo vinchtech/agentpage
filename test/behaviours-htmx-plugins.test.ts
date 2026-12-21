@@ -47,6 +47,35 @@ describe("HTMX isolation, plugins, and lazy bundle ordering", () => {
     expect(processSpy).not.toHaveBeenCalledWith(newAuthor);
   });
 
+  it("scrolls in-page links to the page's own ids, and leaves other links to the browser", () => {
+    const host = document.createElement("div");
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<a id="in" href="#part"><b>Go</b></a><a id="out" href="#elsewhere">Out</a><details><summary>More</summary><p id="part">Here</p></details>`;
+    document.body.appendChild(host);
+    const part = shadow.querySelector<HTMLElement>("#part")!;
+    const scroll = vi.fn();
+    part.scrollIntoView = scroll;
+    const runtime = createBehaviourRuntime();
+    runtime.mountRoot(shadow, host);
+    const click = (sel: string, init: MouseEventInit = {}) => {
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, ...init });
+      shadow.querySelector(sel)!.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+
+    expect(click("#in b")).toBe(true);
+    expect(scroll).toHaveBeenCalled();
+    expect(shadow.querySelector("details")!.open).toBe(true);
+    scroll.mockClear();
+    expect(click("#in", { ctrlKey: true })).toBe(false);
+    runtime.unmountRoot(shadow);
+    expect(click("#in")).toBe(false);
+    expect(scroll).not.toHaveBeenCalled();
+    runtime.mountRoot(shadow, host);
+    expect(click("#out")).toBe(false);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("supports custom register() plugins and idempotent mounting when lazy bundles arrive later", () => {
     const host = document.createElement("div");
     const shadow = host.attachShadow({ mode: "open" });

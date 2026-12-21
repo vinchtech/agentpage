@@ -138,6 +138,13 @@ describe("renderPage shadow host", () => {
     expect(r.html).not.toContain("--x-other");
     expect(r.usedBundles).toEqual(["core"]);
   });
+
+  it("asks for the core bundle when a shadow page links to a part of itself", async () => {
+    const bundles = async (html: string, isolation: "shadow-dom" | "scoped-css" = "shadow-dom") => (await renderPage({ ...spec, isolation }, { html })).usedBundles;
+    expect(await bundles(`<a href="#part">Go</a><h2 id="part">Part</h2>`)).toEqual(["core"]);
+    expect(await bundles(`<a href="#hosts-own">Go</a><h2 id="part">Part</h2>`)).toEqual([]);
+    expect(await bundles(`<a href="#part">Go</a><h2 id="part">Part</h2>`, "scoped-css")).toEqual([]);
+  });
 });
 
 describe("template slots", () => {

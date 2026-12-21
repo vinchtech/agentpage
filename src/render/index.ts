@@ -84,6 +84,7 @@ export interface RenderPageResult {
   /** Optional slots declaring `fallback: "above" | "below"` that were omitted by the author. */
   omittedFallbackSlots: OmittedFallbackSlot[];
   usedBehaviours: string[];
+  /** Bundles the page needs: those of its behaviours, and `core` when it links to a part of itself inside a shadow root. */
   usedBundles: BehaviourBundle[];
   usedFonts: string[];
   usedIcons: IconUse[];
@@ -121,6 +122,12 @@ function lookupSlotHtml(resolved: SlotResolutionMap, use: SlotUse, index: number
     return resolved.get(use) ?? "";
   }
   return resolved[`${use.name}#${index}`] ?? resolved[use.name] ?? "";
+}
+
+/** Whether the page links to a part of itself. */
+function hasPageLinks(html: string): boolean {
+  const ids = new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g), (m) => m[1]));
+  return ids.size > 0 && Array.from(html.matchAll(/\shref="#([^"]+)"/g)).some((m) => ids.has(m[1]));
 }
 
 const ITEM_HREF_ATTR = `href="${ITEM_HREF}"`;
@@ -271,6 +278,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
     bodyChunks.push(...at("below"));
   }
   const bodyHtml = bodyChunks.join("");
+  // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
+  const usedBundles: BehaviourBundle[] =
+    spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
   const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
   const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";
   const rootDiv = `<div class="${escAttr(scopeClass)}"${langAttr}${themeAttr}>${bodyHtml}</div>`;
@@ -283,7 +293,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
     const sharedStyleTag = shared.css ? `<style data-ap-shared>${escStyleTag(shared.css)}</style>` : "";
     const customStyleTag = c.css ? `<style data-ap-custom>${escStyleTag(c.css)}</style>` : "";
-    const bundlesAttr = h.usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(h.usedBundles.join(","))}"` : "";
+    const bundlesAttr = usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(usedBundles.join(","))}"` : "";
     html =
       fontStyleTag +
       `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
@@ -301,7 +311,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     placedSlots,
     omittedFallbackSlots,
     usedBehaviours: h.usedBehaviours,
-    usedBundles: h.usedBundles,
+    usedBundles,
     usedFonts,
     usedIcons: h.icons,
     text: h.text,
