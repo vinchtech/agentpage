@@ -39,7 +39,7 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
   fontFamilies?: readonly string[];
   /** Icon sets to list (prefix, name, license). Defaults to `spec.icons.allowedSets`. */
   iconSets?: readonly DesignGuideIconSet[];
-  /** Documented host CSS variables (e.g. `--m-viewport-h`). */
+  /** Documented host CSS variables (e.g. `--shop-accent`). */
   cssVariables?: Readonly<Record<string, string>>;
   /** Documented host style hooks for behaviour controls (e.g. `.ap-b-prev`). */
   behaviourStyleHooks?: readonly string[];
@@ -112,13 +112,12 @@ export interface DesignGuide {
     maxExternal?: number;
     relativePaths: boolean;
     allowedDomains?: readonly string[];
-    requiredAnchors: { href: string; min: number; messageAttr?: string }[];
+    requiredAnchors: { href: string; min: number }[];
   };
   behaviours: {
     prefix: string;
     syntax: string;
     note: string;
-    legacyPrefixes?: readonly string[];
     bundles: Partial<Record<BehaviourBundle, GuideBehaviour[]>>;
     custom: GuideBehaviour[];
     styleHooks?: readonly string[];
@@ -137,7 +136,6 @@ export interface DesignGuide {
 
 function slotSyntax<TContext>(spec: PageSpec<TContext>, name: string, def: SlotDef<TContext>): string {
   if (def.tag) return `<${def.tag}></${def.tag}>`;
-  if (def.legacyAttr) return `<${spec.slotTag} name="${name}"></${spec.slotTag}> (or ${def.legacyAttr} on an element)`;
   return `<${spec.slotTag} name="${name}"></${spec.slotTag}>`;
 }
 
@@ -242,9 +240,6 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
     syntax: `data-${prefix}-<name>="option; key: value" on the container, with data-${prefix}-<child> attributes on its parts.`,
     note:
       "Behaviours are the only scripting: no <script>, no on* handlers. Content stays visible without them, they respect prefers-reduced-motion, and only the bundles a page uses are loaded.",
-    ...(spec.legacyAliases.behaviourPrefixes.length > 0
-      ? { legacyPrefixes: spec.legacyAliases.behaviourPrefixes.map((p) => `data-${p}-*`) }
-      : {}),
     bundles,
     custom,
     ...(styleHooks?.length ? { styleHooks } : {}),
@@ -252,18 +247,12 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
 }
 
 function linkDescription<TContext>(spec: PageSpec<TContext>): string {
-  const anchors = (spec.links.requiredAnchors ?? []).map((a) => a.href).join(", ");
-  switch (spec.links.policy) {
-    case "single-destination":
-      return `Links may only point to the page's one canonical destination${anchors ? ` (write it as ${anchors})` : ""} or to #anchors on the page.`;
-    case "allowlist":
-      return `Links may point to https:// URLs on the allowed domains${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page.`;
-    default: {
-      const contact = spec.links.contactLinks !== "allow" ? ` No mailto: or tel: links.${spec.links.contactLinkHint ? ` ${spec.links.contactLinkHint}` : ""}` : "";
-      const messages = (spec.links.requiredAnchors ?? []).filter((a) => a.messageAttr).map((a) => ` <a href="${a.href}" ${a.messageAttr}="…"> passes that text on to the host.`).join("");
-      return `Links may point to any https:// URL${spec.links.httpsOnly !== false ? " (not http://)" : ""}${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === true ? "open in a new tab" : "open in the same tab"} with rel set by the host.${contact}${messages}`;
-    }
+  const own = spec.links.description ? ` ${spec.links.description}` : "";
+  if (spec.links.policy === "allowlist") {
+    return `Links may point to https:// URLs on the allowed domains${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page.${own}`;
   }
+  const contact = spec.links.contactLinks !== "allow" ? ` No mailto: or tel: links.${spec.links.contactLinkHint ? ` ${spec.links.contactLinkHint}` : ""}` : "";
+  return `Links may point to any https:// URL${spec.links.httpsOnly !== false ? " (not http://)" : ""}${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === true ? "open in a new tab" : "open in the same tab"} with rel set by the host.${contact}${own}`;
 }
 
 function buildWorkflow(names: DesignToolNames, targetField: string): string[] {
@@ -374,10 +363,10 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     links: {
       policy: spec.links.policy,
       description: linkDescription(spec),
-      ...(spec.links.policy !== "single-destination" ? { maxExternal: spec.links.maxExternal ?? 10 } : {}),
+      maxExternal: spec.links.maxExternal ?? 10,
       relativePaths: spec.links.allowRelativePaths === true,
       ...(spec.links.allowedDomains ? { allowedDomains: spec.links.allowedDomains } : {}),
-      requiredAnchors: (spec.links.requiredAnchors ?? []).map((a) => ({ href: a.href, min: a.min ?? 1, ...(a.messageAttr ? { messageAttr: a.messageAttr } : {}) })),
+      requiredAnchors: (spec.links.requiredAnchors ?? []).map((a) => ({ href: a.href, min: a.min ?? 1 })),
     },
     behaviours: buildBehaviours(spec, options.behaviourStyleHooks),
     media: {

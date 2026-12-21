@@ -7,7 +7,6 @@ export {
   ITEM_HREF,
   sanitizeHtml,
   toPortableHtml,
-  type AnchorUse,
   type DesignPart,
   type IconUse,
   type SanitizeHtmlOptions,

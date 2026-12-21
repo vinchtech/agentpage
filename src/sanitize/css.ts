@@ -25,7 +25,7 @@ type PlainNode = CssNodePlain & Record<string, unknown>;
 
 export interface SanitizeCssOptions<TContext = Record<string, unknown>> {
   context?: TContext;
-  /** Override the spec's rootClass (e.g. cmsfor uses `c-site` vs `c-post` vs `c-component`). */
+  /** Override the spec's rootClass (e.g. one class for a whole site's CSS, another for a single post's). */
   scopeClass?: string;
   /** Optional issue message formatter (e.g. `nlFormatter`). */
   formatter?: IssueFormatter;
@@ -316,8 +316,8 @@ function makeCtx<TContext>(
 ): SanitizerCtx<TContext> {
   const allowedElements = new Set<string>(BASE_SELECTOR_ELEMENTS);
   for (const tag of spec.slotTagToName.keys()) allowedElements.add(tag);
-  for (const tag of spec.allSlotTags) allowedElements.add(tag);
-  for (const tag of spec.allIconTags) allowedElements.add(tag);
+  allowedElements.add(spec.slotTag);
+  allowedElements.add(spec.iconTag);
 
   const s: SanitizerCtx<TContext> = {
     spec,
@@ -343,7 +343,7 @@ function makeCtx<TContext>(
     attrNameOk: (name: string) =>
       spec.css.attributeSelectorNames
         ? spec.css.attributeSelectorNames.test(name)
-        : SAFE_ATTR_SELECTOR_RE.test(name) || spec.allBehaviourPrefixes.some((p) => name.startsWith(`data-${p}-`) && /^[a-z-]{2,30}$/.test(name.slice(p.length + 6))),
+        : SAFE_ATTR_SELECTOR_RE.test(name) || (name.startsWith(`data-${spec.behaviourPrefix}-`) && /^[a-z-]{2,30}$/.test(name.slice(spec.behaviourPrefix.length + 6))),
     positions: ALLOWED_POSITIONS,
     err(node, code, params) {
       if (this.errors.length >= DEFAULTS.errors) {

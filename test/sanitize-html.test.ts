@@ -5,26 +5,25 @@ import { sanitizeHtml, toPortableHtml } from "../src/sanitize/html.js";
 import { checkMarkdownLinks } from "../src/sanitize/markdown.js";
 import { definePageSpec } from "../src/spec/index.js";
 
-const shipSpec = definePageSpec<{ liveUrl: string; rel: string }>({
-  name: "shippibility-test",
+const shopSpec = definePageSpec<{ liveUrl: string; rel: string }>({
+  name: "shop-test",
   isolation: "shadow-dom",
   rootClass: "ls-design",
   enabledBundles: ["core", "media", "motion", "showcase"],
-  legacyAliases: { behaviourPrefixes: ["s", "g"], iconTags: ["s-icon"] },
   slots: {
     vote: {
-      tag: "ship-vote",
+      tag: "shop-vote",
       cardinality: { min: 1 },
       protected: true,
-      protectedClasses: ["ship-vote", "ship-vote-btn"],
+      protectedClasses: ["shop-vote", "shop-vote-btn"],
     },
     maker: {
-      tag: "ship-maker",
+      tag: "shop-maker",
       fallback: "below",
     },
     buy: {
-      legacyAttr: "data-g-buy",
-      attrs: z.object({ value: z.string().optional() }),
+      tag: "shop-buy",
+      attrs: z.object({ plan: z.string().optional() }),
     },
     tile: {
       attrs: z.object({
@@ -34,8 +33,11 @@ const shipSpec = definePageSpec<{ liveUrl: string; rel: string }>({
     },
   },
   links: {
-    policy: "single-destination",
-    getCanonicalUrl: (ctx) => ctx.liveUrl,
+    policy: "https-and-anchors",
+    resolve: (href, ctx) => {
+      if (!href.startsWith("http")) return undefined;
+      return href.replace(/\/$/, "") === ctx.liveUrl ? { href: ctx.liveUrl, rel: ctx.rel } : { refuse: "only links to the product itself" };
+    },
     stampExternalRel: (ctx) => ctx.rel,
     requiredAnchors: [
       {
@@ -69,18 +71,18 @@ const ctx = { liveUrl: "https://example.com/product", rel: "noopener noreferrer 
 describe("sanitizeHtml", () => {
   it("handles semantic HTML, SVG, icons, slots, behaviours, and TOC extraction", () => {
     const res = sanitizeHtml(
-      `<section data-b-reveal="up" data-g-strip>
+      `<section data-b-reveal="up" data-b-carousel>
         <h1 id="intro">Launch Day</h1>
         <h2>Details</h2>
         <img src="/media/hero.webp" alt="Hero shot">
         <svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="none"></path></svg>
-        <s-icon name="lucide:rocket" label="Rocket"></s-icon>
-        <ship-vote class="my-vote"></ship-vote>
+        <ap-icon name="lucide:rocket" label="Rocket"></ap-icon>
+        <shop-vote class="my-vote"></shop-vote>
         <ap-slot name="tile" metric="visitors"></ap-slot>
-        <div data-g-buy="pro">Ignored inner</div>
+        <shop-buy plan="pro">Ignored inner</shop-buy>
         <a href="#visit" rel="dofollow">Visit</a>
       </section>`,
-      shipSpec,
+      shopSpec,
       { context: ctx },
     );
 
@@ -109,7 +111,7 @@ describe("sanitizeHtml", () => {
   });
 
   it("enforces required slots, required anchors, and Zod slot attrs", () => {
-    const res = sanitizeHtml(`<p>Missing everything</p><ap-slot name="tile" metric="invalid"></ap-slot>`, shipSpec, { context: ctx });
+    const res = sanitizeHtml(`<p>Missing everything</p><ap-slot name="tile" metric="invalid"></ap-slot>`, shopSpec, { context: ctx });
     const codes = res.errors.map((e) => e.code);
     expect(codes).toContain("slot-missing");
     expect(codes).toContain("link-required-anchor-missing");
@@ -131,26 +133,26 @@ describe("sanitizeHtml", () => {
     expect(res.html).toContain('referrerpolicy="no-referrer"');
   });
 
-  it("enforces single-destination link policy and rejects third-party links", () => {
+  it("keeps links to one address when the host resolves them so", () => {
     const res = sanitizeHtml(
-      `<ship-vote></ship-vote><a href="https://evil.example/steal">Bad</a><a href="https://example.com/product/">Good</a>`,
-      shipSpec,
+      `<shop-vote></shop-vote><a href="https://evil.example/steal">Bad</a><a href="https://example.com/product/">Good</a>`,
+      shopSpec,
       { context: ctx },
     );
-    expect(res.errors.some((e) => e.code === "link-not-single-destination")).toBe(true);
+    expect(res.errors.map((e) => e.message)).toContain('The link href "https://evil.example/steal" is not allowed (only links to the product itself).');
     expect(res.html).not.toContain("evil.example");
     expect(res.html).toContain('href="https://example.com/product"');
   });
 
   it("refuses a protected slot that the elements around it hide", () => {
-    const codes = (html: string) => sanitizeHtml(html, shipSpec, { context: ctx, skipCardinalityChecks: true }).errors.map((e) => e.code);
-    const vote = "<ship-vote></ship-vote>";
+    const codes = (html: string) => sanitizeHtml(html, shopSpec, { context: ctx, skipCardinalityChecks: true }).errors.map((e) => e.code);
+    const vote = "<shop-vote></shop-vote>";
     for (const hidden of [
       `<div hidden><p>${vote}</p></div>`,
       `<details><summary>More</summary>${vote}</details>`,
       `<details><summary>More</summary><summary>${vote}</summary></details>`,
       `<details><div><summary>${vote}</summary></div></details>`,
-      "<ship-vote hidden></ship-vote>",
+      "<shop-vote hidden></shop-vote>",
     ]) {
       expect(codes(hidden), hidden).toEqual(["protected-slot-hidden"]);
     }
@@ -158,7 +160,7 @@ describe("sanitizeHtml", () => {
       `<div hidden></div>${vote}`,
       `<details open><summary>More</summary>${vote}</details>`,
       `<details><summary><b>${vote}</b></summary>Text</details>`,
-      "<div hidden><ship-maker></ship-maker></div>",
+      "<div hidden><shop-maker></shop-maker></div>",
     ]) {
       expect(codes(shown), shown).toEqual([]);
     }
@@ -169,8 +171,8 @@ describe("sanitizeHtml", () => {
       name: "resolve",
       isolation: "shadow-dom",
       links: {
-        policy: "single-destination",
-        getCanonicalUrl: (c) => c.home,
+        policy: "allowlist",
+        allowedDomains: [],
         openExternalInNewTab: true,
         requiredAnchors: [{ href: "#visit", min: 2, rewriteTo: (c) => c.home }],
         resolve: (href, c) => {
@@ -193,7 +195,7 @@ describe("sanitizeHtml", () => {
     expect(over.errors.map((e) => e.message)).toEqual(['The link href "#visit" is not allowed (at most 2 links to the product).']);
 
     const refused = sanitizeHtml('<a href="https://evil.example/">x</a><a href="/bad">x</a><a href="javascript:alert(1)">x</a>', spec, { context: { home: "https://example.com", count: 0 }, skipCardinalityChecks: true });
-    expect(refused.errors.map((e) => e.code)).toEqual(["link-not-single-destination", "link-invalid", "link-invalid"]);
+    expect(refused.errors.map((e) => e.code)).toEqual(["link-domain-not-allowed", "link-invalid", "link-invalid"]);
     expect(refused.html).toBe("<a>x</a><a>x</a><a>x</a>");
   });
 
@@ -219,12 +221,12 @@ describe("sanitizeHtml", () => {
   it("normalizes YouTube/Vimeo embeds and blocks untrusted iframes", () => {
     const res = sanitizeHtml(
       `<h1>Video</h1>
-       <ship-vote></ship-vote>
+       <shop-vote></shop-vote>
        <a href="#visit">Go</a>
        <iframe src="https://youtu.be/dQw4w9WgXcQ?t=42" title="Demo"></iframe>
        <iframe src="https://player.vimeo.com/video/123456789/abcdef1234" title="Vimeo"></iframe>
        <iframe src="https://evil.example/embed"></iframe>`,
-      shipSpec,
+      shopSpec,
       { context: ctx },
     );
     expect(res.videos).toHaveLength(2);
@@ -235,7 +237,7 @@ describe("sanitizeHtml", () => {
   });
 
   it("suggests typo fixes for unknown behaviours and formats errors in Dutch", () => {
-    const res = sanitizeHtml(`<div data-b-carosel>x</div>`, shipSpec, {
+    const res = sanitizeHtml(`<div data-b-carosel>x</div>`, shopSpec, {
       context: ctx,
       formatter: nlFormatter,
     });
@@ -250,9 +252,9 @@ describe("sanitizeHtml", () => {
 
   it("drops disallowed SVG elements like foreignObject, use, image, animate", () => {
     const res = sanitizeHtml(
-      `<h1>SVG</h1><ship-vote></ship-vote><a href="#visit">Go</a>
+      `<h1>SVG</h1><shop-vote></shop-vote><a href="#visit">Go</a>
        <svg viewBox="0 0 10 10"><use href="#x"></use><image href="https://evil.com/x.png"></image><foreignObject><div>hi</div></foreignObject><animate attributeName="x"></animate><circle cx="5" cy="5" r="4"></circle></svg>`,
-      shipSpec,
+      shopSpec,
       { context: ctx },
     );
     expect(res.html).toContain("<circle");
@@ -299,8 +301,8 @@ describe("icon size and behaviour child attributes", () => {
   });
 });
 
-describe("manolea-style link, contact and video options", () => {
-  type Ctx = { preview?: boolean; videoLinks?: boolean };
+describe("link, contact and video options", () => {
+  type Ctx = { videoLinks?: boolean };
   const spec = definePageSpec<Ctx>({
     name: "contact",
     isolation: "shadow-dom",
@@ -315,15 +317,6 @@ describe("manolea-style link, contact and video options", () => {
       rewriteExternal: (href) => `/out?to=${encodeURIComponent(href)}`,
       openExternalInNewTab: false,
       stampExternalRel: () => "nofollow ugc noopener",
-      requiredAnchors: [
-        {
-          href: "#contact",
-          min: 0,
-          messageAttr: "data-m-message",
-          rewrite: (ctx, use) =>
-            ctx.preview ? { href: "#" } : { href: use.message ? `?form=contact&bericht=${use.index + 1}#contact` : "?form=contact#contact", attrs: { "data-dialog-open": "contact", onclick: "x" } },
-        },
-      ],
     },
     media: {
       images: { validateSrc: () => ({ ok: false }) },
@@ -331,13 +324,20 @@ describe("manolea-style link, contact and video options", () => {
     },
   });
 
-  it("reports contact anchors with their messages and rewrites them", () => {
-    const html = `<a href="#contact" data-m-message="  Hi,   I'd like a quote ">Ask</a><a href="#contact">Plain</a>`;
-    const r = sanitizeHtml(html, spec, { context: {} });
-    expect(r.errors).toEqual([]);
-    expect(r.anchors.map((a) => a.message)).toEqual(["Hi, I'd like a quote", ""]);
-    expect(r.html).toBe(`<a href="?form=contact&amp;bericht=1#contact" data-dialog-open="contact">Ask</a><a href="?form=contact#contact" data-dialog-open="contact">Plain</a>`);
-    expect(sanitizeHtml(html, spec, { context: { preview: true } }).html).toBe(`<a href="#">Ask</a><a href="#">Plain</a>`);
+  it("leaves an app's own link attribute to the app", () => {
+    const own = definePageSpec({
+      name: "own",
+      isolation: "shadow-dom",
+      behaviourPrefix: "m",
+      customBehaviours: [{ name: "contact", childAttrs: ["message"], labelAttrs: ["message"] }],
+      links: { policy: "https-and-anchors", resolve: (href) => (href === "#contact" ? { href: "/contact", attrs: { "data-dialog-open": "contact" } } : undefined) },
+      media: spec.media,
+    });
+    const html = `<a href="#contact" data-m-message="Hi! A quote?">Ask</a>`;
+    expect(sanitizeHtml(html, own).html).toBe(`<a href="/contact" data-m-message="Hi! A quote?" data-dialog-open="contact">Ask</a>`);
+    const without = sanitizeHtml(html, spec, { context: {} });
+    expect(without.html).toBe(`<a href="#contact">Ask</a>`);
+    expect(without.warnings.map((w) => w.code)).toEqual(["behaviour-unknown"]);
   });
 
   it("refuses mailto, tel and http, and rewrites external links but reports the real address", () => {

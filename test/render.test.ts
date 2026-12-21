@@ -6,9 +6,9 @@ import { sanitizeHtml } from "../src/sanitize/index.js";
 import { definePageSpec } from "../src/spec/index.js";
 
 describe("renderPage", () => {
-  it("renders a cmsfor-style scoped-css page with batched slot resolution", async () => {
+  it("renders a scoped-css page with batched slot resolution", async () => {
     const cmsSpec = definePageSpec({
-      name: "cmsfor-sim",
+      name: "blog",
       isolation: "scoped-css",
       rootClass: "c-post",
       spareLinkSelectorClass: "button",
@@ -56,16 +56,15 @@ describe("renderPage", () => {
     expect(res.portableHtml).not.toContain("<aside");
   });
 
-  it("renders a Shadow DOM page with protected slot, omitted fallback slots, legacy aliases, and lazy bundles", async () => {
+  it("renders a Shadow DOM page with protected slot, omitted fallback slots, and lazy bundles", async () => {
     const appSpec = definePageSpec({
       name: "hybrid-shadow",
       isolation: "shadow-dom",
       rootClass: "ap-page",
       enabledBundles: ["core", "media", "motion", "showcase"],
-      legacyAliases: { behaviourPrefixes: ["m", "g"], iconTags: ["m-icon"] },
       slots: {
-        vote: { tag: "ship-vote", cardinality: { min: 1 }, protected: true, protectedClasses: ["ship-vote"], interactive: "htmx" },
-        maker: { tag: "ship-maker", fallback: "below" },
+        vote: { tag: "shop-vote", cardinality: { min: 1 }, protected: true, protectedClasses: ["shop-vote"], interactive: "htmx" },
+        maker: { tag: "shop-maker", fallback: "below" },
         notice: { fallback: "above" },
       },
       links: { policy: "https-and-anchors" },
@@ -76,7 +75,7 @@ describe("renderPage", () => {
     const res = await renderPage(
       appSpec,
       {
-        html: `<div data-m-tabs data-g-weather="snow"><h1>Showcase</h1><m-icon name="lucide:star"></m-icon><ship-vote class="v"></ship-vote></div>`,
+        html: `<div data-b-tabs data-b-weather="snow"><h1>Showcase</h1><ap-icon name="lucide:star"></ap-icon><shop-vote class="v"></shop-vote></div>`,
         css: `.hero { font-family: Inter, sans-serif; color: #fff; }`,
         themeVars: { "--bg": "#000", "--evil": "red</style><script>" },
         theme: "dark",

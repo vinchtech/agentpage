@@ -20,10 +20,8 @@ export type SlotFallback = "none" | "above" | "below";
 export type SlotInteractiveMode = "static" | "form" | "htmx";
 
 export interface SlotDef<TContext = Record<string, unknown>> {
-  /** Optional semantic custom element tag (e.g. "ship-vote", "c-product", "dv-timeline"). */
+  /** Optional semantic custom element tag (e.g. "shop-product"). */
   tag?: string;
-  /** Optional legacy attribute trigger (e.g. "data-g-buy"). */
-  legacyAttr?: string;
   /** Optional Zod schema validating the slot's attributes. */
   attrs?: z.ZodTypeAny;
   /** Required/allowed occurrence count, optionally derived from the page context. */
@@ -66,18 +64,6 @@ export interface RequiredAnchorDef<TContext = Record<string, unknown>> {
   rewriteTo?: (ctx: TContext) => string | null;
   /** Optional dynamic `rel` attribute stamper (e.g. "nofollow" / "sponsored" / "noopener"). */
   stampRel?: (ctx: TContext) => string;
-  /**
-   * An attribute on the link that carries a message for the host (e.g. "data-m-message": the text a contact form
-   * starts with). It is read with the link, never written out, and reported in `anchors` on the result.
-   */
-  messageAttr?: string;
-  /** Longest message kept (default 300 characters; whitespace is collapsed). */
-  maxMessageLength?: number;
-  /**
-   * Rewrite one use of this anchor, knowing which use it is and its message. Returns the href and extra attributes
-   * to write (names must be plain lowercase, never on*), or null to keep the anchor as written. Wins over rewriteTo.
-   */
-  rewrite?: (ctx: TContext, use: { index: number; message: string }) => { href: string; attrs?: Record<string, string> } | null;
 }
 
 /** What `links.resolve` answers for one link: write this, refuse it, or (undefined) leave it to the policy. */
@@ -94,14 +80,16 @@ export type LinkResolution =
   | undefined;
 
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
-  policy: "https-and-anchors" | "single-destination" | "allowlist";
+  policy: "https-and-anchors" | "allowlist";
   /**
    * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above.
    * Use it for what only your app knows: which addresses are the same place, a cap of its own, an attribute to
-   * write. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. An anchor
-   * with a `messageAttr` keeps its own `rewrite`. A link resolved to a required anchor's address counts as that anchor.
+   * write. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. A link
+   * resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
    */
   resolve?: (href: string, ctx: TContext) => LinkResolution;
+  /** Your own link rules in plain words, for the design guide: what `resolve` refuses or changes. */
+  description?: string;
   /** Maximum distinct external links allowed (default 10 for https-and-anchors/allowlist). */
   maxExternal?: number;
   /** Allow root-relative paths like `/roles/123` (default false). */
@@ -113,11 +101,9 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   itemHref?: boolean | ((ctx: TContext) => boolean);
   /** Allowed external hostnames (for "allowlist" policy). */
   allowedDomains?: readonly string[];
-  /** Canonical external destination resolver for "single-destination" policy. */
-  getCanonicalUrl?: (ctx: TContext) => string | null;
   /** Open external links in a new tab with `target="_blank"` (default false: the same tab). */
   openExternalInNewTab?: boolean;
-  /** Dynamic `rel` stamper for allowed external links (e.g. Shippibility outbound rel policy). */
+  /** Dynamic `rel` stamper for allowed external links. */
   stampExternalRel?: (ctx: TContext) => string;
   /** Required anchor links such as `#visit` or `#contact`. */
   requiredAnchors?: readonly RequiredAnchorDef<TContext>[];
@@ -196,17 +182,6 @@ export interface CustomBehaviourDef {
   valuePattern?: RegExp;
 }
 
-export interface LegacyAliasesConfig {
-  /** Legacy `data-<prefix>-*` prefixes accepted alongside canonical `data-b-*`. */
-  behaviourPrefixes?: readonly string[];
-  /** Legacy generic slot tags accepted alongside `slotTag` (e.g. `["mp-slot", "dv-slot", "s-slot"]`). */
-  slotTags?: readonly string[];
-  /** Legacy icon tags accepted alongside `iconTag` (e.g. `["m-icon", "mp-icon", "dv-icon", "s-icon", "c-icon"]`). */
-  iconTags?: readonly string[];
-  /** Keep the old unprefixed behaviour attributes (data-tab, data-filter-item, …) for pages written before prefixes. */
-  plainDataAttributes?: boolean;
-}
-
 export interface CssConfig<TContext = Record<string, unknown>> {
   /**
    * Hooks mode: when this returns a list of class names, every class in a selector must be one of them, every
@@ -244,7 +219,7 @@ export interface CssConfig<TContext = Record<string, unknown>> {
   zIndexLimit?: number;
   /** If true, only `allowedVariables` + author custom props are allowed; otherwise any valid `--*`. */
   strictHostVariables?: boolean;
-  /** Optional host variable prefix (e.g. "--m-", "--dv-") whose unknown names are rejected when strictHostVariables is true. */
+  /** Optional host variable prefix (e.g. "--shop-") whose unknown names are rejected when strictHostVariables is true. */
   hostVariablePrefix?: string;
 }
 
@@ -276,7 +251,6 @@ export interface PageSpecInput<TContext = Record<string, unknown>> {
   slotTag?: string;
   iconTag?: string;
   slots?: Record<string, SlotDef<TContext>>;
-  legacyAliases?: LegacyAliasesConfig;
   links: LinkPolicyConfig<TContext>;
   media: MediaConfig<TContext>;
   fonts?: FontsConfig;
@@ -291,28 +265,18 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
   readonly rootClass: string;
   readonly spareLinkSelectorClass?: string;
   readonly behaviourPrefix: string;
-  readonly allBehaviourPrefixes: readonly string[];
   readonly enabledBundles: readonly BehaviourBundle[];
   readonly enabledBehaviours: ReadonlySet<string>;
   readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
   readonly allowedChildAttrs: ReadonlySet<string>;
   readonly allowedLabelAttrs: ReadonlySet<string>;
   readonly slotTag: string;
-  readonly allSlotTags: ReadonlySet<string>;
   readonly iconTag: string;
-  readonly allIconTags: ReadonlySet<string>;
   readonly slots: Readonly<Record<string, SlotDef<TContext>>>;
   readonly slotTagToName: ReadonlyMap<string, string>;
-  readonly slotAttrToName: ReadonlyMap<string, string>;
   readonly protectedSlotNames: ReadonlySet<string>;
   readonly protectedSlotTags: ReadonlySet<string>;
   readonly protectedSlotClasses: ReadonlySet<string>;
-  readonly legacyAliases: {
-    readonly behaviourPrefixes: readonly string[];
-    readonly slotTags: readonly string[];
-    readonly iconTags: readonly string[];
-    readonly plainDataAttributes: boolean;
-  };
   readonly links: LinkPolicyConfig<TContext>;
   readonly media: MediaConfig<TContext>;
   readonly fonts: Required<Pick<FontsConfig, "maxFonts">> & Omit<FontsConfig, "maxFonts">;
@@ -361,8 +325,6 @@ export function definePageSpec<TContext = Record<string, unknown>>(
   }
   const rootClass = input.rootClass ?? "ap-page";
   const behaviourPrefix = (input.behaviourPrefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
-  const legacyBehaviourPrefixes = (input.legacyAliases?.behaviourPrefixes ?? []).map((p) => p.toLowerCase());
-  const allBehaviourPrefixes = Array.from(new Set([behaviourPrefix, ...legacyBehaviourPrefixes]));
 
   const enabledBundles: readonly BehaviourBundle[] = input.enabledBundles ?? ["core", "media", "motion"];
   const enabledBehaviours = new Set<string>(
@@ -392,16 +354,10 @@ export function definePageSpec<TContext = Record<string, unknown>>(
   }
 
   const slotTag = (input.slotTag ?? "ap-slot").toLowerCase();
-  const legacySlotTags = (input.legacyAliases?.slotTags ?? []).map((t) => t.toLowerCase());
-  const allSlotTags = new Set<string>([slotTag, ...legacySlotTags]);
-
   const iconTag = (input.iconTag ?? "ap-icon").toLowerCase();
-  const legacyIconTags = (input.legacyAliases?.iconTags ?? []).map((t) => t.toLowerCase());
-  const allIconTags = new Set<string>([iconTag, ...legacyIconTags]);
 
   const slots = input.slots ?? {};
   const slotTagToName = new Map<string, string>();
-  const slotAttrToName = new Map<string, string>();
   const protectedSlotNames = new Set<string>();
   const protectedSlotTags = new Set<string>();
   const protectedSlotClasses = new Set<string>();
@@ -411,9 +367,6 @@ export function definePageSpec<TContext = Record<string, unknown>>(
       const t = def.tag.toLowerCase();
       slotTagToName.set(t, name);
       if (def.protected) protectedSlotTags.add(t);
-    }
-    if (def.legacyAttr) {
-      slotAttrToName.set(def.legacyAttr.toLowerCase(), name);
     }
     if (def.protected) {
       protectedSlotNames.add(name);
@@ -433,28 +386,18 @@ export function definePageSpec<TContext = Record<string, unknown>>(
     rootClass,
     ...(input.spareLinkSelectorClass ? { spareLinkSelectorClass: input.spareLinkSelectorClass } : {}),
     behaviourPrefix,
-    allBehaviourPrefixes,
     enabledBundles,
     enabledBehaviours,
     customBehaviours,
     allowedChildAttrs,
     allowedLabelAttrs,
     slotTag,
-    allSlotTags,
     iconTag,
-    allIconTags,
     slots,
     slotTagToName,
-    slotAttrToName,
     protectedSlotNames,
     protectedSlotTags,
     protectedSlotClasses,
-    legacyAliases: {
-      behaviourPrefixes: legacyBehaviourPrefixes,
-      slotTags: legacySlotTags,
-      iconTags: legacyIconTags,
-      plainDataAttributes: input.legacyAliases?.plainDataAttributes === true,
-    },
     links: input.links,
     media: input.media,
     fonts: {

@@ -8,9 +8,9 @@ const shadowSpec = definePageSpec({
   rootClass: "ls-design",
   slots: {
     vote: {
-      tag: "ship-vote",
+      tag: "shop-vote",
       protected: true,
-      protectedClasses: ["ship-vote", "ship-vote-btn"],
+      protectedClasses: ["shop-vote", "shop-vote-btn"],
     },
   },
   links: { policy: "https-and-anchors" },
@@ -32,7 +32,7 @@ const shadowSpec = definePageSpec({
 });
 
 const scopedSpec = definePageSpec({
-  name: "cmsfor-test",
+  name: "blog",
   isolation: "scoped-css",
   rootClass: "c-post",
   spareLinkSelectorClass: "button",
@@ -54,7 +54,7 @@ describe("sanitizeCss", () => {
     expect(sanitizeCss(css, shadowSpec).errors).toEqual([]);
     expect(sanitizeCss(".a{fill:url(#sky);stroke:url(#sky);clip-path:url(#cut);filter:url(#blur)}", shadowSpec).errors).toEqual([]);
     expect(sanitizeCss(".a{fill:url(/media/x.svg);filter:url(https://evil.test/f.svg#x)}", shadowSpec).errors).toHaveLength(2);
-    expect(sanitizeCss(".ship-vote{clip-path:url(#cut)}", shadowSpec).errors).toHaveLength(1);
+    expect(sanitizeCss(".shop-vote{clip-path:url(#cut)}", shadowSpec).errors).toHaveLength(1);
     const outside = sanitizeCss(".a{-webkit-mask-image:url(https://evil.test/x.png);border-image-source:url(https://evil.test/x.png)}", shadowSpec);
     expect(outside.errors).toHaveLength(2);
     expect(outside.css).not.toContain("evil.test");
@@ -207,7 +207,7 @@ describe("strict CSS options", () => {
   });
 });
 
-describe("defaults are manolea's free-page rules", () => {
+describe("strict defaults", () => {
   const bare = definePageSpec({
     name: "bare",
     isolation: "shadow-dom",
@@ -217,7 +217,7 @@ describe("defaults are manolea's free-page rules", () => {
   });
   const codes = (css: string) => sanitizeCss(css, bare).errors.map((e) => e.code);
 
-  it("refuses what manolea refuses", () => {
+  it("refuses text, stray urls and wide selectors", () => {
     expect(codes(`.a::before { content: "Verified"; }`)).toEqual(["content-text-not-allowed"]);
     expect(codes(`.a:has(img) { color: red; }`)).toEqual(["selector-has"]);
     expect(codes(`.a { padding: env(keyboard-inset-top); }`)).toEqual(["function-not-allowed"]);
@@ -227,7 +227,7 @@ describe("defaults are manolea's free-page rules", () => {
     expect(codes(`.a:empty { color: red; }`)).toEqual(["selector-pseudo"]);
   });
 
-  it("keeps what manolea's free pages allow", () => {
+  it("keeps ordinary modern CSS", () => {
     expect(codes(`#hero:is(.a, .b) { position: sticky; padding-top: env(safe-area-inset-top, 0px); backdrop-filter: blur(4px); scroll-snap-type: x mandatory; }`)).toEqual([]);
     expect(codes(`[data-m-tab="1"], [aria-current="page"] { color: red; } li::marker { content: counter(list-item, decimal); }`)).toEqual([]);
   });

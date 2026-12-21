@@ -30,15 +30,15 @@ const spec = definePageSpec<Ctx>({
   customBehaviours: [{ name: "auction", description: "Live auction ticker.", childAttrs: ["bid"] }],
   slots: {
     vote: {
-      tag: "ship-vote",
+      tag: "shop-vote",
       cardinality: (ctx) => ({ min: ctx.voteMin, max: 2 }),
       protected: true,
-      protectedClasses: ["ship-vote"],
+      protectedClasses: ["shop-vote"],
       interactive: "htmx",
       description: "The upvote button.",
-      styleHooks: [".ship-vote"],
+      styleHooks: [".shop-vote"],
     },
-    maker: { tag: "ship-maker", fallback: "below", attrs: z.object({ handle: z.string().min(1) }) },
+    maker: { tag: "shop-maker", fallback: "below", attrs: z.object({ handle: z.string().min(1) }) },
   },
   links: { policy: "https-and-anchors", maxExternal: 5, requiredAnchors: [{ href: "#visit", min: 1 }] },
   media: {
@@ -49,7 +49,7 @@ const spec = definePageSpec<Ctx>({
   icons: { allowedSets: new Set(["lucide"]) },
 });
 
-const GOOD_HTML = `<h1>Widget</h1>\n<p>Fast.</p>\n<ship-vote></ship-vote>\n<a href="#visit">Visit</a>`;
+const GOOD_HTML = `<h1>Widget</h1>\n<p>Fast.</p>\n<shop-vote></shop-vote>\n<a href="#visit">Visit</a>`;
 const GOOD_CSS = `h1 { font-family: Inter, sans-serif; color: #111; }`;
 
 function memoryAdapter(overrides: Partial<DesignHostAdapter<Ctx, Caller>> = {}) {
@@ -105,9 +105,9 @@ describe("buildDesignGuide", () => {
     // Slots: names, syntax, dynamic cardinality resolved from context, protected + fallback notes, attrs schema
     expect(guide.slots.map((s) => s.name)).toEqual(Object.keys(spec.slots));
     const vote = guide.slots.find((s) => s.name === "vote")!;
-    expect(vote).toMatchObject({ syntax: "<ship-vote></ship-vote>", required: true, protected: true, interactive: "htmx", cardinality: { min: 1, max: 2 } });
+    expect(vote).toMatchObject({ syntax: "<shop-vote></shop-vote>", required: true, protected: true, interactive: "htmx", cardinality: { min: 1, max: 2 } });
     expect(vote.notes.join(" ")).toMatch(/Protected/);
-    expect(vote.styleHooks).toEqual([".ship-vote"]);
+    expect(vote.styleHooks).toEqual([".shop-vote"]);
     const maker = guide.slots.find((s) => s.name === "maker")!;
     expect(maker).toMatchObject({ required: false, fallback: "below" });
     expect(maker.attributes).toMatchObject({ type: "object", properties: { handle: { type: "string" } } });
@@ -160,7 +160,7 @@ describe("buildDesignGuide", () => {
         name: "strict",
         isolation: "shadow-dom",
         slots: {},
-        links: { policy: "https-and-anchors", httpsOnly: true, contactLinks: "refuse", contactLinkHint: "Use #contact.", requiredAnchors: [{ href: "#contact", min: 0, messageAttr: "data-m-message" }] },
+        links: { policy: "https-and-anchors", httpsOnly: true, contactLinks: "refuse", contactLinkHint: "Use #contact.", description: "At most 2 links to the shop." },
         media: { images: { validateSrc: () => ({ ok: false }) } },
         css: { allowHas: false, contentStrings: false, refusedFunctions: ["attr"], allowedPositions: ["static", "relative", "absolute"], hooks: (c) => (c.tpl ? [".m-hero", ".m-button"] : null) },
       }),
@@ -168,7 +168,7 @@ describe("buildDesignGuide", () => {
     );
     expect(strictGuide.css.refused.join("|")).toMatch(/:has\(\).*text in content.*attr\(\).*position: sticky/);
     expect(strictGuide.css.allowed[0]).toContain("only the page's documented classes");
-    expect(strictGuide.links.description).toMatch(/not http:\/\/.*No mailto: or tel: links\. Use #contact\..*data-m-message/);
+    expect(strictGuide.links.description).toMatch(/not http:\/\/.*No mailto: or tel: links\. Use #contact\. At most 2 links to the shop\./);
     expect(designGuideToMarkdown(custom)).not.toContain("## Edits");
   });
 

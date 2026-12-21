@@ -10,9 +10,9 @@ const securedSpec = definePageSpec({
   rootClass: "ap-page",
   slots: {
     vote: {
-      tag: "ship-vote",
+      tag: "shop-vote",
       protected: true,
-      protectedClasses: ["ship-vote", "ship-vote-btn", "ship-vote-count"],
+      protectedClasses: ["shop-vote", "shop-vote-btn", "shop-vote-count"],
       interactive: "htmx",
     },
   },
@@ -53,7 +53,7 @@ describe("security boundaries", () => {
        <a href="java&#x09;script:alert(3)">x</a>
        <a href="vbscript:msgbox(1)">y</a>
        <a href="data:text/html,<script>alert(4)</script>">z</a>
-       <ship-vote></ship-vote>`,
+       <shop-vote></shop-vote>`,
       securedSpec,
     );
     expect(res.html).not.toContain("<script");
@@ -70,7 +70,7 @@ describe("security boundaries", () => {
     const res = sanitizeHtml(
       `<template shadowrootmode="open"><script>alert(1)</script></template>
        <div title="</template><script>alert(2)</script>">Safe</div>
-       <ship-vote></ship-vote>`,
+       <shop-vote></shop-vote>`,
       securedSpec,
     );
     expect(res.html).not.toContain("</template>");
@@ -101,25 +101,25 @@ describe("security boundaries", () => {
 
   it("blocks every CSS hiding and var() smuggling bypass on protected slots", () => {
     const attacks = [
-      `.ship-vote { display: none; }`,
-      `.ship-vote-btn { visibility: hidden; }`,
-      `ship-vote { visibility: collapse; }`,
-      `.ship-vote { opacity: 0.1; }`,
-      `.ship-vote { pointer-events: none; }`,
-      `.ship-vote { transform: scale(0); }`,
-      `.ship-vote { transform: scaleX(0.1); }`,
-      `.ship-vote { scale: 0; }`,
-      `.ship-vote { width: 0; }`,
-      `.ship-vote { max-height: 0px; }`,
-      `.ship-vote { font-size: 0; }`,
-      `.ship-vote { font-size: 4px; }`,
-      `.ship-vote { clip-path: inset(100%); }`,
+      `.shop-vote { display: none; }`,
+      `.shop-vote-btn { visibility: hidden; }`,
+      `shop-vote { visibility: collapse; }`,
+      `.shop-vote { opacity: 0.1; }`,
+      `.shop-vote { pointer-events: none; }`,
+      `.shop-vote { transform: scale(0); }`,
+      `.shop-vote { transform: scaleX(0.1); }`,
+      `.shop-vote { scale: 0; }`,
+      `.shop-vote { width: 0; }`,
+      `.shop-vote { max-height: 0px; }`,
+      `.shop-vote { font-size: 0; }`,
+      `.shop-vote { font-size: 4px; }`,
+      `.shop-vote { clip-path: inset(100%); }`,
       `[name="vote"] { display: none; }`,
-      `.ship-vote { opacity: var(--hide); }`,
-      `.ship-vote { transform: var(--shrink); }`,
-      `.ship-vote { width: var(--zero); }`,
-      `.ship-vote { font-size: var(--tiny); }`,
-      `.ship-vote { overflow: var(--clip); }`,
+      `.shop-vote { opacity: var(--hide); }`,
+      `.shop-vote { transform: var(--shrink); }`,
+      `.shop-vote { width: var(--zero); }`,
+      `.shop-vote { font-size: var(--tiny); }`,
+      `.shop-vote { overflow: var(--clip); }`,
     ];
 
     for (const css of attacks) {
@@ -129,16 +129,16 @@ describe("security boundaries", () => {
     }
 
     // Legitimate styling on protected slot passes cleanly.
-    const ok = sanitizeCss(`.ship-vote { opacity: 0.9; font-size: 14px; color: #fff; background: #111; padding: 8px 12px; }`, securedSpec);
+    const ok = sanitizeCss(`.shop-vote { opacity: 0.9; font-size: 14px; color: #fff; background: #111; padding: 8px 12px; }`, securedSpec);
     expect(ok.errors).toEqual([]);
-    expect(ok.css).toContain(".ship-vote{opacity:0.9");
+    expect(ok.css).toContain(".shop-vote{opacity:0.9");
   });
 
   it("strips hx-* from author HTML while preserving server-rendered hx-* inside [data-slot-live]", async () => {
     const rendered = await renderPage(
       securedSpec,
       {
-        html: `<button hx-post="/steal" data-hx-get="/leak">Bad</button><ship-vote></ship-vote>`,
+        html: `<button hx-post="/steal" data-hx-get="/leak">Bad</button><shop-vote></shop-vote>`,
       },
       {
         resolveSlots: () => ({
@@ -161,7 +161,7 @@ describe("security boundaries", () => {
         html: `<h1 title="CV of Alice Smith">Alice Smith at Adyen</h1>
                <img src="/media/portrait.webp" alt="Photo of Alice Smith" aria-label="Alice Smith">
                <p>Worked at Adyen for 5 years.</p>
-               <ship-vote></ship-vote>`,
+               <shop-vote></shop-vote>`,
       },
       {
         transformText: redact,

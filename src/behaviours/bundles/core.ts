@@ -114,7 +114,7 @@ export const accordion: BehaviourFn = (el, raw, ctx) => {
     return;
   }
 
-  // Button + panel fold fallback (Games AI Made `data-g-fold`)
+  // A button and the panel it opens, for content that is not in <details>
   const btn = el.querySelector<HTMLElement>("button") ?? el;
   const panel = ctx.queryChild(el, "fold-panel") ?? (el.nextElementSibling as HTMLElement | null);
   if (!panel) return;
@@ -183,7 +183,7 @@ export const expand: BehaviourFn = (el, raw, ctx) => {
 };
 
 export const switchBehaviour: BehaviourFn = (el, raw, ctx) => {
-  // Single toggle button mode (Shippibility `data-s-toggle` + `data-toggle-target="#id"`)
+  // A single button that opens and closes the element named in `toggle-target`
   const targetSel = ctx.getChildAttr(el, "toggle-target");
   if (targetSel) {
     const targetId = targetSel.startsWith("#") ? targetSel.slice(1) : targetSel;
@@ -200,7 +200,7 @@ export const switchBehaviour: BehaviourFn = (el, raw, ctx) => {
     return;
   }
 
-  // Multi-state mode (Manolea `data-m-switch` with `[data-switch-to]` and `[data-when]`)
+  // Several states: `switch-to` buttons show the parts whose `when` lists that state
   const triggers = ctx.queryAllChild(el, "switch-to");
   const whenNodes = ctx.queryAllChild(el, "when");
   if (!triggers.length) return;
@@ -487,7 +487,7 @@ export const theme: BehaviourFn = (el, raw, ctx) => {
 
 export const estimate: BehaviourFn = (el, raw, ctx) => {
   const opts = ctx.parseOpts(raw);
-  const currency = opts.get("currency") ?? "€";
+  const currency = opts.get("currency") ?? "";
   const optionEls = ctx.queryAllChild(el, "option").slice(0, LIMITS.estimateMaxOptions);
   const totalEl = ctx.queryChild(el, "total");
   if (!optionEls.length) return;
@@ -504,7 +504,7 @@ export const estimate: BehaviourFn = (el, raw, ctx) => {
     selected.forEach((node) => {
       sum += priceOf(node);
     });
-    if (totalEl) totalEl.textContent = `${currency} ${sum.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+    if (totalEl) totalEl.textContent = `${currency} ${sum.toLocaleString("en-US", { maximumFractionDigits: 2 })}`.trim();
   };
 
   optionEls.forEach((node) => {

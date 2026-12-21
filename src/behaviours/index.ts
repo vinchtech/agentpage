@@ -1,6 +1,5 @@
 export {
   CAPS,
-  DEFAULT_LEGACY_PREFIXES,
   LIMITS,
   createBehaviourRuntime,
   getGlobalRuntime,

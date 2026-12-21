@@ -125,7 +125,7 @@ describe("core behaviours (11)", () => {
     expect(shadow.querySelector<HTMLElement>("#t2")!.hidden).toBe(true);
   });
 
-  it("mounts filter, sort, copy, share, theme, estimate, and legacy aliases", async () => {
+  it("mounts filter, sort, copy, share, theme, estimate, and folds", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -152,15 +152,15 @@ describe("core behaviours (11)", () => {
           <tr><td>30</td></tr>
         </tbody>
       </table>
-      <button id="cp" data-s-copy data-copy-text="hello world">Copy</button>
-      <button id="sh" data-mp-share data-share-url="https://example.com/p">Share</button>
-      <button id="th" data-m-theme="key: test">Theme</button>
-      <div data-m-estimate="currency: $">
+      <button id="cp" data-b-copy data-copy-text="hello world">Copy</button>
+      <button id="sh" data-b-share data-share-url="https://example.com/p">Share</button>
+      <button id="th" data-b-theme="key: test">Theme</button>
+      <div data-b-estimate="currency: $">
         <button id="opt1" data-option="100">A</button>
         <button id="opt2" data-option="250">B</button>
         <span id="tot" data-total></span>
       </div>
-      <div data-g-fold>
+      <div data-b-accordion>
         <button id="fold-btn">Toggle</button>
         <div id="fold-panel" data-fold-panel hidden>Hidden</div>
       </div>
@@ -180,29 +180,29 @@ describe("core behaviours (11)", () => {
     const vals = [...shadow.querySelectorAll("tbody td")].map((td) => td.textContent);
     expect(vals).toEqual(["2", "10", "30"]);
 
-    // Copy (legacy data-s-copy)
+    // Copy
     shadow.querySelector<HTMLButtonElement>("#cp")!.click();
     await new Promise((r) => setTimeout(r, 0));
     expect(writeText).toHaveBeenCalledWith("hello world");
     expect(shadow.querySelector("#cp")!.getAttribute("data-copied")).toBe("true");
 
-    // Share fallback (legacy data-mp-share)
+    // Share fallback
     shadow.querySelector<HTMLButtonElement>("#sh")!.click();
     await new Promise((r) => setTimeout(r, 0));
     expect(writeText).toHaveBeenCalledWith("https://example.com/p");
 
-    // Theme (legacy data-m-theme)
+    // Theme
     expect(host.getAttribute("data-theme")).toBe("light");
     shadow.querySelector<HTMLButtonElement>("#th")!.click();
     expect(host.getAttribute("data-theme")).toBe("dark");
     expect(sessionStorage.getItem("ap-theme:test")).toBe("dark");
 
-    // Estimate (legacy data-m-estimate)
+    // Estimate
     shadow.querySelector<HTMLButtonElement>("#opt1")!.click();
     shadow.querySelector<HTMLButtonElement>("#opt2")!.click();
     expect(shadow.querySelector("#tot")!.textContent).toBe("$ 350");
 
-    // Legacy data-g-fold -> accordion
+    // A button and its panel
     shadow.querySelector<HTMLButtonElement>("#fold-btn")!.click();
     expect(shadow.querySelector<HTMLElement>("#fold-panel")!.hidden).toBe(false);
   });
@@ -215,7 +215,7 @@ describe("host-named prefix", () => {
     const seen: string[] = [];
     rt.register("probe", (el, _raw, ctx) => seen.push(`${el.textContent}:${ctx.prefix}`));
     const named = makeShadow(`<p data-dv-probe>named</p><p data-b-probe>canonical</p>`, { "data-agentpage-prefix": "dv" });
-    const plain = makeShadow(`<p data-dv-probe>ignored</p>`);
+    const plain = makeShadow(`<p data-dv-probe>ignored</p><p data-m-probe>ignored</p>`);
     rt.mountRoot(named.shadow, named.host);
     rt.mountRoot(plain.shadow, plain.host);
     expect(seen).toEqual(["named:dv", "canonical:dv"]);

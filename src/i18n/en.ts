@@ -31,7 +31,6 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "link-needs-item": "href=\"{url}\" is the link to the current item; it only works inside a list template (or on a page about one item).",
   "link-item-whole": "{url} must be the whole href, not part of it.",
   "link-invalid": "The link href \"{href}\" is not allowed ({reason}).",
-  "link-not-single-destination": "External link \"{href}\" must point to the canonical product URL.",
   "link-domain-not-allowed": "External link domain \"{href}\" is not in the allowlist.",
   "link-too-many": "Too many distinct external links (maximum {max}).",
   "link-required-anchor-missing": "Required link \"{href}\" must appear at least {min} time(s).",

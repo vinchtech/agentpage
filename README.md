@@ -55,6 +55,16 @@ definePageSpec()  ──►  buildDesignGuide()      what the agent reads
 
 The agent calls the guide, previews a draft, reads the diagnostics, edits, and publishes. Your adapter stores the page.
 
+## What belongs here, and what stays in your app
+
+agentpage knows how to check, draw and edit a page. It knows nothing about any app that uses it: no app's names, prices, contact forms, old attribute names or link rules. Before adding something, ask whether an app you have never heard of would use it. If not, it goes in your app, through what the spec already offers:
+
+- **Your own live parts:** `slots`, filled in by your `resolveSlots`.
+- **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse); say what it does in `links.description`, so the agent reads it in the guide.
+- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser.
+- **Your own names:** `behaviourPrefix`, `slotTag`, `iconTag` and a `tag` per slot.
+- **Pages written before you used agentpage:** rewrite them once when you move over.
+
 ## Modules
 
 Core:

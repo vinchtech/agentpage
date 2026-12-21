@@ -21,7 +21,7 @@ export function previewViewerUri(baseUri: string, deployId?: string | null): str
   return `${base}${build ? `.${build}` : ""}.html`;
 }
 
-/** `_meta` for a model-facing tool that opens the viewer (current and legacy keys). */
+/** `_meta` for a model-facing tool that opens the viewer (current and older MCP Apps keys). */
 export function toolUiMeta(resourceUri: string): Record<string, unknown> {
   return { ui: { resourceUri }, "ui/resourceUri": resourceUri };
 }
