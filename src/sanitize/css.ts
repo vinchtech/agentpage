@@ -141,6 +141,13 @@ const COUNTER_STYLES = words(`decimal decimal-leading-zero lower-roman upper-rom
 /** px per unit for absolute lengths. */
 const ABSOLUTE_UNITS: Record<string, number> = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
 
+/**
+ * Scoped-CSS mode: what a rule for the page's root box may not set. The box sits between the host's own lines, so it
+ * may not move, slide over them, disappear or undo its clipping (shadow-dom mode protects `:host` the same way).
+ */
+const ROOT_REFUSED_RE =
+  /^(?:position|top|right|bottom|left|inset(?:-.+)?|margin(?:-.+)?|transform|translate|rotate|scale|float|order|isolation|contain|overflow(?:-[xy])?|animation(?:-.+)?|zoom)$/;
+
 const NO_VAR_PROPERTIES = words(`content quotes position z-index cursor filter backdrop-filter -webkit-backdrop-filter clip-path
   display visibility pointer-events list-style list-style-type text-overflow`);
 const PROTECTED_NO_VAR_PROPERTIES = words("opacity transform scale width height max-width max-height min-width min-height font-size overflow overflow-x overflow-y");
@@ -595,7 +602,7 @@ function checkValueNodes<TContext>(
 
 function cleanDeclaration<TContext>(
   decl: PlainNode,
-  opts: { hostOnly: boolean; targetsProtectedSlot: boolean },
+  opts: { hostOnly: boolean; rootOnly?: boolean; targetsProtectedSlot: boolean },
   s: SanitizerCtx<TContext>,
 ): boolean {
   if (decl.type !== "Declaration") {
@@ -641,6 +648,11 @@ function cleanDeclaration<TContext>(
     return false;
   }
 
+  if (opts.rootOnly && !isCustomProp && (ROOT_REFUSED_RE.test(prop) || s.spec.css.rootRefusedProperties?.test(prop))) {
+    s.err(decl, "root-property", { prop });
+    return false;
+  }
+
   if (decl.important === true) {
     decl.important = false;
     s.importantCount++;
@@ -679,6 +691,11 @@ function cleanDeclaration<TContext>(
 
   const firstToken = tokens.find((c) => c.type !== "WhiteSpace");
   const firstIdent = firstToken?.type === "Identifier" ? String(firstToken.name ?? "").toLowerCase() : "";
+
+  if (opts.rootOnly && prop === "display" && tokens.some((t) => t.type !== "WhiteSpace" && (t.type !== "Identifier" || /^(?:none|contents)$/i.test(String(t.name ?? ""))))) {
+    s.err(decl, "root-property", { prop: "display: none, contents or var()" });
+    return false;
+  }
 
   if (prop === "position" && !s.positions.has(firstIdent)) {
     s.err(decl, "position-not-allowed", { value: firstIdent || "unknown" });
@@ -777,7 +794,7 @@ function cleanDeclaration<TContext>(
 
 function cleanBlock<TContext>(
   block: PlainNode,
-  opts: { hostOnly: boolean; targetsProtectedSlot: boolean },
+  opts: { hostOnly: boolean; rootOnly?: boolean; targetsProtectedSlot: boolean },
   s: SanitizerCtx<TContext>,
 ): PlainNode[] {
   const kept: PlainNode[] = [];
@@ -934,7 +951,7 @@ function sparePrimaryButton<TContext>(sel: PlainNode, s: SanitizerCtx<TContext>)
 function checkAndRewriteSelector<TContext>(
   sel: PlainNode,
   s: SanitizerCtx<TContext>,
-): { ok: boolean; hostOnly: boolean; targetsProtectedSlot: boolean } {
+): { ok: boolean; hostOnly: boolean; rootOnly?: boolean; targetsProtectedSlot: boolean } {
   if (sel.type !== "Selector") {
     s.err(sel, "css-parse-error");
     return { ok: false, hostOnly: false, targetsProtectedSlot: false };
@@ -1021,14 +1038,24 @@ function checkAndRewriteSelector<TContext>(
     }
   }
 
+  let rootOnly = false;
   if (s.spec.isolation === "scoped-css") {
+    const startsAtRoot = isHostOrScope(firstCompound[0]!) || firstCompound.some((n) => n.type === "ClassSelector" && String(n.name ?? "") === s.scopeClass);
+    if (startsAtRoot) {
+      // Siblings of the root are the host's own elements.
+      const next = nodes.find((n) => n.type === "Combinator");
+      if (next && ["+", "~"].includes(String(next.name ?? ""))) {
+        s.err(next, "selector-host", { reason: "The page's root has no siblings you can style." });
+        return { ok: false, hostOnly: false, targetsProtectedSlot: false };
+      }
+      rootOnly = compounds.length === 1;
+    }
     sparePrimaryButton(sel, s);
     const scopeNode: PlainNode = { type: "ClassSelector", name: s.scopeClass };
     const head = nodes[0]!;
-    const alreadyRoot = head.type === "ClassSelector" && String(head.name ?? "") === s.scopeClass;
     if (isHostOrScope(head)) {
       nodes[0] = scopeNode;
-    } else if (!alreadyRoot) {
+    } else if (!startsAtRoot) {
       nodes.unshift(scopeNode, { type: "Combinator", name: " " });
     }
   } else {
@@ -1039,7 +1066,7 @@ function checkAndRewriteSelector<TContext>(
   }
 
   sel.children = nodes;
-  return { ok: true, hostOnly, targetsProtectedSlot };
+  return { ok: true, hostOnly, rootOnly, targetsProtectedSlot };
 }
 
 function cleanRule<TContext>(rule: PlainNode, s: SanitizerCtx<TContext>): PlainNode | null {
@@ -1055,6 +1082,7 @@ function cleanRule<TContext>(rule: PlainNode, s: SanitizerCtx<TContext>): PlainN
   }
   const kept: PlainNode[] = [];
   let hostOnly = false;
+  let rootOnly = false;
   let targetsProtectedSlot = false;
   for (const sel of listChildren(prelude)) {
     if (kept.length >= DEFAULTS.selectorsPerRule) {
@@ -1064,6 +1092,7 @@ function cleanRule<TContext>(rule: PlainNode, s: SanitizerCtx<TContext>): PlainN
     const res = checkAndRewriteSelector(sel, s);
     if (!res.ok) continue;
     hostOnly = hostOnly || res.hostOnly;
+    rootOnly = rootOnly || res.rootOnly === true;
     targetsProtectedSlot = targetsProtectedSlot || res.targetsProtectedSlot;
     kept.push(sel);
   }
@@ -1071,7 +1100,7 @@ function cleanRule<TContext>(rule: PlainNode, s: SanitizerCtx<TContext>): PlainN
   prelude.children = kept;
   const block = rule.block as PlainNode | undefined;
   if (!block || !Array.isArray(block.children)) return null;
-  const keptDecls = cleanBlock(block, { hostOnly, targetsProtectedSlot }, s);
+  const keptDecls = cleanBlock(block, { hostOnly, rootOnly, targetsProtectedSlot }, s);
   return keptDecls.length > 0 ? rule : null;
 }
 

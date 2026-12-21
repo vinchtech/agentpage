@@ -203,6 +203,11 @@ export interface CssConfig<TContext = Record<string, unknown>> {
   refusedFunctions?: readonly string[];
   /** Allowed `position` keywords (default: static, relative, absolute, sticky and the global keywords; no sticky in hooks mode). */
   allowedPositions?: readonly string[];
+  /**
+   * Scoped-css mode: properties a rule for the page's root may not set, on top of the ones that would move, hide or
+   * unclip it. For a host whose own lines are children of that root (a whole site's CSS scoped to its body).
+   */
+  rootRefusedProperties?: RegExp;
   /** Only allow url() / image-set() in image properties and custom properties (default true). */
   urlsOnlyInImageProperties?: boolean;
   allowContainerQueries?: boolean;

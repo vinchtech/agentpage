@@ -86,6 +86,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "selector-too-complex": "This selector is too complex (maximum {compounds} parts / {simples} simple selectors).",
   "selector-combinator": "The combinator \"{combinator}\" is not allowed.",
   "selector-host": "{reason}",
+  "root-property": "{prop} is not allowed on the page's root: the root stays where the site puts it. Style an element inside it instead.",
   "selector-not-scoped": "This selector is not allowed. Start with a valid element, class, id, or :host/:scope.",
   "selector-element": "Selecting element <{tag}> is not allowed.",
   "selector-class": "Invalid class selector \".{name}\".",

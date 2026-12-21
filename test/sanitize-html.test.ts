@@ -296,4 +296,12 @@ describe("manolea-style link, contact and video options", () => {
     expect(issues.map((i) => [i.code, i.params?.line])).toEqual([["markdown-link", 3], ["markdown-contact", 4]]);
     expect(issues[0]!.message).toContain("staat niet op de pagina");
   });
+
+  it("keeps harmless meaning attributes and the text of inline words together", () => {
+    const html = `<details name="faq"><summary>Q</summary></details><p>Say <b>hel</b>lo <ins datetime="2026-01-02">now</ins> 5&prime;</p>`;
+    const r = sanitizeHtml(html, spec, { context: {} });
+    expect(r.errors).toEqual([]);
+    expect(r.html).toBe(html.replace("&prime;", "′"));
+    expect(r.text).toContain("Say hello now");
+  });
 });

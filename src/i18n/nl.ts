@@ -86,6 +86,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "selector-too-complex": "Deze selector is te complex (maximaal {compounds} delen / {simples} simpele selectors).",
   "selector-combinator": "De combinator \"{combinator}\" is niet toegestaan.",
   "selector-host": "{reason}",
+  "root-property": "{prop} mag niet op de pagina zelf: die blijft staan waar de site hem zet. Geef een element erin deze stijl.",
   "selector-not-scoped": "Deze selector is niet toegestaan. Begin met een geldig element, klasse, id of :host/:scope.",
   "selector-element": "Het selecteren van element <{tag}> is niet toegestaan.",
   "selector-class": "Ongeldige klasseselector \".{name}\".",

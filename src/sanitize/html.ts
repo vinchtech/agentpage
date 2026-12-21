@@ -133,18 +133,23 @@ const BLOCKY_ELEMENTS = words(`
 
 const GLOBAL_ATTRS = words("class id lang dir title role tabindex hidden translate");
 const ELEMENT_ATTRS: Record<string, Set<string>> = {
-  a: words("href"),
+  a: words("href hreflang"),
   button: words("type disabled"),
   img: words("src alt width height loading decoding sizes fetchpriority"),
   source: words("src srcset media type sizes"),
   audio: words("src controls preload loop"),
   video: words("src poster width height preload controls muted playsinline loop"),
-  details: words("open"),
+  details: words("open name"),
   ol: words("start reversed type"),
   li: words("value"),
   td: words("colspan rowspan headers"),
   th: words("colspan rowspan headers scope abbr"),
+  col: words("span"),
+  colgroup: words("span"),
   time: words("datetime"),
+  data: words("value"),
+  del: words("datetime"),
+  ins: words("datetime"),
   iframe: words("width height title"),
 };
 const PLAYER_IGNORED_ATTRS = words(`
@@ -157,7 +162,7 @@ const SVG_ATTRS = words(`
   spreadmethod fx fy fr preserveaspectratio text-anchor dominant-baseline font-size font-weight font-family
   font-style letter-spacing clip-path mask patternunits patterncontentunits patterntransform pathlength
   focusable maskunits maskcontentunits clippathunits vector-effect`);
-const SILENT_IGNORED_ATTRS = words("xmlns xmlns:xlink version target rel");
+const SILENT_IGNORED_ATTRS = words("xmlns xmlns:xlink version target rel referrerpolicy");
 
 const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const CLASS_RE = /^-?[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
@@ -182,7 +187,8 @@ const NAMED_ENTITIES: Record<string, string> = {
   iacute: "í", iuml: "ï", oacute: "ó", ocirc: "ô", ouml: "ö", uacute: "ú", uuml: "ü", ccedil: "ç",
   ntilde: "ñ", szlig: "ß", Eacute: "É", Auml: "Ä", Ouml: "Ö", Uuml: "Ü",
   frac12: "½", frac14: "¼", frac34: "¾", sup2: "²", sup3: "³", micro: "µ", pound: "£", yen: "¥",
-  cent: "¢", infin: "∞", ne: "≠", le: "≤", ge: "≥", minus: "−",
+  cent: "¢", infin: "∞", ne: "≠", le: "≤", ge: "≥", minus: "−", prime: "′", Prime: "″",
+  thinsp: "\u2009", ensp: "\u2002", emsp: "\u2003", zwj: "\u200d", zwnj: "\u200c",
 };
 
 export function decodeEntities(s: string): string {
@@ -742,7 +748,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       const decoded = transformText(decodeEntities(tok.text));
       if (decoded) {
         const top = stack[stack.length - 1];
-        if (top && !top.svg && decoded.trim()) textChunks.push(decoded.trim());
+        if (!top?.svg) textChunks.push(decoded);
         for (let k = stack.length - 1; k >= 0; k--) {
           if (stack[k]!.heading) {
             stack[k]!.heading!.text += decoded;

@@ -83,6 +83,32 @@ describe("sanitizeCss", () => {
     expect(res.css).toContain(".c-post a.special{color:#f00}");
   });
 
+  it("keeps the page's root where a scoped-css host puts it", () => {
+    const refused = [
+      ":scope { margin-top: -40px; }",
+      ".c-post { position: relative; }",
+      "body { transform: translateY(-9px); }",
+      "html { overflow: visible; }",
+      ".c-post:hover { display: none; }",
+      ":scope { display: var(--d); }",
+      ":scope.wide { inset-block-start: 0; }",
+      ":scope { & + footer { color: red; } }",
+    ];
+    for (const css of refused) {
+      const res = sanitizeCss(css, scopedSpec);
+      expect([css, res.errors.length > 0]).toEqual([css, true]);
+    }
+    for (const css of [":scope + footer { color: red; }", ".c-post ~ * { color: red; }"]) {
+      expect([css, sanitizeCss(css, scopedSpec).css]).toEqual([css, ""]);
+    }
+    const ok = sanitizeCss(":scope { --x: 1px; padding: 1rem; display: grid; } :scope > h2 { margin: 0; position: relative; }", scopedSpec);
+    expect(ok.errors).toEqual([]);
+    // Behind the prefix these can only match inside the page.
+    expect(sanitizeCss(":is(:scope) { margin: 0; } :is(.c-post) + p { margin: 0; }", scopedSpec).css).toMatch(/^\.c-post :is\([^{]+\{margin:0\}\.c-post :is\([^{]+\{margin:0\}$/);
+    const strict = definePageSpec({ name: "strict", isolation: "scoped-css", rootClass: "c-site", links: scopedSpec.links, media: scopedSpec.media, css: { rootRefusedProperties: /^(?:display|padding.*)$/ } });
+    expect(sanitizeCss(":scope { display: grid; } :scope > p { display: grid; }", strict).errors.map((e) => e.code)).toEqual(["root-property"]);
+  });
+
   it("rejects @import, @font-face, @layer, disallowed fonts, and external urls", () => {
     const res = sanitizeCss(
       `@import url("https://evil.com/a.css");

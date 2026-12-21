@@ -305,6 +305,9 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     "backslash escapes in selectors and values",
     "expression(), behavior and -moz-binding",
   ];
+  if (spec.isolation === "scoped-css") {
+    refused.push(`on the root itself (:scope): position, offsets, margin, transform, overflow, animation and display none/contents; style an element inside instead. Also :scope + x and :scope ~ x`);
+  }
   if (!spec.css.allowContainerQueries) refused.push("@container");
   const css = spec.css;
   const hooks = options.context !== undefined ? css.hooks?.(options.context) : undefined;
