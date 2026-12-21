@@ -66,3 +66,51 @@ export function renderSvgIcon(
   const a11y = icon.label ? `role="img" aria-label="${escAttr(icon.label)}"` : `aria-hidden="true"`;
   return `<svg class="${escAttr(cls)}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${dim}" height="${dim}" focusable="false" data-icon="${escAttr(`${icon.set}:${icon.name}`)}" ${a11y}>${body}</svg>`;
 }
+
+type IconChunk = { w: number; h: number; icons: Record<string, [string] | [string, number, number]> };
+
+/** Icons keyed "set:name", ready for `renderSvgIcon`. */
+export type IconMap = ReadonlyMap<string, IconChunkEntry>;
+
+/**
+ * Loads the icons a page uses from the chunks `copyAssets` built (`/icons/<set>/<chunk>.json`), before it renders.
+ * `fetchAsset` gets such a path (on Cloudflare Workers: `(path) => env.ASSETS.fetch(new Request(origin + path))`).
+ * Chunks stay in memory; a chunk that failed to load is tried again for the next page. Unknown icons are left out.
+ */
+export function createIconLoader<TEnv = void>(
+  fetchAsset: (path: string, env: TEnv) => Promise<{ ok: boolean; json(): Promise<unknown> } | null | undefined>,
+  options: { maxChunks?: number; onError?: (err: unknown, path: string) => void } = {},
+): (refs: readonly Pick<IconUse, "set" | "name">[], env: TEnv) => Promise<IconMap> {
+  const counts = new Map(CURATED_ICON_SETS.map((s) => [s.prefix, s.chunks]));
+  // Finished chunks only: a Worker may not wait for a fetch another request started.
+  const cache = new Map<string, IconChunk>();
+  const load = async (path: string, env: TEnv): Promise<IconChunk | null> => {
+    const hit = cache.get(path);
+    if (hit) return hit;
+    try {
+      const res = await fetchAsset(path, env);
+      if (!res?.ok) return null;
+      const chunk = (await res.json()) as IconChunk;
+      if (cache.size >= (options.maxChunks ?? 120)) cache.clear();
+      cache.set(path, chunk);
+      return chunk;
+    } catch (err) {
+      options.onError?.(err, path);
+      return null;
+    }
+  };
+  return async (refs, env) => {
+    const map = new Map<string, IconChunkEntry>();
+    const wanted = new Map(refs.map((r) => [`${r.set}:${r.name}`, r]));
+    await Promise.all(
+      [...wanted].map(async ([key, r]) => {
+        const chunks = counts.get(r.set);
+        if (!chunks) return;
+        const c = await load(`/icons/${r.set}/${iconChunkOf(r.name, chunks)}.json`, env);
+        const icon = c && Object.hasOwn(c.icons, r.name) ? c.icons[r.name] : undefined;
+        if (c && icon) map.set(key, [icon[0], icon[1] ?? c.w, icon[2] ?? c.h]);
+      }),
+    );
+    return map;
+  };
+}

@@ -7,6 +7,7 @@ import {
   CURATED_ICON_SETS,
   buildFontFaceCss,
   copyAssets,
+  createIconLoader,
   hashIconName,
   iconChunkOf,
   isSafeIconBody,
@@ -23,6 +24,22 @@ describe("assets module", () => {
     expect(css).toContain('font-family:"Fraunces"');
     expect(css).toContain('url("/static/fonts/fraunces-latin-wght-normal.woff2")');
     expect(css).not.toContain("nonexistent");
+  });
+
+  it("loads the icons of a page, keeps good chunks and retries failed ones", async () => {
+    const set = CURATED_ICON_SETS.find((x) => x.prefix === "lucide")!;
+    const path = `/icons/lucide/${iconChunkOf("star", set.chunks)}.json`;
+    let calls = 0;
+    const load = createIconLoader(async (p) => {
+      calls++;
+      if (calls === 1) throw new Error("offline");
+      return { ok: p === path, json: async () => ({ w: 24, h: 24, icons: { star: ["<path/>"] } }) };
+    });
+    const refs = [{ set: "lucide", name: "star" }, { set: "lucide", name: "star" }, { set: "nope", name: "x" }];
+    expect((await load(refs)).size).toBe(0);
+    expect([...(await load(refs))]).toEqual([["lucide:star", ["<path/>", 24, 24]]]);
+    await load(refs);
+    expect(calls).toBe(2);
   });
 
   it("hashes icon names deterministically, rejects unsafe icon bodies, and renders safe SVGs", () => {

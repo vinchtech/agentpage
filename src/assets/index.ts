@@ -9,6 +9,7 @@ export {
 export {
   CURATED_ICON_PREFIXES,
   CURATED_ICON_SETS,
+  createIconLoader,
   hashIconName,
   iconChunkOf,
   isSafeIconBody,
@@ -16,6 +17,7 @@ export {
   renderSvgIcon,
   type CuratedIconSet,
   type IconChunkEntry,
+  type IconMap,
 } from "./icons.js";
 export {
   copyAssets,
