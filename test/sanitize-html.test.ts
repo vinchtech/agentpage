@@ -142,6 +142,61 @@ describe("sanitizeHtml", () => {
     expect(res.html).toContain('href="https://example.com/product"');
   });
 
+  it("refuses a protected slot that the elements around it hide", () => {
+    const codes = (html: string) => sanitizeHtml(html, shipSpec, { context: ctx, skipCardinalityChecks: true }).errors.map((e) => e.code);
+    const vote = "<ship-vote></ship-vote>";
+    for (const hidden of [
+      `<div hidden><p>${vote}</p></div>`,
+      `<details><summary>More</summary>${vote}</details>`,
+      `<details><summary>More</summary><summary>${vote}</summary></details>`,
+      `<details><div><summary>${vote}</summary></div></details>`,
+      "<ship-vote hidden></ship-vote>",
+    ]) {
+      expect(codes(hidden), hidden).toEqual(["protected-slot-hidden"]);
+    }
+    for (const shown of [
+      `<div hidden></div>${vote}`,
+      `<details open><summary>More</summary>${vote}</details>`,
+      `<details><summary><b>${vote}</b></summary>Text</details>`,
+      "<div hidden><ship-maker></ship-maker></div>",
+    ]) {
+      expect(codes(shown), shown).toEqual([]);
+    }
+  });
+
+  it("lets the host decide about a link, and checks its answer", () => {
+    const spec = definePageSpec<{ home: string; count: number }>({
+      name: "resolve",
+      isolation: "shadow-dom",
+      links: {
+        policy: "single-destination",
+        getCanonicalUrl: (c) => c.home,
+        openExternalInNewTab: true,
+        requiredAnchors: [{ href: "#visit", min: 2, rewriteTo: (c) => c.home }],
+        resolve: (href, c) => {
+          if (href === "/bad") return { href: "javascript:alert(1)" };
+          if (href !== "#visit" && !/^https?:\/\/(www\.)?example\.com\/?$/.test(href)) return undefined;
+          if (++c.count > 2) return { refuse: "at most 2 links to the product" };
+          return { href: c.home, rel: "nofollow", attrs: { "data-press": 'a"b', onclick: "x", "data-hx-get": "/x" } };
+        },
+      },
+      media: { images: { validateSrc: () => ({ ok: false }) } },
+    });
+    const run = (html: string) => sanitizeHtml(html, spec, { context: { home: "https://example.com", count: 0 } });
+    const link = '<a href="https://example.com" target="_blank" rel="nofollow" data-press="a&quot;b">x</a>';
+
+    const ok = run('<a href="#visit">x</a><a href="http://www.example.com/">x</a><a href="#part">y</a>');
+    expect(ok.errors).toEqual([]);
+    expect(ok.html).toBe(`${link}${link}<a href="#part">y</a>`);
+
+    const over = run('<a href="#visit">x</a><a href="#visit">x</a><a href="#visit">x</a>');
+    expect(over.errors.map((e) => e.message)).toEqual(['The link href "#visit" is not allowed (at most 2 links to the product).']);
+
+    const refused = sanitizeHtml('<a href="https://evil.example/">x</a><a href="/bad">x</a><a href="javascript:alert(1)">x</a>', spec, { context: { home: "https://example.com", count: 0 }, skipCardinalityChecks: true });
+    expect(refused.errors.map((e) => e.code)).toEqual(["link-not-single-destination", "link-invalid", "link-invalid"]);
+    expect(refused.html).toBe("<a>x</a><a>x</a><a>x</a>");
+  });
+
   it("supports allowlist and https-and-anchors link policies with caps", () => {
     const allowSpec = definePageSpec({
       name: "allow",

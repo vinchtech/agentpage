@@ -177,7 +177,7 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
     }
     if (def.protected) {
       notes.push(
-        "Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked).",
+        "Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked). Keep it out of hidden elements and closed <details>.",
       );
     }
     if (def.fallback && def.fallback !== "none") {

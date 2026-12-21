@@ -339,6 +339,13 @@ function isDangerousScheme(raw: string): boolean {
   return /^(?:javascript|vbscript|data):/.test(compact);
 }
 
+/** A link the host may decide about, or answer with: http(s), an #anchor or a root-relative path. */
+function isResolvable(href: string): boolean {
+  if (href.startsWith("#")) return true;
+  if (href.startsWith("/")) return !/^\/[\\/]/.test(href);
+  return /^https?:\/\//i.test(href) && URL.canParse(href);
+}
+
 function normalizeUrlForCompare(raw: string): string | null {
   try {
     const u = new URL(raw);
@@ -499,7 +506,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   // The page's own parts while a template slot collects its inner HTML.
   let openTemplate: { use: SlotUse; outer: DesignPart[] } | null = null;
 
-  type StackEntry = { tag: string; outTag: string; svg: boolean; template?: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  type StackEntry = { tag: string; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
   const stack: StackEntry[] = [];
   const inSvg = () => stack.some((e) => e.svg);
 
@@ -535,6 +542,28 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         })()
       : null;
 
+  /** Whether a <summary> opened now is the one its <details> shows: the first directly inside it. */
+  const firstSummary = (): boolean => {
+    const parent = stack[stack.length - 1];
+    if (parent?.tag !== "details" || parent.hasSummary) return false;
+    parent.hasSummary = true;
+    return true;
+  };
+
+  /** Anchors that carry a message for the host have their own rewrite. */
+  const hasMessage = (href: string): boolean => (spec.links.requiredAnchors ?? []).some((r) => r.href === href && r.messageAttr);
+
+  /** How the elements open right now hide what is written next, or null when it shows. */
+  const hiddenBy = (): string | null => {
+    for (let i = 0; i < stack.length; i++) {
+      const entry = stack[i]!;
+      if (entry.hides === "hidden") return "a hidden element around it";
+      // The summary of a closed <details> still shows.
+      if (entry.hides === "details" && stack[i + 1]?.summary !== true) return "a closed <details> around it";
+    }
+    return null;
+  };
+
   const idOk = (id: string): boolean => ID_RE.test(id) && !spec.html.reservedIds?.test(id);
 
   const validateSlotAndPush = (
@@ -553,6 +582,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     if (!openTemplate && slotNeedsItem(def, ctx)) {
       pushErr(pos, "slot-needs-item", { name: slotName });
       return null;
+    }
+    if (def.protected) {
+      const reason = Object.hasOwn(attrs, "hidden") ? "the hidden attribute" : hiddenBy();
+      if (reason) {
+        pushErr(pos, "protected-slot-hidden", { reason });
+        return null;
+      }
     }
     const validatedAttrs: Record<string, string> = {};
     if (def.attrs) {
@@ -1055,6 +1091,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     let anchorHref: string | null = null;
     let stampedRel: string | null = null;
     let openInNewTab = false;
+    const hostAttrs = new Map<string, string>();
     let dropElement = false;
 
     for (const [attr, rawVal] of tok.attrs) {
@@ -1151,6 +1188,26 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           }
           if (isDangerousScheme(href)) {
             pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
+            continue;
+          }
+          const answer = spec.links.resolve && !hasMessage(href) && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
+          if (answer) {
+            if ("refuse" in answer) {
+              pushErr(tok.pos, "link-invalid", { href, reason: answer.refuse });
+              continue;
+            }
+            if (!isResolvable(answer.href)) {
+              pushErr(tok.pos, "link-invalid", { href, reason: "the site's own address for it is not a valid link" });
+              continue;
+            }
+            const counted = href.startsWith("#") ? [href] : (spec.links.requiredAnchors ?? []).filter((r) => r.rewriteTo?.(ctx) === answer.href).map((r) => r.href);
+            for (const anchor of counted) anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
+            anchorHref = answer.href;
+            stampedRel = answer.rel ?? null;
+            openInNewTab = /^https?:/i.test(answer.href);
+            for (const [n, v] of Object.entries(answer.attrs ?? {})) {
+              if (/^data-[a-z][a-z0-9-]{0,40}$/.test(n) && !n.startsWith("data-hx-")) hostAttrs.set(n, v);
+            }
             continue;
           }
           if (href.startsWith("#")) {
@@ -1368,6 +1425,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       outAttrs.unshift(`href="${escAttr(anchorHref)}"`);
       if (openInNewTab && spec.links.openExternalInNewTab === true) outAttrs.push(`target="_blank"`);
       if (stampedRel) outAttrs.push(`rel="${escAttr(stampedRel)}"`);
+      for (const [n, v] of hostAttrs) {
+        if (!outAttrs.some((a) => a === n || a.startsWith(`${n}=`))) outAttrs.push(`${n}="${escAttr(v)}"`);
+      }
     }
 
     if (tag === "img" && !hasValidSrc) {
@@ -1398,6 +1458,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       tag,
       outTag,
       svg: tag === "svg",
+      ...(outAttrs.includes("hidden") ? { hides: "hidden" as const } : tag === "details" && !outAttrs.includes("open") ? { hides: "details" as const } : {}),
+      ...(tag === "summary" && firstSummary() ? { summary: true } : {}),
       ...(headingMatch
         ? { heading: { level: Number(headingMatch[1]) as 1 | 2 | 3 | 4 | 5 | 6, ...(idForHeading ? { id: idForHeading } : {}), text: "" } }
         : {}),
