@@ -53,8 +53,7 @@ if git diff --cached --quiet; then
   echo "release: nothing changed since the last release."
   exit 0
 fi
-git -c user.name="$(git -C "$SRC_DIR" config user.name)" -c user.email="$(git -C "$SRC_DIR" config user.email)" \
-  commit -q -m "release: built from $SRC"
+git commit -q -m "release: built from $SRC"
 NEW=$(git rev-parse --short HEAD)
 
 if [ "$PUSH" = 1 ]; then
