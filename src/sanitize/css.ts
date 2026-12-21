@@ -142,6 +142,9 @@ const IMAGE_SET_FUNCTIONS = words("image-set -webkit-image-set");
 /** Properties where url() and image-set() may appear when urlsOnlyInImageProperties is on. */
 const IMAGE_PROPERTIES = words(`background background-image list-style list-style-image border-image border-image-source
   mask mask-image -webkit-mask -webkit-mask-image`);
+/** Properties that may point at an SVG part of the page itself: url(#gradient). */
+const SVG_REFERENCE_PROPERTIES = words("fill stroke clip-path filter");
+const PAGE_REFERENCE_RE = /^#[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;
 /** counter() / counters() styles that draw digits or bullets, never words. */
 const COUNTER_STYLES = words(`decimal decimal-leading-zero lower-roman upper-roman lower-alpha upper-alpha lower-latin
   upper-latin lower-greek disc circle square none`);
@@ -376,7 +379,7 @@ function validateUrl<TContext>(urlStr: string, node: PlainNode, s: SanitizerCtx<
     s.err(node, "url-not-allowed", { url: trimmed, reason: "empty URL" });
     return null;
   }
-  if (/^#[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(trimmed)) return trimmed;
+  if (PAGE_REFERENCE_RE.test(trimmed)) return trimmed;
   if (/^(?:javascript|vbscript|data):/i.test(trimmed)) {
     s.err(node, "url-not-allowed", { url: trimmed.slice(0, 40), reason: "unsafe scheme" });
     return null;
@@ -527,7 +530,7 @@ function checkValueNodes<TContext>(
       continue;
     }
     if (n.type === "Url") {
-      if (!opts.allowUrl) {
+      if (!opts.allowUrl && !(SVG_REFERENCE_PROPERTIES.has(prop) && PAGE_REFERENCE_RE.test(String(n.value ?? "").trim()))) {
         s.err(n, "url-not-allowed", { url: String(n.value ?? ""), reason: "urls are not allowed here" });
         return false;
       }

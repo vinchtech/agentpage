@@ -52,6 +52,9 @@ describe("sanitizeCss", () => {
       .c{-webkit-background-clip:text;-webkit-text-fill-color:transparent}
       .d{-webkit-mask:var(--shape);mask:var(--shape)} .e:checked,.e[disabled]{color:red}`;
     expect(sanitizeCss(css, shadowSpec).errors).toEqual([]);
+    expect(sanitizeCss(".a{fill:url(#sky);stroke:url(#sky);clip-path:url(#cut);filter:url(#blur)}", shadowSpec).errors).toEqual([]);
+    expect(sanitizeCss(".a{fill:url(/media/x.svg);filter:url(https://evil.test/f.svg#x)}", shadowSpec).errors).toHaveLength(2);
+    expect(sanitizeCss(".ship-vote{clip-path:url(#cut)}", shadowSpec).errors).toHaveLength(1);
     const outside = sanitizeCss(".a{-webkit-mask-image:url(https://evil.test/x.png);border-image-source:url(https://evil.test/x.png)}", shadowSpec);
     expect(outside.errors).toHaveLength(2);
     expect(outside.css).not.toContain("evil.test");
