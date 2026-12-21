@@ -103,7 +103,20 @@ After committing a change on `main`, run `pnpm release`. It typechecks, tests, b
 pnpm typecheck
 pnpm build
 pnpm test
+pnpm playground
 ```
+
+### Playground
+
+`pnpm playground` builds agentpage and starts a made-up site at `http://localhost:4400` that uses it as an app would. It has no brand, keeps everything in memory, and is not part of the released package.
+
+- **Pages** and **Editor**: change a page's HTML and CSS and see the result and the diagnostics as you type.
+- **Mock chat**: the `ui://` viewer in a chat column, with switches for full screen, limited height, narrow and dark.
+- **Behaviours**: every behaviour with a small sample.
+- **Guide**: what an agent reads.
+- **MCP server** at `/mcp`: connect an agent and let it preview and publish.
+
+It has no sign-in, so it only listens on this computer. `PORT`, `HOST` and `PUBLIC_URL` (the address you open it at) change that. After changing `src/`, restart it.
 
 ## License
 
