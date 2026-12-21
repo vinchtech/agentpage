@@ -1,0 +1,172 @@
+import { z } from "zod";
+import { type DesignDraft } from "../edits/index.js";
+import { type IssueFormatter } from "../i18n/index.js";
+import { type RenderPageOptions, type RenderPageResult } from "../render/index.js";
+import { type PageSpec } from "../spec/index.js";
+import { type DesignGuideOptions } from "./guide.js";
+import { type DesignToolNames } from "./names.js";
+export type DesignFields = Record<string, unknown>;
+export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove";
+/** Where a draft came from, so hooks can tell a straight promotion from new content. */
+export type DraftSource = "full" | "from_preview" | "from_live";
+export interface StoredLiveDesign<TFields extends DesignFields = DesignFields> {
+    draft: DesignDraft<TFields>;
+    url: string;
+    updatedAt?: string;
+}
+export interface StoredPreviewDesign<TFields extends DesignFields = DesignFields> {
+    id: string;
+    /** The target this preview belongs to; promotion to another target is refused. */
+    target: string;
+    draft: DesignDraft<TFields>;
+    url: string;
+    expiresAt?: string;
+    /** Live URL once published (the preview page redirects there). */
+    publishedUrl?: string;
+    /** Whether the preview passed `verifyChallenge` when it was made (default treated as true). */
+    verified?: boolean;
+}
+export type ResolveContextResult<TContext> = {
+    ok: true;
+    context: TContext;
+} | {
+    ok: false;
+    status: "not_found" | "forbidden" | "unauthenticated";
+    message?: string;
+};
+export interface ChallengeInput {
+    token?: string;
+    answer?: string;
+}
+export type ChallengeResult = {
+    ok: true;
+} | {
+    ok: false;
+    code: string;
+    message: string;
+};
+export type ModerationResult = {
+    ok: true;
+    notes?: readonly string[];
+} | {
+    ok: false;
+    reason: string;
+    issues?: readonly unknown[];
+};
+export interface HookInfo {
+    operation: DesignOperation;
+    source: DraftSource;
+    /** True when the draft is an unedited stored preview being promoted. */
+    unedited: boolean;
+    previewId?: string;
+}
+export interface SaveMeta extends HookInfo {
+    verified: boolean;
+}
+/** Callbacks each host implements; everything else is shared. */
+export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields> {
+    /** Authenticate the caller and load the target's context (used for slots, links and media rules). */
+    resolveContext(target: string, caller: TCaller, operation: DesignOperation): Promise<ResolveContextResult<TContext>> | ResolveContextResult<TContext>;
+    getLive(target: string, ctx: TContext): Promise<StoredLiveDesign<TFields> | null> | StoredLiveDesign<TFields> | null;
+    saveLive(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{
+        url: string;
+    }> | {
+        url: string;
+    };
+    removeLive?(target: string, ctx: TContext): Promise<boolean | void> | boolean | void;
+    getPreview(previewId: string, ctx: TContext): Promise<StoredPreviewDesign<TFields> | null> | StoredPreviewDesign<TFields> | null;
+    savePreview(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{
+        id: string;
+        url: string;
+        expiresAt?: string;
+    }> | {
+        id: string;
+        url: string;
+        expiresAt?: string;
+    };
+    /** Record that a preview was published so its open tab redirects to `liveUrl`. */
+    markPreviewPublished?(previewId: string, liveUrl: string, ctx: TContext): Promise<void> | void;
+    /** Reverse CAPTCHA / agent verification. Skipped when promoting an unedited, verified preview. */
+    verifyChallenge?(input: ChallengeInput, ctx: TContext, info: HookInfo): Promise<ChallengeResult> | ChallengeResult;
+    /** Moderation / AI design review before going live. */
+    beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
+    /** Validate host-specific `fields`; return field-path -> message errors. */
+    validateFields?(fields: TFields | undefined, ctx: TContext): Promise<Record<string, string>> | Record<string, string>;
+    /** Render options (slot resolver, icons, fonts, base CSS) for previews and publishing. */
+    renderOptions?(ctx: TContext): Omit<RenderPageOptions<TContext>, "context">;
+}
+export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>> {
+    /** Override individual tool names. */
+    toolNames?: Partial<DesignToolNames>;
+    /** Prefix for default tool names (e.g. `listing_` -> `listing_preview_design`). */
+    toolPrefix?: string;
+    /** Name of the target argument (default `target`). */
+    targetField?: string;
+    /** Description of the target argument (e.g. "Listing id (lst_...) or slug"). */
+    targetDescription?: string;
+    /** Human noun for descriptions (default "page"). */
+    noun?: string;
+    /** Options passed to `buildDesignGuide`. */
+    guide?: Omit<DesignGuideOptions<TContext>, "toolNames" | "toolPrefix" | "targetField" | "context">;
+    /** Schema for host `fields` (default: any JSON object). */
+    fieldsSchema?: z.ZodTypeAny;
+    /** Locale formatter for diagnostics. */
+    formatter?: IssueFormatter;
+    /** Accept challenge_token / challenge_answer arguments (default: when adapter.verifyChallenge exists). */
+    challengeArgs?: boolean;
+    /** Extra `_meta` per tool name (e.g. MCP App `ui.resourceUri` from `toolUiMeta`). */
+    toolMeta?: Partial<Record<keyof DesignToolNames, Record<string, unknown>>>;
+}
+export interface ToolAnnotations {
+    title?: string;
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+}
+export type DesignToolStatus = "ok" | "invalid" | "not_found" | "forbidden" | "unauthenticated" | "challenge_failed" | "blocked";
+export interface DesignToolResult {
+    status: DesignToolStatus;
+    [key: string]: unknown;
+}
+export interface DesignMcpTool<TCaller = unknown> {
+    /** Which standard tool this is (`view` for the app-only viewer tool). */
+    key: keyof DesignToolNames | "view";
+    name: string;
+    title: string;
+    description: string;
+    annotations: ToolAnnotations;
+    inputSchema: z.ZodObject<z.ZodRawShape>;
+    _meta?: Record<string, unknown>;
+    run(input: unknown, caller: TCaller): Promise<DesignToolResult>;
+}
+/** MCP `CallToolResult` shape (structural, no SDK import). */
+export interface CallToolResultLike {
+    content: {
+        type: "text";
+        text: string;
+    }[];
+    structuredContent?: Record<string, unknown>;
+    isError?: boolean;
+    [key: string]: unknown;
+}
+/** Convert a tool result to an MCP `CallToolResult`. */
+export declare function toCallToolResult(result: DesignToolResult): CallToolResultLike;
+/** Create the standard design tools for a spec and host adapter. */
+export declare function createDesignMcpTools<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields>(spec: PageSpec<TContext>, adapter: DesignHostAdapter<TContext, TCaller, TFields>, options?: CreateDesignMcpToolsOptions<TContext>): DesignMcpTool<TCaller>[];
+/** Minimal structural MCP server interface (`@modelcontextprotocol/server` McpServer satisfies it). */
+export interface McpServerLike {
+    registerTool(name: string, config: {
+        title?: string;
+        description?: string;
+        inputSchema?: unknown;
+        annotations?: ToolAnnotations;
+        _meta?: Record<string, unknown>;
+    }, handler: (args: unknown, extra: unknown) => Promise<CallToolResultLike>): unknown;
+}
+/**
+ * Register design tools on an MCP server. `getCaller(extra)` maps the request (auth info, session) to the caller
+ * passed to the adapter. Unexpected errors become a short `try_again_later` result and go to `onError`.
+ */
+export declare function registerDesignMcpTools<TCaller>(server: McpServerLike, tools: readonly DesignMcpTool<TCaller>[], getCaller: (extra: unknown) => TCaller, onError?: (err: unknown, toolName: string) => void): void;
+//# sourceMappingURL=tools.d.ts.map

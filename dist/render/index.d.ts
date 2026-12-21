@@ -1,0 +1,96 @@
+import type { BehaviourBundle } from "../behaviours/manifest.js";
+import type { Issue, IssueFormatter } from "../i18n/index.js";
+import { type DesignPart, type IconUse, type SlotUse, type TocEntry } from "../sanitize/index.js";
+import type { PageSpec, SlotFallback } from "../spec/index.js";
+export interface RenderPageInput {
+    html: string | null | undefined;
+    css?: string | null | undefined;
+    /** Author CSS shared by several pages (a shop's or site's own style): sanitised like `css` and placed before it. */
+    sharedCss?: string | null | undefined;
+    fonts?: readonly string[];
+    /** Optional host/theme CSS custom properties applied on `:host` (shadow-dom) or `.${scopeClass}` (scoped-css). */
+    themeVars?: Readonly<Record<string, string>>;
+    lang?: string;
+    theme?: "light" | "dark";
+}
+export type SlotResolutionMap = Map<SlotUse, string> | Record<string, string>;
+export interface RenderPageOptions<TContext = Record<string, unknown>> {
+    context?: TContext;
+    /** Override root/scope class (e.g. `c-site` vs `c-post` in scoped-css mode). */
+    scopeClass?: string;
+    /** Batched slot resolver invoked once per render with all validated slot uses. */
+    resolveSlots?: (uses: readonly SlotUse[], ctx: TContext) => Promise<SlotResolutionMap> | SlotResolutionMap;
+    /** Trusted HTML for a slot with `fallback` that the author left out; it goes above or below the page, inside its root. */
+    renderFallback?: (slotName: string, ctx: TContext) => string;
+    /** Render an allowlisted icon use to safe SVG HTML. */
+    renderIcon?: (icon: IconUse) => string;
+    /** Generate trusted `@font-face` CSS for the used font families. */
+    fontFaceCss?: (usedFonts: readonly string[]) => string;
+    /** Platform-owned base stylesheet emitted before author CSS inside the shadow root. */
+    baseCss?: string;
+    /** On a page about one item: its address, for `<a href="{url}">` (`links.itemHref`). */
+    itemHref?: string;
+    /** Optional text redaction/transform pass (e.g. blind candidate redaction in Derivite). */
+    transformText?: (text: string) => string;
+    /** Optional locale formatter for diagnostic issues (e.g. `nlFormatter`). */
+    formatter?: IssueFormatter;
+    /** Defense-in-depth re-sanitization during render (default true). */
+    reSanitize?: boolean;
+    /** Skip slot cardinality checks during render (default true for graceful degradation). */
+    skipCardinalityChecks?: boolean;
+}
+export interface OmittedFallbackSlot {
+    name: string;
+    fallback: Exclude<SlotFallback, "none">;
+}
+export interface RenderPageResult {
+    /** Final HTML fragment (Shadow DOM host wrapper in shadow-dom mode, or scoped container in scoped-css mode). */
+    html: string;
+    /** Trusted `@font-face` CSS for the used fonts (shadow-dom mode places it in a `<style>` before the host). */
+    fontCss: string;
+    /** Sanitized stylesheet (without `<style>` tags). Useful for scoped-css hosts emitting `<style>` in `<head>`. */
+    css: string;
+    /** Inner body HTML with slots/icons expanded (no host wrapper). */
+    bodyHtml: string;
+    /** Set of slot names present in the author HTML. */
+    placedSlots: Set<string>;
+    /** Optional slots declaring `fallback: "above" | "below"` that were omitted by the author. */
+    omittedFallbackSlots: OmittedFallbackSlot[];
+    usedBehaviours: string[];
+    usedBundles: BehaviourBundle[];
+    usedFonts: string[];
+    usedIcons: IconUse[];
+    text: string;
+    toc: TocEntry[];
+    portableHtml: string;
+    errors: Issue[];
+    warnings: Issue[];
+    /** HTML-only errors (subset of `errors`). */
+    htmlErrors: Issue[];
+    /** CSS-only errors (subset of `errors`). */
+    cssErrors: Issue[];
+}
+/** Put an item's address in every `href="{url}"` of already sanitised HTML. */
+export declare function fillItemHref(html: string, href: string): string;
+export interface RenderTemplateOptions {
+    /** Trusted HTML for a slot inside the template, for this item. */
+    renderSlot: (use: SlotUse) => string;
+    renderIcon?: (icon: IconUse) => string;
+    /** This item's address, for `<a href="{url}">`. */
+    itemHref?: string;
+    /**
+     * Attributes for the item's element, such as `{ "data-b-tags": …, "data-b-sort-values": … }` so filter and sort work
+     * without the author writing them. They go on the template's root element; a template with several gets a `<div>`.
+     */
+    itemAttrs?: Readonly<Record<string, string>>;
+}
+/** One copy of a template slot's inner HTML, filled for one item. Call it per item from `resolveSlots`. */
+export declare function renderTemplate(template: readonly DesignPart[], options: RenderTemplateOptions): string;
+/** Render a page into Declarative Shadow DOM or scoped CSS HTML using one batched slot lookup. */
+export declare function renderPage<TContext = Record<string, unknown>>(spec: PageSpec<TContext>, input: RenderPageInput, options?: RenderPageOptions<TContext>): Promise<RenderPageResult>;
+/**
+ * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
+ * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
+ */
+export declare function behaviourScripts(bundles: readonly BehaviourBundle[], basePath?: string): string;
+//# sourceMappingURL=index.d.ts.map

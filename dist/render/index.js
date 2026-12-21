@@ -1,0 +1,206 @@
+import { escAttr, ITEM_HREF, sanitizeCss, sanitizeHtml, toPortableHtml, } from "../sanitize/index.js";
+import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
+const CUSTOM_PROP_NAME_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
+const UNSAFE_THEME_VALUE_RE = /<\/style|javascript\s*:|vbscript\s*:|expression\s*\(|-moz-binding|behavior\s*:/i;
+function serializeThemeVars(vars) {
+    if (!vars)
+        return "";
+    const decls = [];
+    for (const [name, value] of Object.entries(vars)) {
+        if (!CUSTOM_PROP_NAME_RE.test(name))
+            continue;
+        if (value.length > 500 || UNSAFE_THEME_VALUE_RE.test(value))
+            continue;
+        decls.push(`${name}:${value.replace(/</g, String.raw `\3c `)}`);
+    }
+    return decls.join(";");
+}
+function escStyleTag(css) {
+    return css.replace(/<\/style/gi, String.raw `\3c /style`).replace(/</g, String.raw `\3c `);
+}
+function lookupSlotHtml(resolved, use, index) {
+    if (resolved instanceof Map) {
+        return resolved.get(use) ?? "";
+    }
+    return resolved[`${use.name}#${index}`] ?? resolved[use.name] ?? "";
+}
+const ITEM_HREF_ATTR = `href="${ITEM_HREF}"`;
+/** Put an item's address in every `href="{url}"` of already sanitised HTML. */
+export function fillItemHref(html, href) {
+    return html.split(ITEM_HREF_ATTR).join(`href="${escAttr(href)}"`);
+}
+const TAG_RE = /<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|[^">])*)>/g;
+const VOID_TAGS = new Set(["area", "br", "col", "hr", "img", "input", "source", "track", "wbr"]);
+/** Whether generated (balanced) HTML parts are exactly one element, with nothing beside it. */
+function hasSingleRoot(template) {
+    let depth = 0;
+    let roots = 0;
+    for (const p of template) {
+        if (p.kind !== "html") {
+            if (depth === 0)
+                return false;
+            continue;
+        }
+        let from = 0;
+        for (const m of p.html.matchAll(TAG_RE)) {
+            if (depth === 0 && p.html.slice(from, m.index).trim())
+                return false;
+            from = m.index + m[0].length;
+            if (m[1])
+                depth--;
+            else {
+                if (depth === 0)
+                    roots++;
+                if (!VOID_TAGS.has(m[2].toLowerCase()) && !m[3].endsWith("/"))
+                    depth++;
+            }
+        }
+        if (depth === 0 && p.html.slice(from).trim())
+            return false;
+    }
+    return roots === 1;
+}
+/** One copy of a template slot's inner HTML, filled for one item. Call it per item from `resolveSlots`. */
+export function renderTemplate(template, options) {
+    const html = template
+        .map((p) => {
+        if (p.kind === "icon")
+            return options.renderIcon?.(p.icon) ?? "";
+        if (p.kind === "slot")
+            return options.renderSlot(p.slot);
+        return options.itemHref === undefined ? p.html : fillItemHref(p.html, options.itemHref);
+    })
+        .join("");
+    if (!options.itemAttrs)
+        return html;
+    const attrs = Object.entries(options.itemAttrs).map(([k, v]) => ` ${k}="${escAttr(v)}"`).join("");
+    return hasSingleRoot(template) ? html.replace(/<[a-zA-Z][\w-]*/, (tag) => `${tag}${attrs}`) : `<div${attrs}>${html}</div>`;
+}
+/** Render a page into Declarative Shadow DOM or scoped CSS HTML using one batched slot lookup. */
+export async function renderPage(spec, input, options = {}) {
+    const ctx = (options.context ?? {});
+    const scopeClass = options.scopeClass ?? spec.rootClass;
+    const h = sanitizeHtml(input.html, spec, {
+        context: ctx,
+        transformText: options.transformText,
+        formatter: options.formatter,
+        skipCardinalityChecks: options.skipCardinalityChecks ?? true,
+    });
+    const c = sanitizeCss(input.css, spec, {
+        context: ctx,
+        scopeClass,
+        formatter: options.formatter,
+    });
+    // Its problems were reported when it was saved; here it is only cleaned.
+    const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
+    // Batch-resolve all slots once per render
+    const resolved = h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx) : new Map();
+    const placedSlots = new Set();
+    const bodyChunks = [];
+    let slotCursor = 0;
+    for (const part of h.parts) {
+        if (part.kind === "html") {
+            bodyChunks.push(options.itemHref === undefined ? part.html : fillItemHref(part.html, options.itemHref));
+        }
+        else if (part.kind === "icon") {
+            bodyChunks.push(options.renderIcon ? options.renderIcon(part.icon) : "");
+        }
+        else {
+            const use = part.slot;
+            const idx = slotCursor++;
+            placedSlots.add(use.name);
+            const slotHtml = lookupSlotHtml(resolved, use, idx);
+            const def = spec.slots[use.name];
+            if (def?.interactive === "htmx") {
+                const cls = use.classes ? `ap-slot-live ${use.classes}` : "ap-slot-live";
+                const idAttr = use.id ? ` id="${escAttr(use.id)}"` : "";
+                bodyChunks.push(`<div class="${escAttr(cls)}" data-slot-live="true"${idAttr}>${slotHtml}</div>`);
+            }
+            else {
+                bodyChunks.push(slotHtml);
+            }
+        }
+    }
+    const omittedFallbackSlots = [];
+    for (const [name, def] of Object.entries(spec.slots)) {
+        if (def.fallback && def.fallback !== "none" && !placedSlots.has(name)) {
+            omittedFallbackSlots.push({ name, fallback: def.fallback });
+        }
+    }
+    // Merge declared fonts + CSS-detected fonts (preserving order, deduped case-insensitively)
+    const usedFonts = [];
+    const seenFonts = new Set();
+    for (const f of [...(input.fonts ?? []), ...shared.usedFonts, ...c.usedFonts, ...h.usedFonts]) {
+        const key = f.toLowerCase();
+        if (!seenFonts.has(key)) {
+            seenFonts.add(key);
+            usedFonts.push(f);
+        }
+    }
+    // Theme values go through the same CSS sanitizer as the author's CSS (no url() to elsewhere, no
+    // unknown host variables), so a stored theme can never carry more than the page CSS may.
+    const themeDecl = serializeThemeVars(input.themeVars);
+    const themeRule = themeDecl
+        ? sanitizeCss(`:host{${themeDecl}}`, spec, { context: ctx, scopeClass, formatter: options.formatter }).css
+        : "";
+    const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
+    const fullCss = [options.baseCss ?? "", themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
+    if (options.renderFallback) {
+        const at = (side) => omittedFallbackSlots.filter((s) => s.fallback === side).map((s) => options.renderFallback(s.name, ctx));
+        bodyChunks.unshift(...at("above"));
+        bodyChunks.push(...at("below"));
+    }
+    const bodyHtml = bodyChunks.join("");
+    const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
+    const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";
+    const rootDiv = `<div class="${escAttr(scopeClass)}"${langAttr}${themeAttr}>${bodyHtml}</div>`;
+    let html;
+    if (spec.isolation === "shadow-dom") {
+        const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleTag(options.baseCss)}</style>` : "";
+        const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleTag(themeRule)}</style>` : "";
+        const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleTag(fontCss)}</style>` : "";
+        const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
+        const sharedStyleTag = shared.css ? `<style data-ap-shared>${escStyleTag(shared.css)}</style>` : "";
+        const customStyleTag = c.css ? `<style data-ap-custom>${escStyleTag(c.css)}</style>` : "";
+        const bundlesAttr = h.usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(h.usedBundles.join(","))}"` : "";
+        html =
+            fontStyleTag +
+                `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
+                `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
+                `</div>`;
+    }
+    else {
+        html = rootDiv;
+    }
+    return {
+        html,
+        fontCss,
+        css: fullCss,
+        bodyHtml,
+        placedSlots,
+        omittedFallbackSlots,
+        usedBehaviours: h.usedBehaviours,
+        usedBundles: h.usedBundles,
+        usedFonts,
+        usedIcons: h.icons,
+        text: h.text,
+        toc: h.toc,
+        portableHtml: toPortableHtml(h.parts),
+        errors: [...h.errors, ...c.errors],
+        warnings: [...h.warnings, ...c.warnings],
+        htmlErrors: h.errors,
+        cssErrors: c.errors,
+    };
+}
+/**
+ * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
+ * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
+ */
+export function behaviourScripts(bundles, basePath = "/js") {
+    if (!bundles.length)
+        return "";
+    const base = basePath.replace(/\/+$/, "");
+    const order = ["core", ...bundles.filter((b) => b !== "core")];
+    return order.map((b) => `<script src="${escAttr(`${base}/agentpage-${b}.js`)}" defer></script>`).join("\n");
+}
+//# sourceMappingURL=index.js.map

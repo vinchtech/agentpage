@@ -1,0 +1,92 @@
+import { type BehaviourBundle } from "../behaviours/manifest.js";
+import { type Issue, type IssueFormatter } from "../i18n/index.js";
+import { type PageSpec } from "../spec/index.js";
+import { type VideoEmbed } from "./video.js";
+export interface IconUse {
+    set: string;
+    name: string;
+    /** Optional size: a pixel number (`20`) or a length (`1.5em`, `24px`, `50%`). */
+    size?: string;
+    label?: string;
+    classes?: string;
+    line: number;
+    column: number;
+}
+export interface SlotUse {
+    name: string;
+    id?: string;
+    classes?: string;
+    attrs: Record<string, string>;
+    innerText?: string;
+    /** For a template slot (`SlotDef.template`): the author's sanitised HTML, to repeat per item. Absent when empty. */
+    template?: DesignPart[];
+    /** For a template slot: its own behaviour attributes, checked and escaped (` data-b-carousel="loop"`), to write on the host's list element. */
+    behaviours?: string;
+    line: number;
+    column: number;
+}
+/** The one placeholder an author may write as a whole `href` where `links.itemHref` allows it. */
+export declare const ITEM_HREF = "{url}";
+export type DesignPart = {
+    kind: "html";
+    html: string;
+} | {
+    kind: "icon";
+    icon: IconUse;
+} | {
+    kind: "slot";
+    slot: SlotUse;
+};
+export interface TocEntry {
+    level: 1 | 2 | 3 | 4 | 5 | 6;
+    id?: string;
+    text: string;
+}
+export interface SanitizeHtmlOptions<TContext = Record<string, unknown>> {
+    context?: TContext;
+    /** Optional text redaction/transform applied to text nodes, alt/title/aria-label, toc, and extracted text. */
+    transformText?: (text: string) => string;
+    /** Optional issue message formatter (e.g. `nlFormatter`). */
+    formatter?: IssueFormatter;
+    /** Skip slot cardinality checks (e.g. during render-time defense-in-depth re-sanitization). */
+    skipCardinalityChecks?: boolean;
+}
+export interface AnchorUse {
+    href: string;
+    /** The link's message attribute, whitespace collapsed ("" when absent). */
+    message: string;
+    line: number;
+    column: number;
+}
+export interface SanitizeHtmlResult {
+    parts: DesignPart[];
+    /** Concatenated HTML of `html` parts only (useful for previews and tests without slots). */
+    html: string;
+    errors: Issue[];
+    warnings: Issue[];
+    /** The slots of the page itself; slots inside a template are in that slot's `template`. */
+    slots: SlotUse[];
+    icons: IconUse[];
+    links: string[];
+    /** Uses of anchors declared with a `messageAttr` (e.g. every `#contact` link), in order, with their messages. */
+    anchors: AnchorUse[];
+    videos: VideoEmbed[];
+    media: string[];
+    usedBehaviours: string[];
+    /** Font families named in inline `style` attributes. */
+    usedFonts: string[];
+    usedBundles: BehaviourBundle[];
+    h1Count: number;
+    text: string;
+    toc: TocEntry[];
+}
+export declare const ALLOWED_HTML_ELEMENTS: readonly string[];
+export declare const ALLOWED_SVG_ELEMENTS: readonly string[];
+export declare function decodeEntities(s: string): string;
+export declare const escText: (s: string) => string;
+export declare const escAttr: (s: string) => string;
+/** Strip classes, data-*, icons, and slot markers for RSS / llms.txt portable output. */
+export declare function toPortableHtml(parts: readonly DesignPart[]): string;
+/** Sanitize author HTML according to the given `PageSpec`. */
+export declare function sanitizeHtml<TContext = Record<string, unknown>>(input: string | null | undefined, spec: PageSpec<TContext>, options?: SanitizeHtmlOptions<TContext>): SanitizeHtmlResult;
+//# sourceMappingURL=html.d.ts.map
