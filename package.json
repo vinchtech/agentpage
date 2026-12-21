@@ -75,7 +75,8 @@
     "typecheck": "tsc --noEmit",
     "build:bundles": "node scripts/build-bundles.mjs",
     "build": "tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "css-tree": "^3.2.1",
