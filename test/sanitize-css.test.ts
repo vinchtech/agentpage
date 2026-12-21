@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BEHAVIOUR_BUNDLES, BEHAVIOUR_NAMES, behaviourStateAttrs } from "../src/behaviours/manifest.js";
 import { sanitizeCss, sanitizeInlineStyle } from "../src/sanitize/css.js";
 import { definePageSpec } from "../src/spec/index.js";
 
@@ -253,5 +255,37 @@ describe("fonts named in theme variables", () => {
     const r = sanitizeCss("code{font-family:ui-monospace,SFMono-Regular,Menlo,'Courier New',monospace} p{font-family:Inter,Georgia}", definePageSpec({ name: "stack", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } }, slots: {}, fonts: { allowedFamilies: new Set(["Inter"]) } }));
     expect(r.errors).toEqual([]);
     expect(r.usedFonts).toEqual(["Inter"]);
+  });
+});
+
+describe("behaviour state attributes", () => {
+  const make = (enabledBehaviours: string[]) =>
+    definePageSpec({ name: "states", isolation: "shadow-dom", enabledBehaviours, links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } } });
+
+  it("may be tested in selectors when their behaviour is enabled", () => {
+    const css = `.r[data-revealed] { opacity: 1; } .box[data-theme-active="dark"] { color: white; }`;
+    const ok = sanitizeCss(css, make(["reveal", "theme"]));
+    expect(ok.errors).toEqual([]);
+    expect(ok.css).toContain(".r[data-revealed]");
+    expect(ok.css).toContain("data-theme-active");
+    expect(sanitizeCss(css, make(["tabs"])).errors.map((e) => e.code)).toEqual(["selector-attr", "selector-attr"]);
+    expect(sanitizeCss(`[data-secret] { color: red; }`, make(["reveal"])).errors.map((e) => e.code)).toEqual(["selector-attr"]);
+  });
+
+  it("are listed for everything the bundles write", () => {
+    const listed = behaviourStateAttrs(BEHAVIOUR_NAMES);
+    const written = new Set<string>();
+    for (const bundle of BEHAVIOUR_BUNDLES) {
+      const code = readFileSync(new URL(`../src/behaviours/bundles/${bundle}.ts`, import.meta.url), "utf8");
+      for (const m of code.matchAll(/(?:setAttribute|toggleAttribute)\("data-([a-z-]+)"/g)) written.add(m[1]!);
+    }
+    written.delete("theme"); // goes on the host element, which the page's CSS cannot select: data-theme-active is for the page
+    expect([...listed].sort()).toEqual([...written].sort());
+  });
+
+  it("cannot be used to hide a protected slot", () => {
+    const r = sanitizeCss(`.x[data-copied] shop-vote { display: none; }`, shadowSpec);
+    expect(r.errors.length).toBeGreaterThan(0);
+    expect(r.css).not.toContain("display:none");
   });
 });

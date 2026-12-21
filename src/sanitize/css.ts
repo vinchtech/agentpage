@@ -19,6 +19,7 @@ import generate from "css-tree/generator";
 import convertor from "css-tree/convertor";
 import type { CssNode, CssNodePlain } from "css-tree";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
+import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
@@ -318,6 +319,7 @@ function makeCtx<TContext>(
   for (const tag of spec.slotTagToName.keys()) allowedElements.add(tag);
   allowedElements.add(spec.slotTag);
   allowedElements.add(spec.iconTag);
+  const stateAttrs = new Set([...behaviourStateAttrs(spec.enabledBehaviours)].map((a) => `data-${a}`));
 
   const s: SanitizerCtx<TContext> = {
     spec,
@@ -343,7 +345,7 @@ function makeCtx<TContext>(
     attrNameOk: (name: string) =>
       spec.css.attributeSelectorNames
         ? spec.css.attributeSelectorNames.test(name)
-        : SAFE_ATTR_SELECTOR_RE.test(name) || (name.startsWith(`data-${spec.behaviourPrefix}-`) && /^[a-z-]{2,30}$/.test(name.slice(spec.behaviourPrefix.length + 6))),
+        : SAFE_ATTR_SELECTOR_RE.test(name) || stateAttrs.has(name) || (name.startsWith(`data-${spec.behaviourPrefix}-`) && /^[a-z-]{2,30}$/.test(name.slice(spec.behaviourPrefix.length + 6))),
     positions: ALLOWED_POSITIONS,
     err(node, code, params) {
       if (this.errors.length >= DEFAULTS.errors) {

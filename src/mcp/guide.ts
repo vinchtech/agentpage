@@ -72,6 +72,8 @@ export interface GuideBehaviour {
   name: string;
   description: string;
   childAttributes: string[];
+  /** Attributes the behaviour writes itself while it runs: for CSS selectors, not for the HTML. */
+  stateAttributes?: string[];
 }
 
 export interface DesignGuide {
@@ -211,12 +213,14 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
   return out;
 }
 
-function behaviourEntry(prefix: string, name: string, description: string, childAttrs: readonly string[] = []): GuideBehaviour {
+function behaviourEntry(prefix: string, name: string, description: string, childAttrs: readonly string[] = [], stateAttrs: readonly string[] = []): GuideBehaviour {
   return {
     attribute: `data-${prefix}-${name}`,
     name,
     description,
-    childAttributes: childAttrs.map((a) => `data-${prefix}-${a}`),
+    // Some states are accepted as child attributes too, but writing them in the HTML does nothing.
+    childAttributes: childAttrs.filter((a) => !stateAttrs.includes(a)).map((a) => `data-${prefix}-${a}`),
+    ...(stateAttrs.length ? { stateAttributes: stateAttrs.map((a) => `data-${a}`) } : {}),
   };
 }
 
@@ -227,7 +231,7 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
     const list: GuideBehaviour[] = [];
     for (const def of Object.values(BEHAVIOUR_CATALOG) as BehaviourDefinition[]) {
       if (def.bundle !== bundle || !spec.enabledBehaviours.has(def.name)) continue;
-      list.push(behaviourEntry(prefix, def.name, def.description, def.childAttrs));
+      list.push(behaviourEntry(prefix, def.name, def.description, def.childAttrs, def.stateAttrs));
     }
     if (list.length > 0) bundles[bundle] = list;
   }
@@ -311,7 +315,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
   const allowed = [
     hooks
       ? `only the page's documented classes: every selector starts at one of them (${hooks.slice(0, 6).join(", ")}${hooks.length > 6 ? ", …" : ""}) or is :host; no ids, and [open] is the only attribute selector`
-      : `classes, ids, elements, the usual pseudo-classes (including :is(), :where(), :not()${css.allowHas === true ? " and :has()" : ""}) and attribute tests on data-${spec.behaviourPrefix}-*, aria-*, open, hidden, disabled, role, lang and dir`,
+      : `classes, ids, elements, the usual pseudo-classes (including :is(), :where(), :not()${css.allowHas === true ? " and :has()" : ""}) and attribute tests on data-${spec.behaviourPrefix}-*, a behaviour's stateAttributes, aria-*, open, hidden, disabled, role, lang and dir`,
     "::before, ::after, ::marker, ::placeholder, ::first-line, ::first-letter, ::selection",
     "@media, @supports and @keyframes",
     ...(spec.css.allowContainerQueries ? ["@container with container-type / container-name"] : []),
@@ -485,7 +489,8 @@ export function designGuideToMarkdown(guide: DesignGuide): string {
     lines.push(`### ${bundle}`, "");
     for (const b of list ?? []) {
       const kids = b.childAttributes.length ? ` Parts: ${b.childAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
-      lines.push(`- \`${b.attribute}\`: ${b.description}${kids}`);
+      const states = b.stateAttributes?.length ? ` Sets, for your CSS: ${b.stateAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
+      lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${states}`);
     }
     lines.push("");
   }

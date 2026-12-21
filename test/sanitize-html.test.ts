@@ -290,6 +290,17 @@ describe("icon size and behaviour child attributes", () => {
     expect(bad.icons[0]?.size).toBeUndefined();
   });
 
+  it("takes ordinary text in behaviour values, but no markup, escapes or invisible characters", () => {
+    const spec = definePageSpec({ name: "values", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } } });
+    const errors = (value: string) => sanitizeHtml(`<h1>x</h1><p data-b-typewriter="${value}">x</p>`, spec).errors.map((e) => e.code);
+    for (const ok of ["currency: €", "Ready? Go!", "Café crème|größer", "2 + 2 = 4 & more", "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?rel=0", "日本語"]) {
+      expect(errors(ok), ok).toEqual([]);
+    }
+    for (const bad of ["&lt;img&gt;", "a\\3c b", "{url}", "`x`", "a\u202eb", "a\u200bb", "x".repeat(301)]) {
+      expect(errors(bad), bad).toEqual(["behaviour-value-invalid"]);
+    }
+  });
+
   it("allows child attributes only for enabled behaviours", () => {
     const r = sanitizeHtml(`<div data-dv-lens="systems" data-dv-tab="a" data-dv-panel="b">x</div>`, minimal);
     expect(r.html).toContain('data-dv-lens="systems"');

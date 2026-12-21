@@ -11,6 +11,8 @@ export interface BehaviourDefinition {
   readonly description: string;
   readonly childAttrs?: readonly string[];
   readonly labelAttrs?: readonly string[];
+  /** Plain `data-<name>` attributes the runtime writes while it runs, for the page's CSS to react to. */
+  readonly stateAttrs?: readonly string[];
 }
 
 export const BEHAVIOUR_CATALOG = {
@@ -33,18 +35,21 @@ export const BEHAVIOUR_CATALOG = {
     description: "Read-more / collapse-long-content toggle.",
     childAttrs: ["label-on", "label-off", "expanded"],
     labelAttrs: ["label-on", "label-off"],
+    stateAttrs: ["expanded"],
   },
   switch: {
     name: "switch",
     bundle: "core",
     description: "Multi-state switcher (e.g. monthly/yearly pricing or mode toggles) with conditional visibility.",
     childAttrs: ["switch-to", "when", "toggle-target", "open"],
+    stateAttrs: ["state", "when-active", "open"],
   },
   drawer: {
     name: "drawer",
     bundle: "core",
     description: "Accessible overlay dialog or slide-over sheet.",
     childAttrs: ["drawer-trigger", "drawer-close", "open"],
+    stateAttrs: ["open"],
   },
   filter: {
     name: "filter",
@@ -63,6 +68,7 @@ export const BEHAVIOUR_CATALOG = {
     bundle: "core",
     description: "Click-to-copy text (data-copy-text or nearest <code>/<pre>) with copied feedback state.",
     childAttrs: ["copy-text", "copied"],
+    stateAttrs: ["copied"],
   },
   share: {
     name: "share",
@@ -70,18 +76,21 @@ export const BEHAVIOUR_CATALOG = {
     description: "Native Web Share API trigger with copy-link fallback.",
     childAttrs: ["share-title", "share-text", "share-url"],
     labelAttrs: ["share-title", "share-text"],
+    stateAttrs: ["copied"],
   },
   theme: {
     name: "theme",
     bundle: "core",
     description: "Scoped light/dark theme toggle respecting prefers-color-scheme.",
     childAttrs: ["theme-toggle", "theme-active"],
+    stateAttrs: ["theme-active"],
   },
   estimate: {
     name: "estimate",
     bundle: "core",
     description: "Declarative scope/price estimator summing toggled options into a readout. Name the currency yourself, as in currency: € (none by default).",
     childAttrs: ["option", "total", "selected"],
+    stateAttrs: ["selected"],
   },
 
   // ---------- Bundle 2: media (8) ----------
@@ -90,6 +99,7 @@ export const BEHAVIOUR_CATALOG = {
     bundle: "media",
     description: "Swipeable horizontal carousel/gallery with prev/next controls, dots, optional thumbnails, and keyboard arrows.",
     childAttrs: ["slide"],
+    stateAttrs: ["slide-index"],
   },
   lightbox: {
     name: "lightbox",
@@ -113,6 +123,7 @@ export const BEHAVIOUR_CATALOG = {
     bundle: "media",
     description: "Hover/touch cross-fade to an alternate image or silent muted preview clip.",
     childAttrs: ["swapped"],
+    stateAttrs: ["swapped"],
   },
   "video-facade": {
     name: "video-facade",
@@ -133,6 +144,7 @@ export const BEHAVIOUR_CATALOG = {
     description: "Audited inline audio player or ambient sound toggle using verified media URLs.",
     childAttrs: ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off", "audio-playing"],
     labelAttrs: ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off"],
+    stateAttrs: ["audio-playing"],
   },
 
   // ---------- Bundle 3: motion (9) ----------
@@ -140,6 +152,7 @@ export const BEHAVIOUR_CATALOG = {
     name: "reveal",
     bundle: "motion",
     description: "IntersectionObserver entrance animations (up, fade, left, right, scale). Respects reduced motion.",
+    stateAttrs: ["revealed"],
   },
   "count-up": {
     name: "count-up",
@@ -177,12 +190,14 @@ export const BEHAVIOUR_CATALOG = {
     bundle: "motion",
     description: "Exposes pointer coordinates as CSS variables --mx and --my for radial glow effects.",
     childAttrs: ["pointer-active", "cursor"],
+    stateAttrs: ["pointer-active"],
   },
   countdown: {
     name: "countdown",
     bundle: "motion",
     description: "Live countdown timer to an ISO timestamp or launch date.",
     childAttrs: ["date"],
+    stateAttrs: ["ended"],
   },
 
   // ---------- Bundle 4: showcase (7) ----------
@@ -196,6 +211,7 @@ export const BEHAVIOUR_CATALOG = {
       "tour-sector", "tour-timer", "tour-voice-label", "tour-stage", "tour-error",
       "keyframes", "video-fallback", "video-still", "video-sync",
     ],
+    stateAttrs: ["active"],
   },
   sprite: {
     name: "sprite",
@@ -225,6 +241,7 @@ export const BEHAVIOUR_CATALOG = {
     name: "keys",
     bundle: "showcase",
     description: "Live <kbd> keyboard press visualizer highlighting pressed keys.",
+    stateAttrs: ["down"],
   },
   weather: {
     name: "weather",
@@ -248,6 +265,12 @@ export const BEHAVIOUR_CHILD_ATTRS: ReadonlySet<string> = new Set(
 export const BEHAVIOUR_LABEL_ATTRS: ReadonlySet<string> = new Set(
   Object.values(BEHAVIOUR_CATALOG).flatMap((b) => ("labelAttrs" in b ? b.labelAttrs : [])),
 );
+
+/** Names of the plain `data-*` state attributes the given behaviours write (see `stateAttrs`), without `data-`. */
+export function behaviourStateAttrs(behaviours: Iterable<string>): Set<string> {
+  const catalog = BEHAVIOUR_CATALOG as Record<string, BehaviourDefinition>;
+  return new Set([...behaviours].flatMap((name) => (Object.hasOwn(catalog, name) ? (catalog[name]!.stateAttrs ?? []) : [])));
+}
 
 /** A built-in behaviour's name in lower case, or null when there is no such behaviour. */
 export function resolveBehaviourName(rawName: string): BehaviourName | null {

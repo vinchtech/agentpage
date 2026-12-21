@@ -120,7 +120,7 @@ export const BEHAVIOUR_SAMPLES = {
     css: `.box{${card}background:#fff;color:#111}.box[data-theme-active="dark"]{background:#111;color:#fff}`,
   },
   estimate: {
-    html: `<div data-b-estimate="currency: EUR"><button type="button" data-b-option="250">Design</button> <button type="button" data-b-option="400">Build</button><p>Total: <strong data-b-total>0</strong></p></div>`,
+    html: `<div data-b-estimate="currency: €"><button type="button" data-b-option="250">Design</button> <button type="button" data-b-option="400">Build</button><p>Total: <strong data-b-total>0</strong></p></div>`,
     css: `[aria-pressed="true"]{outline:2px solid currentColor}`,
   },
   // media
@@ -180,7 +180,7 @@ export const BEHAVIOUR_SAMPLES = {
     css: `.s{border:1px solid #999}.bar{height:1rem;background:currentColor;transform-origin:left;transform:scaleX(var(--scroll-p))}`,
     tip: "Scroll the page.",
   },
-  typewriter: { html: `<p class="t" data-b-typewriter="Hello there|This types itself|Then starts again"></p>`, css: `.t{font-family:monospace;min-height:1.6em}` },
+  typewriter: { html: `<p class="t" data-b-typewriter="Hello there!|This types itself|Then starts again"></p>`, css: `.t{font-family:monospace;min-height:1.6em}` },
   tilt: { html: `<div class="c" data-b-tilt>Move your pointer over this card</div>`, css: `.c{${card}padding:2rem;transition:transform .1s}` },
   spotlight: {
     html: `<div class="g" data-b-spotlight>Move your pointer here</div>`,

@@ -20,13 +20,7 @@ describe("playground content", () => {
       expect(r.usedBehaviours, name).toContain(name);
       if (r.errors.length) refused[name] = r.errors.map((e) => e.message);
     }
-    // Known gap: the runtime sets these state attributes, but the CSS sanitizer refuses selectors on them.
-    expect(refused).toEqual({
-      copy: ["Attribute selector [data-copied] is not allowed."],
-      share: ["Attribute selector [data-copied] is not allowed."],
-      theme: ["Attribute selector [data-theme-active] is not allowed."],
-      reveal: ["Attribute selector [data-revealed] is not allowed."],
-    });
+    expect(refused).toEqual({});
   });
 
   it("starts with pages that pass and a draft that does not", async () => {
