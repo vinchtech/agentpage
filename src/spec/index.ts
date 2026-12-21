@@ -36,6 +36,17 @@ export interface SlotDef<TContext = Record<string, unknown>> {
   fallback?: SlotFallback;
   /** Interaction model. "htmx" wraps server-rendered HTML in `<div data-slot-live="true">`. */
   interactive?: SlotInteractiveMode;
+  /**
+   * Template slot: the author's HTML inside the tag is kept (sanitised like the rest of the page) as `SlotUse.template`,
+   * for the host to repeat once per item (a product, an event, …) with `renderTemplate`. Templates do not nest, and
+   * only slots with `needsItem` may be placed inside one.
+   */
+  template?: boolean;
+  /**
+   * Shows part of one item, so it only works where there is one: inside a template slot. A function decides per page
+   * whether that is required (return false on a page that is itself about one item, e.g. a product page).
+   */
+  needsItem?: boolean | ((ctx: TContext) => boolean);
   /** Human/LLM description for the MCP design guide. */
   description?: string;
   /** Documented CSS class hooks emitted by the host's slot renderer. */
@@ -71,6 +82,11 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   maxExternal?: number;
   /** Allow root-relative paths like `/roles/123` (default false). */
   allowRelativePaths?: boolean;
+  /**
+   * Allow `<a href="{url}">` as the link to the current item: inside a template slot, and on pages for which this
+   * returns true. The placeholder stays in the sanitised HTML; `renderTemplate` / `fillItemHref` put the address in.
+   */
+  itemHref?: boolean | ((ctx: TContext) => boolean);
   /** Allowed external hostnames (for "allowlist" policy). */
   allowedDomains?: readonly string[];
   /** Canonical external destination resolver for "single-destination" policy. */
@@ -280,6 +296,11 @@ export type PageSpec<TContext = Record<string, unknown>> = ResolvedPageSpec<TCon
 export function resolveSlotCardinality<TContext>(slot: SlotDef<TContext>, ctx: TContext): Cardinality {
   if (!slot.cardinality) return {};
   return typeof slot.cardinality === "function" ? slot.cardinality(ctx) : slot.cardinality;
+}
+
+/** Whether this slot may only stand inside a template slot, for the given page. */
+export function slotNeedsItem<TContext>(slot: SlotDef<TContext>, ctx: TContext): boolean {
+  return typeof slot.needsItem === "function" ? slot.needsItem(ctx) : slot.needsItem === true;
 }
 
 /** Check whether a font family is allowed by the spec's font configuration. */

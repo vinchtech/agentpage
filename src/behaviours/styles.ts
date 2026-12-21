@@ -4,8 +4,8 @@
 export const BASE_CSS =
   ".ap-b-tablist{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}" +
   ".ap-b-tab{border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:.4rem 1rem;cursor:pointer;font:inherit}" +
-  ".ap-b-tab[aria-selected=true]{background:color-mix(in srgb,currentColor 14%,transparent);box-shadow:inset 0 0 0 1px currentColor;font-weight:600}" +
-  ".ap-b-expand-btn,.ap-b-switch-btn,.ap-b-theme-toggle,.ap-b-filter,.ap-b-zoom-btn,.ap-b-video-play{border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:.35rem .85rem;cursor:pointer;font:inherit;line-height:1.2}" +
+  ".ap-b-tab[aria-selected=true],.ap-b-sort[aria-pressed=true]{background:color-mix(in srgb,currentColor 14%,transparent);box-shadow:inset 0 0 0 1px currentColor;font-weight:600}" +
+  ".ap-b-expand-btn,.ap-b-switch-btn,.ap-b-theme-toggle,.ap-b-filter,.ap-b-sort,.ap-b-zoom-btn,.ap-b-video-play{border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:.35rem .85rem;cursor:pointer;font:inherit;line-height:1.2}" +
   ".ap-b-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--ap-expand-lines,4);overflow:hidden}" +
   ".ap-b-expand-btn{margin-top:.65rem}" +
   ".ap-b-switch,.ap-b-filters{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1rem}" +

@@ -13,9 +13,11 @@ import type { BehaviourBundle } from "../behaviours/manifest.js";
 import type { Issue, IssueFormatter } from "../i18n/index.js";
 import {
   escAttr,
+  ITEM_HREF,
   sanitizeCss,
   sanitizeHtml,
   toPortableHtml,
+  type DesignPart,
   type IconUse,
   type SlotUse,
   type TocEntry,
@@ -47,6 +49,8 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
   fontFaceCss?: (usedFonts: readonly string[]) => string;
   /** Platform-owned base stylesheet emitted before author CSS inside the shadow root. */
   baseCss?: string;
+  /** On a page about one item: its address, for `<a href="{url}">` (`links.itemHref`). */
+  itemHref?: string;
   /** Optional text redaction/transform pass (e.g. blind candidate redaction in Derivite). */
   transformText?: (text: string) => string;
   /** Optional locale formatter for diagnostic issues (e.g. `nlFormatter`). */
@@ -115,6 +119,32 @@ function lookupSlotHtml(resolved: SlotResolutionMap, use: SlotUse, index: number
   return resolved[`${use.name}#${index}`] ?? resolved[use.name] ?? "";
 }
 
+const ITEM_HREF_ATTR = `href="${ITEM_HREF}"`;
+
+/** Put an item's address in every `href="{url}"` of already sanitised HTML. */
+export function fillItemHref(html: string, href: string): string {
+  return html.split(ITEM_HREF_ATTR).join(`href="${escAttr(href)}"`);
+}
+
+export interface RenderTemplateOptions {
+  /** Trusted HTML for a slot inside the template, for this item. */
+  renderSlot: (use: SlotUse) => string;
+  renderIcon?: (icon: IconUse) => string;
+  /** This item's address, for `<a href="{url}">`. */
+  itemHref?: string;
+}
+
+/** One copy of a template slot's inner HTML, filled for one item. Call it per item from `resolveSlots`. */
+export function renderTemplate(template: readonly DesignPart[], options: RenderTemplateOptions): string {
+  return template
+    .map((p) => {
+      if (p.kind === "icon") return options.renderIcon?.(p.icon) ?? "";
+      if (p.kind === "slot") return options.renderSlot(p.slot);
+      return options.itemHref === undefined ? p.html : fillItemHref(p.html, options.itemHref);
+    })
+    .join("");
+}
+
 /** Render a page into Declarative Shadow DOM or scoped CSS HTML using one batched slot lookup. */
 export async function renderPage<TContext = Record<string, unknown>>(
   spec: PageSpec<TContext>,
@@ -147,7 +177,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
 
   for (const part of h.parts) {
     if (part.kind === "html") {
-      bodyChunks.push(part.html);
+      bodyChunks.push(options.itemHref === undefined ? part.html : fillItemHref(part.html, options.itemHref));
     } else if (part.kind === "icon") {
       bodyChunks.push(options.renderIcon ? options.renderIcon(part.icon) : "");
     } else {

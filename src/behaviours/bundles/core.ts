@@ -292,11 +292,12 @@ export const filter: BehaviourFn = (el, _raw, ctx) => {
   if (!altButtons.length || !altItems.length) return;
 
   const getTag = (b: Element) => (ctx.getChildAttr(b, "filter-by") ?? b.getAttribute("data-filter") ?? "all").trim().toLowerCase();
-  const getItemTags = (item: Element) =>
-    (ctx.getChildAttr(item, "tags") ?? item.getAttribute("data-filter-item") ?? "")
-      .toLowerCase()
-      .split(/[,\s]+/)
-      .filter(Boolean);
+  // Tags are separated by commas; without a comma, spaces separate them too. "suske en wiske" also matches as a whole.
+  const getItemTags = (item: Element) => {
+    const raw = (ctx.getChildAttr(item, "tags") ?? item.getAttribute("data-filter-item") ?? "").toLowerCase();
+    const whole = raw.split(",").map((t) => t.trim()).filter(Boolean);
+    return raw.includes(",") ? whole : [...whole, ...raw.split(/\s+/).filter(Boolean)];
+  };
 
   const apply = (tag: string) => {
     let shown = 0;
@@ -322,7 +323,46 @@ export const filter: BehaviourFn = (el, _raw, ctx) => {
 
 const collator = typeof Intl !== "undefined" ? new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }) : null;
 
+const compareText = (a: string, b: string): number => (collator ? collator.compare(a, b) : a.localeCompare(b));
+
+/**
+ * Cards: `data-b-sort-by="price"` (or "price desc") on buttons, `data-b-sort-values="price: 1250; title: Vase"` on the
+ * items. Items without that value go last. A button without a value restores the page's own order.
+ */
+function sortCards(el: HTMLElement, buttons: HTMLElement[], ctx: BehaviourContext): void {
+  const items = ctx.queryAllChild(el, "sort-values").slice(0, LIMITS.filterMaxItems);
+  if (!items.length) return;
+  const parentOf = new Map(items.map((item) => [item, item.parentElement!]));
+  const apply = (button: HTMLElement) => {
+    const [key = "", dir = ""] = (ctx.getChildAttr(button, "sort-by") ?? "").trim().toLowerCase().split(/\s+/);
+    const sign = dir === "desc" ? -1 : 1;
+    const value = (item: Element) => ctx.parseOpts(ctx.getChildAttr(item, "sort-values") ?? "").get(key);
+    const sorted = key
+      ? [...items].sort((a, b) => {
+          const av = value(a);
+          const bv = value(b);
+          if (av === undefined || bv === undefined) return av === bv ? 0 : av === undefined ? 1 : -1;
+          return compareText(av, bv) * sign;
+        })
+      : items;
+    sorted.forEach((item) => parentOf.get(item)!.appendChild(item));
+    buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  };
+  buttons.forEach((b) => {
+    b.classList.add("ap-b-sort");
+    b.setAttribute("aria-pressed", String(!(ctx.getChildAttr(b, "sort-by") ?? "").trim()));
+    const onClick = () => apply(b);
+    b.addEventListener("click", onClick);
+    ctx.addCleanup(() => b.removeEventListener("click", onClick));
+  });
+}
+
 export const sort: BehaviourFn = (el, _raw, ctx) => {
+  const buttons = ctx.queryAllChild(el, "sort-by").slice(0, LIMITS.filterMaxTags);
+  if (buttons.length) {
+    sortCards(el, buttons, ctx);
+    return;
+  }
   const table = el.tagName === "TABLE" ? (el as HTMLTableElement) : el.querySelector<HTMLTableElement>("table");
   if (!table || !table.tBodies[0]) return;
   const tbody = table.tBodies[0];
@@ -336,8 +376,7 @@ export const sort: BehaviourFn = (el, _raw, ctx) => {
         const bCells = b.querySelectorAll("td, th");
         const av = (aCells[colIdx]?.textContent ?? "").trim();
         const bv = (bCells[colIdx]?.textContent ?? "").trim();
-        const cmp = collator ? collator.compare(av, bv) : av.localeCompare(bv);
-        return cmp * dir;
+        return compareText(av, bv) * dir;
       });
       rows.forEach((r) => tbody.appendChild(r));
       headers.forEach((h) => h.removeAttribute("aria-sort"));

@@ -183,6 +183,15 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
     if (def.fallback && def.fallback !== "none") {
       notes.push(`Optional: if you leave it out, the host places it ${def.fallback} the page automatically.`);
     }
+    if (def.template) {
+      const inner = Object.entries(spec.slots).filter(([, d]) => d.needsItem).map(([n, d]) => slotSyntax(spec, n, d));
+      notes.push(
+        `Repeats: the HTML inside it is a template, shown once per item.${inner.length ? ` Show the item with ${inner.join(", ")}` : ""}${spec.links.itemHref ? `${inner.length ? " and link" : " Link"} to it with <a href="{url}">` : ""}. Leave it empty for the host's own layout. Templates do not nest.`,
+      );
+    }
+    if (def.needsItem) {
+      notes.push(typeof def.needsItem === "function" ? "Only inside a repeating slot, or on a page about one item." : "Only inside a repeating slot.");
+    }
     if (def.interactive === "htmx" || def.interactive === "form") {
       notes.push("Interactive: the host renders a live control here; leave its contents to the host.");
     }

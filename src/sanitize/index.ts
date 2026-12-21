@@ -4,6 +4,7 @@ export {
   decodeEntities,
   escAttr,
   escText,
+  ITEM_HREF,
   sanitizeHtml,
   toPortableHtml,
   type AnchorUse,

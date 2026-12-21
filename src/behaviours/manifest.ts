@@ -55,8 +55,8 @@ export const BEHAVIOUR_CATALOG = {
   sort: {
     name: "sort",
     bundle: "core",
-    description: "Client-side table column or card grid sorting.",
-    childAttrs: ["sort-key", "sort-type", "direction"],
+    description: "Client-side sorting. On a table: click a column header. On cards: buttons with sort-by=\"price\" or \"price desc\" (empty: the page's own order) and sort-values=\"price: 12.50; title: Vase\" on each card.",
+    childAttrs: ["sort-key", "sort-type", "direction", "sort-by", "sort-values"],
   },
   copy: {
     name: "copy",

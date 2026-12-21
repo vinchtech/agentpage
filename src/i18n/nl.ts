@@ -28,6 +28,8 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "attr-src-missing": "<{tag}> heeft geen geldige src en is verwijderd.",
 
   // Links & videos
+  "link-needs-item": "href=\"{url}\" is de link naar het huidige item; dat werkt alleen binnen het sjabloon van een lijst (of op een pagina over één item).",
+  "link-item-whole": "{url} moet de hele href zijn, niet een deel ervan.",
   "link-invalid": "De link href \"{href}\" is niet toegestaan ({reason}).",
   "link-not-single-destination": "Externe link \"{href}\" moet verwijzen naar de officiële product-URL.",
   "link-domain-not-allowed": "Het domein van \"{href}\" staat niet op de toegestane lijst.",
@@ -46,6 +48,8 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "slot-attr-invalid": "Ongeldig attribuut \"{attr}\" op slot \"{name}\": {reason}",
   "slot-missing": "Het verplichte slot \"{name}\" moet minimaal {min} keer voorkomen (nu {count}).",
   "slot-too-many": "Het slot \"{name}\" mag maximaal {max} keer voorkomen (nu {count}).",
+  "slot-in-template": "Het slot \"{name}\" mag niet binnen een herhaald sjabloon staan; zet het erbuiten.",
+  "slot-needs-item": "Het slot \"{name}\" toont een deel van één item; zet het binnen het sjabloon van een lijst (of op een pagina over één item).",
   "slot-twice": "Het slot \"{name}\" staat er vaker dan één keer; alleen de eerste telt.",
 
   // Behaviours

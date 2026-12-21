@@ -105,6 +105,26 @@ describe("core behaviours (11)", () => {
     expect(drDlg.hidden).toBe(true);
   });
 
+  it("sorts cards by a value and filters on tags of several words", () => {
+    const rt = createBehaviourRuntime({ reducedMotion: true });
+    rt.registerMany(CORE_BEHAVIOURS);
+    const { host, shadow } = makeShadow(`
+      <div data-b-sort><button id="own" data-b-sort-by>Default</button><button id="desc" data-b-sort-by="price desc">Price</button>
+        <div><i data-b-sort-values="price: 9.50">a</i><i>none</i><i data-b-sort-values="title: x">b</i><i data-b-sort-values="price: 100">c</i></div></div>
+      <div data-b-filter><button id="strip" data-b-filter-by="suske en wiske">Strip</button>
+        <p id="t1" data-b-tags="strip, suske en wiske">1</p><p id="t2" data-b-tags="strip">2</p></div>`);
+    rt.mountRoot(shadow, host);
+    const order = () => [...shadow.querySelectorAll("i[data-b-sort-values]")].map((e) => e.textContent).join("");
+    shadow.querySelector<HTMLButtonElement>("#desc")!.click();
+    expect(order()).toBe("cab");
+    expect(shadow.querySelector("#desc")!.getAttribute("aria-pressed")).toBe("true");
+    shadow.querySelector<HTMLButtonElement>("#own")!.click();
+    expect(order()).toBe("abc");
+    shadow.querySelector<HTMLButtonElement>("#strip")!.click();
+    expect(shadow.querySelector<HTMLElement>("#t1")!.hidden).toBe(false);
+    expect(shadow.querySelector<HTMLElement>("#t2")!.hidden).toBe(true);
+  });
+
   it("mounts filter, sort, copy, share, theme, estimate, and legacy aliases", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", {

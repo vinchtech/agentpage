@@ -17,7 +17,7 @@ import {
   type BehaviourBundle,
 } from "../behaviours/manifest.js";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
-import { resolveSlotCardinality, type PageSpec, type SlotDef } from "../spec/index.js";
+import { resolveSlotCardinality, slotNeedsItem, type PageSpec, type SlotDef } from "../spec/index.js";
 import { sanitizeInlineStyle } from "./css.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
@@ -38,9 +38,14 @@ export interface SlotUse {
   classes?: string;
   attrs: Record<string, string>;
   innerText?: string;
+  /** For a template slot (`SlotDef.template`): the author's sanitised HTML, to repeat per item. Absent when empty. */
+  template?: DesignPart[];
   line: number;
   column: number;
 }
+
+/** The one placeholder an author may write as a whole `href` where `links.itemHref` allows it. */
+export const ITEM_HREF = "{url}";
 
 export type DesignPart =
   | { kind: "html"; html: string }
@@ -77,6 +82,7 @@ export interface SanitizeHtmlResult {
   html: string;
   errors: Issue[];
   warnings: Issue[];
+  /** The slots of the page itself; slots inside a template are in that slot's `template`. */
   slots: SlotUse[];
   icons: IconUse[];
   links: string[];
@@ -449,7 +455,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     };
   }
 
-  const parts: DesignPart[] = [];
+  let parts: DesignPart[] = [];
   let buf = "";
   const flush = () => {
     if (buf) {
@@ -478,7 +484,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const textChunks: string[] = [];
   const toc: TocEntry[] = [];
 
-  type StackEntry = { tag: string; outTag: string; svg: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  // The page's own parts while a template slot collects its inner HTML.
+  let openTemplate: { use: SlotUse; outer: DesignPart[] } | null = null;
+
+  type StackEntry = { tag: string; outTag: string; svg: boolean; template?: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
   const stack: StackEntry[] = [];
   const inSvg = () => stack.some((e) => e.svg);
 
@@ -522,7 +531,15 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     classes: string | undefined,
     innerText: string | undefined,
     pos: number,
-  ) => {
+  ): SlotUse | null => {
+    if (openTemplate && !def.needsItem) {
+      pushErr(pos, "slot-in-template", { name: slotName });
+      return null;
+    }
+    if (!openTemplate && slotNeedsItem(def, ctx)) {
+      pushErr(pos, "slot-needs-item", { name: slotName });
+      return null;
+    }
     const validatedAttrs: Record<string, string> = {};
     if (def.attrs) {
       const parsed = def.attrs.safeParse(attrs);
@@ -534,7 +551,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             reason: issue.message,
           });
         }
-        return;
+        return null;
       }
       for (const [k, v] of Object.entries(parsed.data as Record<string, unknown>)) {
         if (v !== undefined && v !== null) validatedAttrs[k] = String(v);
@@ -555,11 +572,40 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     };
     flush();
     parts.push({ kind: "slot", slot: slotUse });
-    slots.push(slotUse);
-    slotCounts.set(slotName, (slotCounts.get(slotName) ?? 0) + 1);
+    if (!openTemplate) {
+      slots.push(slotUse);
+      slotCounts.set(slotName, (slotCounts.get(slotName) ?? 0) + 1);
+    }
+    return slotUse;
+  };
+
+  /** Start a template slot: what follows, up to its end tag, is collected as its template. */
+  const beginTemplate = (tag: string, slotName: string, def: SlotDef<TContext>, attrs: Record<string, string>, id: string | undefined, classes: string | undefined, pos: number) => {
+    const use = inSvg() ? null : validateSlotAndPush(slotName, def, attrs, id, classes, undefined, pos);
+    if (!use) {
+      if (inSvg()) pushErr(pos, "html-inside-svg", { tag });
+      skipStack.push(tag);
+      return;
+    }
+    openTemplate = { use, outer: parts };
+    parts = [];
+    stack.push({ tag, outTag: tag, svg: false, template: true });
+  };
+
+  const endTemplate = () => {
+    if (!openTemplate) return;
+    flush();
+    const { use, outer } = openTemplate;
+    if (parts.some((p) => p.kind !== "html" || p.html.trim())) use.template = parts;
+    parts = outer;
+    openTemplate = null;
   };
 
   const closeTag = (entry: StackEntry) => {
+    if (entry.template) {
+      endTemplate();
+      return;
+    }
     if (entry.heading) {
       const headingText = transformText(entry.heading.text.replace(/\s+/g, " ").trim());
       if (headingText) {
@@ -736,6 +782,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       }
       if (tok.selfClosing) {
         validateSlotAndPush(slotName, def, attrsObj, id, classes, undefined, tok.pos);
+      } else if (def.template) {
+        beginTemplate(tag, slotName, def, attrsObj, id, classes, tok.pos);
       } else {
         activeTagSlot = { tag, slotName, id, classes, attrs: attrsObj, innerChunks: [], pos: tok.pos };
       }
@@ -756,6 +804,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       }
       if (tok.selfClosing || VOID_ELEMENTS.has(tag)) {
         validateSlotAndPush(semanticSlotName, def, attrsObj, id, classes, undefined, tok.pos);
+      } else if (def.template) {
+        beginTemplate(tag, semanticSlotName, def, attrsObj, id, classes, tok.pos);
       } else {
         activeTagSlot = { tag, slotName: semanticSlotName, id, classes, attrs: attrsObj, innerChunks: [], pos: tok.pos };
       }
@@ -1062,6 +1112,12 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       if (allowedOnEl?.has(attr)) {
         if (tag === "a" && attr === "href") {
           const href = rawVal.trim();
+          if (href.includes(ITEM_HREF) && spec.links.itemHref) {
+            const here = openTemplate !== null || (typeof spec.links.itemHref === "function" && spec.links.itemHref(ctx));
+            if (href === ITEM_HREF && here) anchorHref = ITEM_HREF;
+            else pushErr(tok.pos, href === ITEM_HREF ? "link-needs-item" : "link-item-whole", {});
+            continue;
+          }
           if (isDangerousScheme(href)) {
             pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
             continue;

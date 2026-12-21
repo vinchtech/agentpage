@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { renderPage } from "../src/render/index.js";
+import { renderPage, renderTemplate } from "../src/render/index.js";
+import { buildDesignGuide } from "../src/mcp/index.js";
+import { sanitizeHtml } from "../src/sanitize/index.js";
 import { definePageSpec } from "../src/spec/index.js";
 
 describe("renderPage", () => {
@@ -136,5 +138,56 @@ describe("renderPage shadow host", () => {
     expect(r.html).not.toContain("evil.example");
     expect(r.html).not.toContain("--x-other");
     expect(r.usedBundles).toEqual(["core"]);
+  });
+});
+
+describe("template slots", () => {
+  const spec = definePageSpec<{ detail: boolean }>({
+    name: "shop-sim",
+    isolation: "shadow-dom",
+    rootClass: "x-page",
+    behaviourPrefix: "x",
+    iconTag: "x-icon",
+    slotTag: "x-slot",
+    slots: {
+      list: { tag: "x-list", template: true, attrs: z.object({ limit: z.string().optional() }).strict() },
+      field: { tag: "x-field", needsItem: (c) => !c.detail, attrs: z.object({ name: z.enum(["title", "price"]) }).strict() },
+      nav: {},
+    },
+    links: { policy: "https-and-anchors", itemHref: (c) => c.detail },
+    media: { images: { validateSrc: () => ({ ok: false }) } },
+  });
+  const list = `<x-list limit="2"><article data-x-tilt><a href="{url}"><x-field name="title"></x-field></a><x-icon name="lucide:tag"></x-icon></article></x-list>`;
+
+  it("repeats the author's HTML per item, with the item's fields, icon and link", async () => {
+    const r = await renderPage(spec, { html: `<main>${list}<p>after</p></main>`, css: "" }, {
+      context: { detail: false },
+      resolveSlots: async (uses) => new Map(uses.map((u) => [u, ["A&B", "C"].map((title) => renderTemplate(u.template!, {
+        itemHref: `/p/${title}`, renderSlot: () => title, renderIcon: (i) => `<svg data-i="${i.name}"></svg>`,
+      })).join("")])),
+    });
+    expect(r.html).toContain(`<main><article data-x-tilt><a href="/p/A&amp;B"`);
+    expect(r.html).toContain(`href="/p/C"`);
+    expect(r.html.match(/data-i="tag"/g)).toHaveLength(2);
+    expect(r.html).toContain("</article><p>after</p></main>");
+    expect(r.usedBundles).toEqual(["motion"]);
+  });
+
+  it("keeps item parts inside a template, or on a page about one item", () => {
+    const codes = (html: string, detail = false) => sanitizeHtml(html, spec, { context: { detail } }).errors.map((e) => e.code);
+    expect(codes(list)).toEqual([]);
+    expect(codes(`<x-field name="title"></x-field><a href="{url}">x</a>`)).toEqual(["slot-needs-item", "link-needs-item"]);
+    expect(codes(`<x-field name="title"></x-field><a href="{url}">x</a>`, true)).toEqual([]);
+    expect(codes(`<x-list><x-list></x-list><x-slot name="nav"></x-slot><a href="https://e.nl/{url}">x</a></x-list>`)).toEqual(["slot-in-template", "slot-in-template", "link-item-whole"]);
+    // An unclosed template ends with its parent; a refused one takes its content with it.
+    const open = sanitizeHtml(`<div><x-list><b>a</div><p>b</p>`, spec, { context: { detail: false } });
+    expect(open.parts.map((p) => (p.kind === "html" ? p.html : p.kind === "slot" ? p.slot.template : p))).toEqual(["<div>", [{ kind: "html", html: "<b>a</b>" }], "</div><p>b</p>"]);
+    expect(sanitizeHtml(`<x-list bad="1"><script>x</script><b>a</b></x-list><p>b</p>`, spec, { context: { detail: false } }).html).toBe("<p>b</p>");
+    expect(sanitizeHtml(`<x-list> </x-list>`, spec, { context: { detail: false } }).slots[0]!.template).toBeUndefined();
+  });
+
+  it("explains the template in the guide", () => {
+    const g = buildDesignGuide(spec);
+    expect(g.slots.find((s) => s.name === "list")!.notes.join(" ")).toContain('<a href="{url}">');
   });
 });

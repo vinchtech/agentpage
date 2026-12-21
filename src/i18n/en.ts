@@ -28,6 +28,8 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "attr-src-missing": "<{tag}> has no valid src and was removed.",
 
   // Links & videos
+  "link-needs-item": "href=\"{url}\" is the link to the current item; it only works inside a list template (or on a page about one item).",
+  "link-item-whole": "{url} must be the whole href, not part of it.",
   "link-invalid": "The link href \"{href}\" is not allowed ({reason}).",
   "link-not-single-destination": "External link \"{href}\" must point to the canonical product URL.",
   "link-domain-not-allowed": "External link domain \"{href}\" is not in the allowlist.",
@@ -46,6 +48,8 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "slot-attr-invalid": "Invalid attribute \"{attr}\" on slot \"{name}\": {reason}",
   "slot-missing": "Required slot \"{name}\" must appear at least {min} time(s) (currently {count}).",
   "slot-too-many": "Slot \"{name}\" may appear at most {max} time(s) (currently {count}).",
+  "slot-in-template": "Slot \"{name}\" is not allowed inside a repeated template; place it outside.",
+  "slot-needs-item": "Slot \"{name}\" shows part of one item; place it inside a list template (or on a page about one item).",
   "slot-twice": "Slot \"{name}\" appears more than once; only the first counts.",
 
   // Behaviours
