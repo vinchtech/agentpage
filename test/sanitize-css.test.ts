@@ -234,4 +234,10 @@ describe("fonts named in theme variables", () => {
     expect(r.errors).toEqual([]);
     expect(r.usedFonts).toEqual(["Bebas Neue", "Inter"]);
   });
+
+  it("takes the reader's own system fonts in a stack, and loads none of them", () => {
+    const r = sanitizeCss("code{font-family:ui-monospace,SFMono-Regular,Menlo,'Courier New',monospace} p{font-family:Inter,Georgia}", definePageSpec({ name: "stack", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } }, slots: {}, fonts: { allowedFamilies: new Set(["Inter"]) } }));
+    expect(r.errors).toEqual([]);
+    expect(r.usedFonts).toEqual(["Inter"]);
+  });
 });

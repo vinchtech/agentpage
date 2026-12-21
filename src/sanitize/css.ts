@@ -180,6 +180,13 @@ const FONT_SHORTHAND_KEYWORDS = words(`
   xx-small x-small small medium large x-large xx-large xxx-large larger smaller ultra-condensed extra-condensed
   condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded inherit initial unset revert
   serif sans-serif monospace cursive fantasy system-ui ui-sans-serif ui-serif ui-monospace ui-rounded math emoji fangsong`);
+// Fonts that come with the reader's own system: nothing to load, so they are always fine in a font stack.
+const SYSTEM_FONT_FAMILIES = new Set([
+  "-apple-system", "blinkmacsystemfont", "segoe ui", "helvetica neue", "helvetica", "arial", "verdana", "tahoma", "trebuchet ms",
+  "georgia", "cambria", "times new roman", "times", "palatino", "palatino linotype", "book antiqua",
+  "sfmono-regular", "sf mono", "menlo", "monaco", "consolas", "cascadia code", "cascadia mono", "liberation mono", "dejavu sans mono", "courier new", "courier",
+  "apple color emoji", "segoe ui emoji", "segoe ui symbol", "noto color emoji",
+]);
 const GENERIC_FONT_FAMILIES = words("serif sans-serif monospace cursive fantasy system-ui ui-sans-serif ui-serif ui-monospace ui-rounded math emoji fangsong inherit initial unset revert");
 
 const hasEscape = (v: unknown): boolean => typeof v === "string" && v.includes("\\");
@@ -403,6 +410,7 @@ function checkFontFamily<TContext>(node: PlainNode, tokens: PlainNode[], s: Sani
     const lower = family.toLowerCase().trim();
     if (!lower || GENERIC_FONT_FAMILIES.has(lower)) continue;
     if (!isFontAllowed(s.spec, family)) {
+      if (SYSTEM_FONT_FAMILIES.has(lower)) continue;
       s.err(node, "font-not-allowed", { family });
       return false;
     }

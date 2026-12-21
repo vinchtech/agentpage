@@ -688,6 +688,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const tokens = tokenize(raw);
 
   // `<x-slot …>` or `<x-icon …>` without its end tag stands for itself, like <img>: it must not swallow the rest of the page.
+  // A template slot is left alone: it ends with the element around it.
   const endsAhead = new Map<string, number>();
   for (let i = tokens.length - 1; i >= 0; i--) {
     const tok = tokens[i]!;
@@ -696,6 +697,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     if (tok.t === "end") endsAhead.set(tok.name, ends + 1);
     else if (!tok.selfClosing && ends > 0) endsAhead.set(tok.name, ends - 1);
     else if (!tok.selfClosing) {
+      const name = spec.slotTagToName.get(tok.name) ?? tok.attrs.find(([k]) => k === "name")?.[1].trim();
+      if (!spec.allIconTags.has(tok.name) && name !== undefined && spec.slots[name]?.template) continue;
       tok.selfClosing = true;
       pushWarn(tok.pos, "slot-unclosed", { tag: tok.name });
     }
