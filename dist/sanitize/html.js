@@ -265,6 +265,25 @@ function normalizeUrlForCompare(raw) {
         return null;
     }
 }
+/** An author's `srcset`, each address in it checked by the host like the `src` of an <img>; one refusal refuses it all. */
+function checkSrcset(raw, validate) {
+    const written = [];
+    const sources = [];
+    for (const candidate of raw.split(",")) {
+        const m = /^(\S+)(?:\s+(\d{1,5}w|\d{1,2}(?:\.\d{1,3})?x))?$/.exec(candidate.trim());
+        if (!m)
+            return { reason: "invalid srcset" };
+        const res = validate(m[1]);
+        if (!res.ok)
+            return { reason: res.reason ?? "invalid image source" };
+        // A space or comma in the host's address would start another, unchecked one.
+        if (/[\s,]/.test(res.resolvedSrc))
+            return { reason: "invalid srcset" };
+        sources.push(res.resolvedSrc);
+        written.push(m[2] ? `${res.resolvedSrc} ${m[2]}` : res.resolvedSrc);
+    }
+    return { srcset: written.join(", "), sources };
+}
 function isSafeSvgAttrValue(name, value) {
     if (/javascript\s*:|vbscript\s*:|data\s*:|expression\s*\(/i.test(value))
         return false;
@@ -1296,6 +1315,17 @@ export function sanitizeHtml(input, spec, options = {}) {
                     mediaSet.add(chosen.resolvedSrc);
                     hasValidSrc = true;
                     outAttrs.push(`src="${escAttr(chosen.resolvedSrc)}"`);
+                    continue;
+                }
+                if (tag === "source" && attr === "srcset") {
+                    const candidates = checkSrcset(rawVal, (src) => spec.media.images.validateSrc(src, ctx));
+                    if ("reason" in candidates) {
+                        pushErr(tok.pos, "attr-media-invalid", { tag, reason: candidates.reason });
+                        continue;
+                    }
+                    for (const src of candidates.sources)
+                        mediaSet.add(src);
+                    outAttrs.push(`srcset="${escAttr(candidates.srcset)}"`);
                     continue;
                 }
                 if (tag === "source" && attr === "type") {
