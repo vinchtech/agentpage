@@ -1,0 +1,5 @@
+# esbuild is a dev dependency used by the build; its install script is optional, but pnpm 11+ fails an install that skips it.
+allowBuilds:
+  esbuild: true
+onlyBuiltDependencies:
+  - esbuild
