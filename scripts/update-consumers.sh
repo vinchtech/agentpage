@@ -43,7 +43,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     pm=pnpm; lock=pnpm-lock.yaml
     F=(); [ -n "$filter" ] && F=(--filter "$filter")
     update=(pnpm "${F[@]}" update agentpage)
-    checks=("pnpm ${F[*]} run typecheck --if-present" "pnpm ${F[*]} run test --if-present")
+    checks=("pnpm ${F[*]} run --if-present typecheck" "pnpm ${F[*]} run --if-present test")
     restore=(pnpm install --frozen-lockfile)
   else
     pm=npm; lock=package-lock.json
