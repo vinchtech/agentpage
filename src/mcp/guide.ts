@@ -322,7 +322,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
   const allowed = [
     hooks
       ? `only the page's documented classes: every selector starts at one of them (${hooks.slice(0, 6).join(", ")}${hooks.length > 6 ? ", …" : ""}) or is :host; no ids, and [open] is the only attribute selector`
-      : `classes, ids, elements, the usual pseudo-classes (including :is(), :where(), :not()${css.allowHas === true ? " and :has()" : ""}) and attribute tests on data-${spec.behaviourPrefix}-*, aria-*, open, hidden, role, lang and dir`,
+      : `classes, ids, elements, the usual pseudo-classes (including :is(), :where(), :not()${css.allowHas === true ? " and :has()" : ""}) and attribute tests on data-${spec.behaviourPrefix}-*, aria-*, open, hidden, disabled, role, lang and dir`,
     "::before, ::after, ::marker, ::placeholder, ::first-line, ::first-letter, ::selection",
     "@media, @supports and @keyframes",
     ...(spec.css.allowContainerQueries ? ["@container with container-type / container-name"] : []),

@@ -46,6 +46,17 @@ const scopedSpec = definePageSpec({
 });
 
 describe("sanitizeCss", () => {
+  it("allows columns, line clamping, clipped text, masks and frames, with images only from the host", () => {
+    const css = `.a{columns:2 200px;column-rule:1px solid red;font-variant-caps:small-caps;accent-color:red;border-image:linear-gradient(red,blue) 1}
+      .b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+      .c{-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+      .d{-webkit-mask:var(--shape);mask:var(--shape)} .e:checked,.e[disabled]{color:red}`;
+    expect(sanitizeCss(css, shadowSpec).errors).toEqual([]);
+    const outside = sanitizeCss(".a{-webkit-mask-image:url(https://evil.test/x.png);border-image-source:url(https://evil.test/x.png)}", shadowSpec);
+    expect(outside.errors).toHaveLength(2);
+    expect(outside.css).not.toContain("evil.test");
+  });
+
   it("supports Shadow DOM :host custom props and rewrites html/body/:root", () => {
     const res = sanitizeCss(
       `:host { --brand: #123456; }

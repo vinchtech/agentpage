@@ -75,7 +75,7 @@ const BASE_SELECTOR_ELEMENTS = words(`
 
 const PSEUDO_CLASSES = words(`
   hover focus focus-visible focus-within active visited link first-child last-child only-child first-of-type
-  last-of-type only-of-type open disabled not is where has host scope`);
+  last-of-type only-of-type open disabled checked not is where has host scope`);
 
 const NTH_PSEUDO_CLASSES = words("nth-child nth-last-child nth-of-type nth-last-of-type");
 const PSEUDO_ELEMENTS = words("before after marker placeholder first-line first-letter selection");
@@ -118,7 +118,14 @@ const ALLOWED_PROPERTIES = words(`
   stroke-linejoin stop-color stop-opacity vector-effect
   appearance -webkit-appearance -webkit-backdrop-filter -webkit-tap-highlight-color backdrop-filter color-scheme
   container container-name container-type isolation will-change touch-action scroll-behavior scroll-snap-align
-  scroll-snap-stop scroll-snap-type overscroll-behavior overscroll-behavior-x overscroll-behavior-y`);
+  scroll-snap-stop scroll-snap-type overscroll-behavior overscroll-behavior-x overscroll-behavior-y
+  columns column-count column-width column-span column-fill column-rule column-rule-width column-rule-style column-rule-color
+  font-variant-caps font-variant-ligatures font-kerning text-underline-position text-wrap-mode text-wrap-style
+  white-space-collapse line-break line-clamp -webkit-line-clamp -webkit-box-orient -webkit-font-smoothing -moz-osx-font-smoothing
+  background-attachment -webkit-background-clip -webkit-text-fill-color accent-color caret-color
+  border-image border-image-source border-image-slice border-image-width border-image-outset border-image-repeat
+  mask-origin mask-clip -webkit-mask -webkit-mask-image -webkit-mask-size -webkit-mask-position -webkit-mask-repeat
+  transition-behavior list-style-image counter-set scroll-margin-left scroll-margin-right`);
 
 const ALLOWED_FUNCTIONS = words(`
   var calc min max clamp round mod rem abs sign
@@ -174,7 +181,7 @@ const RESERVED_ANIMATION_NAMES = words("none initial inherit unset revert revert
 const CUSTOM_PROP_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
 const PLAIN_NAME_RE = /^-?[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;
 /** Attribute names a selector may test besides the page's own data-<prefix>-* attributes. */
-const SAFE_ATTR_SELECTOR_RE = /^(?:aria-[a-z]{2,30}|open|hidden|role|lang|dir)$/;
+const SAFE_ATTR_SELECTOR_RE = /^(?:aria-[a-z]{2,30}|open|hidden|disabled|role|lang|dir)$/;
 const FONT_SHORTHAND_KEYWORDS = words(`
   normal italic oblique small-caps bold bolder lighter caption icon menu message-box small-caption status-bar
   xx-small x-small small medium large x-large xx-large xxx-large larger smaller ultra-condensed extra-condensed
