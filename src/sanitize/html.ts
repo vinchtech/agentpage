@@ -645,6 +645,14 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     }
     behaviourCount++;
     usedBehaviours.add(canonical);
+    // What the runtime shows of a value is page text too: redacted, and part of what moderation reads.
+    const shown = (s: string) => {
+      const clean = transformText(s);
+      textChunks.push(` ${clean.replace(/\|/g, " ")} `);
+      return clean;
+    };
+    if (canonical === "typewriter" && rawVal) return written(shown(rawVal));
+    if (canonical === "estimate") return written(rawVal.replace(/((?:^|;)\s*currency\s*:)([^;]*)/gi, (_, key: string, currency: string) => key + shown(currency)));
     return written(rawVal);
   };
 

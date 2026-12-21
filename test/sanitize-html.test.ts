@@ -301,6 +301,16 @@ describe("icon size and behaviour child attributes", () => {
     }
   });
 
+  it("counts the text a behaviour shows from its value as page text", () => {
+    const spec = definePageSpec({ name: "shown", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } } });
+    const html = `<h1>Hi</h1><p data-b-typewriter="Call Alice|Or write"></p><div data-b-estimate="x: 1; Currency: Alice coins">y</div><p data-b-parallax="0.3">z</p>`;
+    expect(sanitizeHtml(html, spec).text).toBe("Hi Call Alice Or write Alice coins y z");
+    const redacted = sanitizeHtml(html, spec, { transformText: (t) => t.replaceAll("Alice", "someone") });
+    expect(redacted.html).toContain('data-b-typewriter="Call someone|Or write"');
+    expect(redacted.html).toContain('data-b-estimate="x: 1; Currency: someone coins"');
+    expect(redacted.html + redacted.text).not.toContain("Alice");
+  });
+
   it("allows child attributes only for enabled behaviours", () => {
     const r = sanitizeHtml(`<div data-dv-lens="systems" data-dv-tab="a" data-dv-panel="b">x</div>`, minimal);
     expect(r.html).toContain('data-dv-lens="systems"');
