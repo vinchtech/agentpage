@@ -39,6 +39,10 @@ If you only need to clean a comment box, use a general sanitizer. agentpage is f
 | An iframe sandbox | Isolates the page, but gives no consistency, SEO or moderation |
 | A human page builder | Built for people clicking, not agents calling tools |
 
+## Used in
+
+agentpage was extracted from a real product where users' agents publish custom pages, and is now being rolled out across the author's other apps that accept agent-designed pages (listings, profiles, landing pages, pop-ups). Each app supplies its own spec and storage adapter and shares the sanitizer, renderer, edit protocol and MCP tools. It is early: the API is still moving, so pin a version.
+
 ## How it fits together
 
 ```
