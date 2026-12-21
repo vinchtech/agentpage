@@ -328,6 +328,13 @@ export function isFontAllowed<TContext>(spec: PageSpec<TContext>, rawFamily: str
 export function definePageSpec<TContext = Record<string, unknown>>(
   input: PageSpecInput<TContext>,
 ): PageSpec<TContext> {
+  // The types require these, but untyped callers (plain JS, `as any`) would otherwise crash later in the sanitizer.
+  if (typeof input.media?.images?.validateSrc !== "function") {
+    throw new TypeError(`definePageSpec("${input.name}"): media.images.validateSrc is required (a function that accepts or rejects an image src).`);
+  }
+  if (!input.links || typeof input.links !== "object") {
+    throw new TypeError(`definePageSpec("${input.name}"): links is required (e.g. { policy: "https-and-anchors" }).`);
+  }
   const rootClass = input.rootClass ?? "ap-page";
   const behaviourPrefix = (input.behaviourPrefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
   const legacyBehaviourPrefixes = (input.legacyAliases?.behaviourPrefixes ?? []).map((p) => p.toLowerCase());

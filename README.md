@@ -16,9 +16,9 @@ You have two options today, and both are bad:
 It gives you a third option: free-form design inside a contract you define.
 
 1. **One spec drives everything.** `definePageSpec()` declares what is allowed: slots, link policy, media rules, fonts, protected regions. The sanitizer, the renderer and the agent's design guide are all generated from it, so the agent is told the exact rules it will be checked against.
-2. **The agent gets feedback it can act on.** Preview and publish return diagnostics, so the agent fixes its own page on the next turn. A generic sanitizer silently strips content and says nothing.
+2. **A page that breaks the rules is rejected, with reasons.** Preview and publish refuse any page with errors and return each one with a code, line, column and message, so the agent fixes its own page on the next turn. A generic sanitizer silently strips content and says nothing, so a stripped page still goes live.
 3. **Edits are small.** `applyDesignEdits()` changes one part of a page atomically, so iterating does not mean regenerating everything.
-4. **No AI-written JavaScript.** Interactivity comes from a set of vetted behaviours the page can reference, not from scripts the agent wrote.
+4. **No author-written JavaScript.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes, built from a parsed URL.
 5. **You stay in control.** Anti-hiding protection, challenge and moderation hooks, and server-side rendering all sit with the host app.
 
 ## Who it is for

@@ -10,6 +10,17 @@ import {
 } from "../src/behaviours/manifest.js";
 import { definePageSpec, isFontAllowed, resolveSlotCardinality } from "../src/spec/index.js";
 
+describe("definePageSpec runtime checks", () => {
+  it("rejects a spec without media.images.validateSrc or links, even when types are bypassed", () => {
+    const links = { policy: "https-and-anchors" };
+    expect(() => definePageSpec({ name: "x", links } as never)).toThrow(/media\.images\.validateSrc/);
+    expect(() => definePageSpec({ name: "x", media: { images: {} }, links } as never)).toThrow(/media\.images\.validateSrc/);
+    expect(() =>
+      definePageSpec({ name: "x", media: { images: { validateSrc: () => ({ ok: false }) } } } as never),
+    ).toThrow(/links is required/);
+  });
+});
+
 describe("behaviours manifest", () => {
   it("contains 35 canonical behaviours across 4 bundles", () => {
     expect(BEHAVIOUR_BUNDLES).toEqual(["core", "media", "motion", "showcase"]);
