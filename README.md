@@ -1,20 +1,73 @@
 # agentpage
 
-Spec-first sanitizer, SSR renderer, surgical edits, and behaviours contract for AI/MCP-authored custom HTML + CSS pages.
+**Let your users' AI agents design real pages inside your product, without you trusting or reviewing their HTML.**
 
-Runs identically on Cloudflare Workers, Node, and browsers (zero Node-only runtime dependencies).
+agentpage is a library for developers who build products where users have a page: a profile, a listing, a landing page, a blog. Users now have agents that write excellent HTML and CSS. agentpage is how you accept that work safely.
 
-## Subpath exports
+## The problem
 
-- `agentpage/spec` — `definePageSpec()` declarative contract (Shadow DOM or scoped-CSS, slots, protected anti-hiding, link policy, media rules, fonts, icons, legacy aliases)
-- `agentpage/sanitize` — zero-copy HTML allowlist tokenizer/regenerator + `css-tree` AST sanitizer (free or hooks mode, optional strict rules) + YouTube/Vimeo parser + `checkMarkdownLinks` + `toPortableHtml`
-- `agentpage/render` — `renderPage()` SSR renderer with batched async slot resolution, Declarative Shadow DOM wrapper, `data-slot-live` HTMX boundary, and `omittedFallbackSlots`
-- `agentpage/edits` — atomic `applyDesignEdits()` + `DesignEditsSchema`
-- `agentpage/behaviours/manifest` — 35 canonical behaviours split across 4 lazy bundles (`core`, `media`, `motion`, `showcase`)
-- `agentpage/behaviours` (+ `/core`, `/media`, `/motion`, `/showcase`) — browser runtime and the 4 lazy behaviour bundles, plus `registerBehaviour()` for app plugins
-- `agentpage/assets` — curated font and icon manifests, `copyAssets()` and the `agentpage copy-assets` CLI
-- `agentpage/mcp` — `buildDesignGuide()` (guide generated from the spec, JSON + Markdown), `createDesignMcpTools(spec, adapter)` (guide / get / preview / publish / remove with `from_preview`, `from_live` and surgical `edits`, challenge and moderation hooks), `registerDesignMcpTools()` for any MCP server, and an optional MCP App (`ui://`) live preview viewer
-- `agentpage/i18n/nl` — optional Dutch diagnostic formatter (English built in)
+You have two options today, and both are bad:
+
+- **Fixed templates or blocks.** Safe, but every page looks the same and the agent's design ability is wasted.
+- **Raw HTML from the agent.** Full freedom, but you inherit XSS, phishing pages, content hidden from moderation, broken layouts and broken SEO.
+
+## What agentpage does
+
+It gives you a third option: free-form design inside a contract you define.
+
+1. **One spec drives everything.** `definePageSpec()` declares what is allowed: slots, link policy, media rules, fonts, protected regions. The sanitizer, the renderer and the agent's design guide are all generated from it, so the agent is told the exact rules it will be checked against.
+2. **The agent gets feedback it can act on.** Preview and publish return diagnostics, so the agent fixes its own page on the next turn. A generic sanitizer silently strips content and says nothing.
+3. **Edits are small.** `applyDesignEdits()` changes one part of a page atomically, so iterating does not mean regenerating everything.
+4. **No AI-written JavaScript.** Interactivity comes from a set of vetted behaviours the page can reference, not from scripts the agent wrote.
+5. **You stay in control.** Anti-hiding protection, challenge and moderation hooks, and server-side rendering all sit with the host app.
+
+## Who it is for
+
+Developers building a product that:
+
+- lets users publish a page, and
+- exposes it to users' agents over MCP (or any API), and
+- cannot afford to review each page by hand.
+
+If you only need to clean a comment box, use a general sanitizer. agentpage is for pages that agents design.
+
+## How it differs
+
+| Alternative | What it lacks |
+| --- | --- |
+| A general HTML sanitizer | No spec, no agent guide, no diagnostics loop, no edit protocol |
+| An iframe sandbox | Isolates the page, but gives no consistency, SEO or moderation |
+| A human page builder | Built for people clicking, not agents calling tools |
+
+## How it fits together
+
+```
+definePageSpec()  ──►  buildDesignGuide()      what the agent reads
+        │
+        ├──────────►  sanitize                 what keeps a page safe
+        ├──────────►  renderPage()             what serves it (Workers, Node, browser)
+        └──────────►  createDesignMcpTools()   guide / get / preview / publish / remove
+```
+
+The agent calls the guide, previews a draft, reads the diagnostics, edits, and publishes. Your adapter stores the page.
+
+## Modules
+
+Core:
+
+- `agentpage/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
+- `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
+- `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
+- `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
+- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview.
+
+Optional:
+
+- `agentpage/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
+- `agentpage/assets`: curated font and icon manifests, `copyAssets()` and the `agentpage copy-assets` CLI.
+- `agentpage/i18n/nl`: Dutch diagnostics (English is built in).
+
+Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
 
 ## Development
 
