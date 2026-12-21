@@ -306,13 +306,14 @@ export const hotspots: BehaviourFn = (el, _raw, ctx) => {
       const active = b === target;
       b.setAttribute("aria-expanded", String(active));
       b.setAttribute("aria-pressed", String(active));
-      b.classList.add("ap-b-pin");
     });
     const text = ctx.getChildAttr(target, "spot") ?? target.getAttribute("aria-label") ?? "";
     if (readout && text) readout.textContent = text;
   };
 
   buttons.forEach((b) => {
+    // From the start, not on the first press: the class places the pin, so adding it later makes pins jump.
+    b.classList.add("ap-b-pin");
     const onClick = () => activate(b);
     b.addEventListener("click", onClick);
     ctx.addCleanup(() => b.removeEventListener("click", onClick));

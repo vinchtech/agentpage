@@ -133,7 +133,7 @@ describe("media, motion, and showcase behaviours (24)", () => {
         <p data-said>Hello</p>
         <button id="ans1" data-answer="World!">Greet</button>
       </div>
-      <div id="keys" data-b-keys><kbd id="kw">W</kbd></div>
+      <div id="keys" data-b-keys><kbd id="kw">W</kbd><kbd id="kg">A S D</kbd><kbd id="ks">Space</kbd></div>
       <div id="wx" data-b-weather="snow"></div>
     `);
     rt.mountRoot(shadow);
@@ -162,6 +162,11 @@ describe("media, motion, and showcase behaviours (24)", () => {
     expect(shadow.querySelector("#kw")!.classList.contains("ap-b-key-down")).toBe(true);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
     expect(shadow.querySelector("#kw")!.classList.contains("ap-b-key-down")).toBe(false);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "s" }));
+    expect(shadow.querySelector("#kg")!.classList.contains("ap-b-key-down")).toBe(true);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+    expect(shadow.querySelector("#ks")!.classList.contains("ap-b-key-down")).toBe(true);
 
     // Weather caps particles at LIMITS.weatherMaxParticles
     expect(shadow.querySelectorAll("#wx .ap-b-weather span")).toHaveLength(LIMITS.weatherMaxParticles);

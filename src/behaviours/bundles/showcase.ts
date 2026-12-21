@@ -183,15 +183,25 @@ export const dialogue: BehaviourFn = (el, _raw, ctx) => {
   });
 };
 
+/** The names people write on a key for what the browser calls it. */
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  space: " ", spacebar: " ", esc: "escape", ctrl: "control", return: "enter", del: "delete",
+  up: "arrowup", down: "arrowdown", left: "arrowleft", right: "arrowright",
+  "↑": "arrowup", "↓": "arrowdown", "←": "arrowleft", "→": "arrowright",
+};
+
 export const keys: BehaviourFn = (el, _raw, ctx) => {
   if (typeof window === "undefined") return;
   const map = new Map<string, HTMLElement[]>();
   el.querySelectorAll<HTMLElement>("kbd").forEach((k) => {
-    const key = (k.textContent ?? "").trim().toLowerCase();
-    if (!key) return;
-    const list = map.get(key) ?? [];
-    list.push(k);
-    map.set(key, list);
+    // One <kbd> may name several keys: "W A S D".
+    for (const name of new Set((k.textContent ?? "").trim().toLowerCase().split(/\s+/))) {
+      if (!name) continue;
+      const key = KEY_NAMES[name] ?? name;
+      const list = map.get(key) ?? [];
+      list.push(k);
+      map.set(key, list);
+    }
   });
   const onDown = (ev: KeyboardEvent) => {
     const list = map.get(ev.key.toLowerCase());
