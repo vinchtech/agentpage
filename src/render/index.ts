@@ -45,6 +45,8 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
   scopeClass?: string;
   /** Batched slot resolver invoked once per render with all validated slot uses. */
   resolveSlots?: (uses: readonly SlotUse[], ctx: TContext) => Promise<SlotResolutionMap> | SlotResolutionMap;
+  /** Trusted HTML for a slot with `fallback` that the author left out; it goes above or below the page, inside its root. */
+  renderFallback?: (slotName: string, ctx: TContext) => string;
   /** Render an allowlisted icon use to safe SVG HTML. */
   renderIcon?: (icon: IconUse) => string;
   /** Generate trusted `@font-face` CSS for the used font families. */
@@ -263,6 +265,11 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
   const fullCss = [options.baseCss ?? "", themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
 
+  if (options.renderFallback) {
+    const at = (side: OmittedFallbackSlot["fallback"]) => omittedFallbackSlots.filter((s) => s.fallback === side).map((s) => options.renderFallback!(s.name, ctx));
+    bodyChunks.unshift(...at("above"));
+    bodyChunks.push(...at("below"));
+  }
   const bodyHtml = bodyChunks.join("");
   const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
   const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";

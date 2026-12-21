@@ -2,6 +2,8 @@
 // so author stylesheets can freely restyle every control) plus EN/NL accessible UI strings.
 
 export const BASE_CSS =
+  // Filter, tabs and drawer hide with the hidden attribute; an author's display must not bring those back.
+  "[hidden]{display:none!important}" +
   ".ap-b-tablist{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}" +
   ".ap-b-tab{border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:.4rem 1rem;cursor:pointer;font:inherit}" +
   ".ap-b-tab[aria-selected=true],.ap-b-sort[aria-pressed=true]{background:color-mix(in srgb,currentColor 14%,transparent);box-shadow:inset 0 0 0 1px currentColor;font-weight:600}" +

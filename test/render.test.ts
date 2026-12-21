@@ -188,6 +188,13 @@ describe("template slots", () => {
     expect(r.errors).toEqual([]);
   });
 
+  it("places an omitted fallback slot on its side of the page", async () => {
+    const legal = definePageSpec({ ...{ name: "f", isolation: "shadow-dom" as const, rootClass: "f-page", links: { policy: "https-and-anchors" as const }, media: { images: { validateSrc: () => ({ ok: false as const }) } } }, slots: { terms: { tag: "f-terms", fallback: "below" }, bar: { tag: "f-bar", fallback: "above" } } });
+    const page = async (html: string) => (await renderPage(legal, { html }, { renderFallback: (n) => `[${n}]`, resolveSlots: (u) => new Map(u.map((x) => [x, `(${x.name})`])) })).bodyHtml;
+    expect(await page("<p>x</p>")).toBe("[bar]<p>x</p>[terms]");
+    expect(await page("<f-terms></f-terms><p>x</p>")).toBe("[bar](terms)<p>x</p>");
+  });
+
   it("keeps item parts inside a template, or on a page about one item", () => {
     const codes = (html: string, detail = false) => sanitizeHtml(html, spec, { context: { detail } }).errors.map((e) => e.code);
     expect(codes(list)).toEqual([]);
