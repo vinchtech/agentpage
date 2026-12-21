@@ -73,6 +73,20 @@ Optional:
 
 Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
 
+## Install
+
+agentpage is installed from GitHub, not from the npm registry. The `release` branch holds the built package, so installing needs no build step:
+
+```bash
+npm install github:vinchtech/agentpage#release
+```
+
+Your lockfile pins the exact commit. To pick up a newer release, run `npm update agentpage` (or `pnpm update agentpage`).
+
+## Releasing
+
+After committing a change on `main`, `pnpm release` typechecks, tests, builds and pushes the result to the `release` branch. `pnpm update-consumers` then pulls it into each app listed in a local, gitignored `.consumers` file, checks every one, and commits its lockfile. Nothing is pushed for you.
+
 ## Development
 
 ```bash

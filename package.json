@@ -77,7 +77,8 @@
     "build": "tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
     "test": "vitest run",
     "prepare": "npm run build",
-    "release": "bash scripts/release.sh"
+    "release": "bash scripts/release.sh",
+    "update-consumers": "bash scripts/update-consumers.sh"
   },
   "dependencies": {
     "css-tree": "^3.2.1",
