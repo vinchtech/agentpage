@@ -409,6 +409,7 @@ describe("MCP App viewer", () => {
           connectDomains: ["https://example.com"],
           frameDomains: ["https://www.youtube-nocookie.com", "https://player.vimeo.com"],
         },
+        permissions: { clipboardWrite: {} },
       },
     });
   });
@@ -440,19 +441,20 @@ describe("MCP App viewer", () => {
     expect(html).not.toMatch(/src="https?:/);
   });
 
-  describe("full screen", () => {
+  describe("in a chat app", () => {
     type Msg = { id?: number; method: string; params: Record<string, unknown> };
 
-    async function openViewer(hostContext: Record<string, unknown>) {
+    async function openViewer(hostContext: Record<string, unknown>, hostCapabilities: Record<string, unknown> = {}, options: Parameters<typeof buildPreviewViewerHtml>[0] = {}) {
       const win = new Window();
       const doc = win.document;
-      const html = buildPreviewViewerHtml();
+      const html = buildPreviewViewerHtml(options);
+      doc.head.innerHTML = `<style id="v-page-fonts"></style>`;
       doc.body.innerHTML = html.slice(html.indexOf("<header"), html.indexOf("</main>") + 7);
       const sent: Msg[] = [];
       const parent = { postMessage: (m: Msg) => sent.push(m) };
       Object.defineProperty(win, "parent", { value: parent });
       const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
-      new Function("window", "document", "ResizeObserver", scripts)(win, doc, undefined);
+      new Function("window", "document", "ResizeObserver", "navigator", scripts)(win, doc, undefined, {});
       const receive = async (data: Record<string, unknown>) => {
         const ev = new win.MessageEvent("message", { data: { jsonrpc: "2.0", ...data } });
         Object.defineProperty(ev, "source", { value: parent });
@@ -460,10 +462,12 @@ describe("MCP App viewer", () => {
         await new Promise((r) => setTimeout(r, 0));
       };
       const init = sent.find((m) => m.method === "ui/initialize")!;
-      await receive({ id: init.id, result: { hostCapabilities: {}, hostContext } });
+      await receive({ id: init.id, result: { hostCapabilities, hostContext } });
       const button = doc.getElementById("v-fullscreen") as unknown as HTMLButtonElement;
       const requests = () => sent.filter((m) => m.method === "ui/request-display-mode");
-      return { init, button, receive, requests };
+      const el = (id: string) => doc.getElementById(id) as unknown as HTMLTextAreaElement;
+      const last = (method: string) => sent.filter((m) => m.method === method).at(-1);
+      return { init, button, receive, requests, el, last };
     }
 
     const both = { displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] };
@@ -494,6 +498,77 @@ describe("MCP App viewer", () => {
     it("hides the button when the host has no full screen", async () => {
       expect((await openViewer({})).button.hidden).toBe(true);
       expect((await openViewer({ availableDisplayModes: ["inline"] })).button.hidden).toBe(true);
+    });
+
+    const all = { serverTools: {}, message: { text: {} }, updateModelContext: { text: {} } };
+    const page = { status: "ok", kind: "preview", previewId: "prv_1", url: "https://example.com/preview/prv_1", css: "", bodyHtml: "<h1>Hi</h1>", bundles: [] };
+    async function openPreview(caps: Record<string, unknown>, options: Parameters<typeof buildPreviewViewerHtml>[0] = { publishToolName: "publish_design" }, shown: Record<string, unknown> = page) {
+      const v = await openViewer({}, caps, options);
+      await v.receive({ method: "ui/notifications/tool-input", params: { arguments: { target: "w1" } } });
+      await v.receive({ method: "ui/notifications/tool-result", params: { structuredContent: { ...shown } } });
+      return v;
+    }
+
+    it("publishes the preview on screen, only after a second click", async () => {
+      const v = await openPreview(all);
+      v.el("v-approve").click();
+      expect(v.last("tools/call")).toBeUndefined();
+      v.el("v-panel-cancel").click();
+      expect(v.el("v-panel").hidden).toBe(true);
+
+      v.el("v-approve").click();
+      v.el("v-panel-ok").click();
+      const call = v.last("tools/call")!;
+      expect(call.params).toEqual({ name: "publish_design", arguments: { target: "w1", from_preview: "prv_1" } });
+      expect(v.el("v-panel-ok").disabled).toBe(true);
+      await v.receive({ id: call.id, result: { structuredContent: { status: "ok", url: "https://example.com/p/w1" } } });
+      expect(v.el("v-panel").hidden).toBe(true);
+      expect(v.el("v-approve").hidden).toBe(true);
+      expect(v.el("v-banner").textContent).toContain("https://example.com/p/w1");
+      expect(JSON.stringify(v.last("ui/update-model-context")!.params)).toContain("prv_1");
+    });
+
+    it("shows why publishing was refused and lets the person try again", async () => {
+      const v = await openPreview(all);
+      v.el("v-approve").click();
+      v.el("v-panel-ok").click();
+      await v.receive({ id: v.last("tools/call")!.id, result: { isError: true, structuredContent: { status: "blocked", reason: "Not allowed here" } } });
+      expect(v.el("v-panel-note").textContent).toBe("Not allowed here");
+      expect(v.el("v-panel-ok").disabled).toBe(false);
+      expect(v.el("v-banner").textContent).toBe("Preview, not published yet");
+    });
+
+    it("offers approving only where it works", async () => {
+      expect((await openPreview(all)).el("v-approve").hidden).toBe(false);
+      expect((await openPreview(all, {})).el("v-approve").hidden).toBe(true);
+      expect((await openPreview({})).el("v-approve").hidden).toBe(true);
+      expect((await openPreview(all, undefined, { ...page, publishedUrl: "https://example.com/p/w1" })).el("v-approve").hidden).toBe(true);
+      expect((await openPreview(all, undefined, { ...page, kind: "live" })).el("v-approve").hidden).toBe(true);
+    });
+
+    it("sends what should change into the chat, and keeps the text when that fails", async () => {
+      expect((await openPreview({})).el("v-changes").hidden).toBe(true);
+      const v = await openPreview(all);
+      v.el("v-changes").click();
+      v.el("v-panel-ok").click();
+      expect(v.last("ui/message")).toBeUndefined();
+      v.el("v-panel-input").value = "Bigger title";
+      v.el("v-panel-ok").click();
+      expect(v.last("ui/message")!.params).toEqual({ role: "user", content: [{ type: "text", text: "Please change this design (w1, prv_1):\nBigger title" }] });
+      await v.receive({ id: v.last("ui/message")!.id, error: { code: -32000, message: "denied" } });
+      expect(v.el("v-panel-note").hidden).toBe(false);
+      expect(v.el("v-panel-input").value).toBe("Bigger title");
+      v.el("v-panel-ok").click();
+      await v.receive({ id: v.last("ui/message")!.id, result: {} });
+      expect(v.el("v-panel").hidden).toBe(true);
+    });
+
+    it("shows the link to copy by hand when the chat blocks the clipboard", async () => {
+      const v = await openPreview({});
+      v.el("v-copy").click();
+      await new Promise((r) => setTimeout(r, 5));
+      expect(v.el("v-panel-input").value).toBe("https://example.com/preview/prv_1");
+      expect(v.el("v-panel-ok").hidden).toBe(true);
     });
   });
 

@@ -155,6 +155,7 @@ export function createHost({ origin, assetsDir }) {
     meta: previewViewerResourceMeta({ resourceDomains: [origin], connectDomains: [origin] }),
     html: buildPreviewViewerHtml({
       title: "Example Host",
+      publishToolName: "publish_design",
       resourceDomains: [origin],
       httpFallbackUrl: `${origin}/api/view`,
       behaviourScripts: ["core", "media", "motion", "showcase"].map((b) => readFileSync(join(assetsDir, "js", `agentpage-${b}.js`), "utf8")),

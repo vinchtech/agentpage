@@ -93,10 +93,11 @@ const chatPage = () =>
     foot: false,
     head: `<script type="module" src="/chat.js"></script>`,
     body: `<div class="bar"><label>Page <select id="target">${pageOptions()}</select></label><button id="again" type="button">Preview the live page</button><button id="broken" type="button">Preview a broken draft</button>
-<span class="push"></span><label><input type="checkbox" id="canfull" checked> Offers full screen</label><label><input type="checkbox" id="cap"> Limits height</label><label><input type="checkbox" id="narrow"> Narrow</label><label><input type="checkbox" id="dark"> Dark</label></div>
+<span class="push"></span><label><input type="checkbox" id="canfull" checked> Offers full screen</label><label><input type="checkbox" id="canact" checked> Lets the viewer act</label><label><input type="checkbox" id="cap"> Limits height</label><label><input type="checkbox" id="narrow"> Narrow</label><label><input type="checkbox" id="dark"> Dark</label></div>
 <main class="chat"><div class="bubble">Show me the new design.</div><div class="tool" id="call"></div>
-<div class="frame" id="frame"><div class="host-bar"><span>Mock chat, full screen</span><button id="leave" type="button">Back to the chat</button></div><iframe id="viewer" title="Design preview" sandbox="allow-scripts"></iframe></div>
+<div class="frame" id="frame"><div class="host-bar"><span>Mock chat, full screen</span><button id="leave" type="button">Back to the chat</button></div><iframe id="viewer" title="Design preview" sandbox="allow-scripts" allow="clipboard-write *"></iframe></div>
 <div>Here it is. You can also <a id="link" target="_blank" hidden>open the preview in your browser</a>.</div>
+<div id="said" class="said"></div>
 <details><summary>Messages from the viewer</summary><pre class="log" id="log"></pre></details></main>`,
   });
 

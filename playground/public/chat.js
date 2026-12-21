@@ -20,6 +20,9 @@ const context = () => ({
   displayMode: mode,
   availableDisplayModes: $("canfull").checked ? ["inline", "fullscreen"] : ["inline"],
 });
+// Without these the viewer only shows the page, as in a chat where buttons in apps do nothing.
+const capabilities = () => ($("canact").checked ? { serverTools: {}, openLinks: {}, message: { text: {} }, updateModelContext: { text: {} } } : {});
+const APP_TOOLS = { render_design_view: "view", publish_design: "publish" };
 const contextChanged = () => started && send({ method: "ui/notifications/host-context-changed", params: context() });
 
 function setMode(next) {
@@ -34,7 +37,7 @@ window.addEventListener("message", async (ev) => {
   note("viewer:", m);
   if (m.method === "ui/initialize") {
     started = true;
-    reply(m.id, { protocolVersion: m.params.protocolVersion, hostInfo: { name: "mock-chat", version: "1" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() });
+    reply(m.id, { protocolVersion: m.params.protocolVersion, hostInfo: { name: "mock-chat", version: "1" }, hostCapabilities: capabilities(), hostContext: context() });
   } else if (m.method === "ui/notifications/initialized") {
     send({ method: "ui/notifications/tool-input", params: { arguments: { target: $("target").value } } });
     send({ method: "ui/notifications/tool-result", params: { structuredContent: result } });
@@ -47,10 +50,19 @@ window.addEventListener("message", async (ev) => {
   } else if (m.method === "ui/open-link") {
     window.open(m.params.url, "_blank", "noopener");
     reply(m.id, {});
+  } else if (m.method === "ui/message") {
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = m.params.content.map((c) => c.text ?? "").join("\n");
+    $("said").append(bubble);
+    reply(m.id, {});
+  } else if (m.method === "ui/update-model-context") {
+    reply(m.id, {});
   } else if (m.method === "tools/call") {
-    // A chat app only lets the viewer call tools the server marks as meant for it.
-    if (m.params.name !== "render_design_view") return send({ id: m.id, error: { code: -32602, message: "Not an app tool" } });
-    reply(m.id, { structuredContent: await post("/api/tools/view", m.params.arguments) });
+    // A chat app only lets the viewer call tools the server allows it to.
+    if (!Object.hasOwn(APP_TOOLS, m.params.name)) return send({ id: m.id, error: { code: -32602, message: "Not an app tool" } });
+    const out = await post(`/api/tools/${APP_TOOLS[m.params.name]}`, m.params.arguments);
+    reply(m.id, { structuredContent: out, isError: out.status !== "ok" });
   }
 });
 
@@ -58,6 +70,7 @@ async function open(input) {
   started = false;
   setMode("inline");
   log.textContent = "";
+  $("said").textContent = "";
   result = input;
   $("call").textContent = `preview_design: ${result.status}`;
   $("link").hidden = !result.preview_url;
@@ -82,7 +95,7 @@ $("canfull").onchange = () => {
   if (!$("canfull").checked) setMode("inline");
   contextChanged();
 };
-$("cap").onchange = () => (frame.srcdoc = frame.srcdoc);
+$("cap").onchange = $("canact").onchange = () => (frame.srcdoc = frame.srcdoc);
 $("leave").onclick = () => {
   setMode("inline");
   contextChanged();

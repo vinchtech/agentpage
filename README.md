@@ -73,7 +73,7 @@ Core:
 - `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
 - `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
 - `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
-- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview in the chat, with full screen where the chat app supports it.
+- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview in the chat, with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
 
 Optional:
 
@@ -82,6 +82,20 @@ Optional:
 - `agentpage/i18n/nl`: Dutch diagnostics (English is built in).
 
 Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
+
+### Preview in the chat
+
+`buildPreviewViewerHtml()` builds the `ui://` viewer. It only shows the buttons that work in the chat app at hand:
+
+| Button | Shown when |
+| --- | --- |
+| Phone / Desktop | always |
+| Full screen | the chat app offers it |
+| Open in browser, Copy link | the page has a link |
+| Ask for changes | the chat app accepts messages from apps (`message`); sends what the person types into the chat |
+| Approve | you set `publishToolName`, the chat app passes on tool calls (`serverTools`), and an unpublished preview is on screen |
+
+Approve publishes that exact preview after a second click, through your publish tool, so your sign-in, `beforePublish` and challenge checks all apply. `labels` translates every text. Chat apps that never open viewers still get the preview link from the preview tool.
 
 ## Install
 
@@ -111,7 +125,7 @@ pnpm playground
 `pnpm playground` builds agentpage and starts a made-up site at `http://localhost:4400` that uses it as an app would. It has no brand, keeps everything in memory, and is not part of the released package.
 
 - **Pages** and **Editor**: change a page's HTML and CSS and see the result and the diagnostics as you type.
-- **Mock chat**: the `ui://` viewer in a chat column, with switches for full screen, limited height, narrow and dark.
+- **Mock chat**: the `ui://` viewer in a chat column, with switches for full screen, acting on the page (approve, ask for changes), limited height, narrow and dark.
 - **Behaviours**: every behaviour with a small sample.
 - **Guide**: what an agent reads.
 - **MCP server** at `/mcp`: connect an agent and let it preview and publish.

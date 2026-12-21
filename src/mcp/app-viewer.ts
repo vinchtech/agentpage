@@ -1,6 +1,7 @@
 // Optional SEP-1865 MCP App (`ui://`) live preview viewer.
 // One self-contained HTML resource renders a sanitized design inside a Shadow DOM in MCP App hosts (Claude Desktop,
-// VS Code, Antigravity, ...), with a desktop/phone width toggle and, where the host supports it, full screen. It speaks the MCP Apps postMessage protocol directly
+// VS Code, Antigravity, ...), with a desktop/phone width toggle and, where the host supports it, full screen, approving
+// the preview and asking for changes. It speaks the MCP Apps postMessage protocol directly
 // (no `@modelcontextprotocol/ext-apps` dependency): it receives the design tool's input/result, then loads the rendered
 // view through an app-only tool (`serverTools`) or, for hosts that don't proxy tool calls from views, a public GET.
 // Hosts cache viewers by URI, so `previewViewerUri()` puts the deploy id in it.
@@ -61,6 +62,8 @@ export function previewViewerResourceMeta(options: ViewerCspOptions & { prefersB
         connectDomains: cleanOrigins(options.connectDomains),
         ...(frameDomains.length ? { frameDomains } : {}),
       },
+      // For "Copy link". Without it the viewer shows the link to copy by hand.
+      permissions: { clipboardWrite: {} },
     },
   };
 }
@@ -169,6 +172,25 @@ export interface PreviewViewerLabels {
   preview: string;
   published: string;
   problems: string;
+  copyLink: string;
+  copied: string;
+  copyByHand: string;
+  approve: string;
+  approveConfirm: string;
+  publish: string;
+  publishing: string;
+  publishFailed: string;
+  /** No answer came back, so the design may or may not be live. */
+  publishUnknown: string;
+  requestChanges: string;
+  requestChangesPrompt: string;
+  /** Start of the chat message sent for the person, before the page and what they wrote. */
+  requestChangesMessage: string;
+  send: string;
+  sent: string;
+  sendFailed: string;
+  cancel: string;
+  close: string;
 }
 
 const DEFAULT_LABELS: PreviewViewerLabels = {
@@ -178,10 +200,27 @@ const DEFAULT_LABELS: PreviewViewerLabels = {
   phone: "Phone",
   fullscreen: "Full screen",
   exitFullscreen: "Exit full screen",
-  open: "Open",
+  open: "Open in browser",
   preview: "Preview, not published yet",
   published: "Published",
   problems: "Problems to fix",
+  copyLink: "Copy link",
+  copied: "Link copied",
+  copyByHand: "Copy this link:",
+  approve: "Approve",
+  approveConfirm: "Publish this design? It goes live right away.",
+  publish: "Publish",
+  publishing: "Publishing…",
+  publishFailed: "This design was not published.",
+  publishUnknown: "No answer came back. Check the live page before you try again.",
+  requestChanges: "Ask for changes",
+  requestChangesPrompt: "What should change?",
+  requestChangesMessage: "Please change this design",
+  send: "Send",
+  sent: "Sent to the chat",
+  sendFailed: "The chat did not accept this message. Type it in the chat instead.",
+  cancel: "Cancel",
+  close: "Close",
 };
 
 export interface PreviewViewerOptions extends ViewerCspOptions {
@@ -189,6 +228,12 @@ export interface PreviewViewerOptions extends ViewerCspOptions {
   title?: string;
   /** App-only render tool name (default `render_design_view`). */
   viewToolName?: string;
+  /**
+   * Publish tool name, such as `publish_design`: adds an Approve button to previews, which publishes the one on screen
+   * after a second click, through the same checks as when the agent calls it. The tool must be callable from views
+   * (`_meta.ui.visibility`, when set, includes "app"). Leave out for no button.
+   */
+  publishToolName?: string;
   /** Target argument name in the design tools (default `target`). */
   targetField?: string;
   /** Absolute URL of the public GET fallback (`?target=…&preview_id=…` returns a `ViewerPayload`). */
@@ -239,6 +284,13 @@ html,body{margin:0;padding:0;background:var(--v-bg);color:var(--v-text);font-fam
 .v-btn[aria-pressed="true"]{background:var(--v-text);color:var(--v-surface);border-color:var(--v-text)}
 .v-btn:focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
 .v-banner{padding:6px 10px;font-size:13px;border-bottom:1px solid var(--v-border);background:var(--v-surface);color:var(--v-muted)}
+.v-btn--main{background:var(--v-accent);border-color:var(--v-accent);color:#fff}
+.v-btn:disabled{opacity:.6;cursor:default}
+.v-panel{display:grid;gap:8px;padding:10px;border-bottom:1px solid var(--v-border);background:var(--v-surface)}
+.v-panel p{margin:0;overflow-wrap:anywhere}
+.v-panel textarea{width:100%;min-height:72px;resize:vertical;font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--v-border);background:var(--v-bg);color:var(--v-text)}
+.v-panel textarea:focus-visible{outline:2px solid var(--v-accent);outline-offset:1px}
+.v-panel-note{color:var(--v-danger);white-space:pre-line}
 .v-state{margin:16px 12px;padding:12px 14px;border:1px solid var(--v-border);border-radius:8px;background:var(--v-surface)}
 .v-state--error{border-color:var(--v-danger);color:var(--v-danger)}
 .v-state ul{margin:6px 0 0;padding-left:18px}
@@ -263,15 +315,16 @@ const VIEWER_JS = String.raw`
   var displayMode = "inline";
   var lastArgs = {};
   var current = null;
+  var shownTarget = "";
   var host = null;
 
   function send(msg) { if (parentWin) parentWin.postMessage(msg, "*"); }
-  function request(method, params) {
+  function request(method, params, wait) {
     return new Promise(function (resolve, reject) {
       var id = nextId++;
       pending[id] = { resolve: resolve, reject: reject };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
-      setTimeout(function () { if (pending[id]) { delete pending[id]; reject(new Error("timeout")); } }, 20000);
+      setTimeout(function () { if (pending[id]) { delete pending[id]; reject(new Error("timeout")); } }, wait || 20000);
     });
   }
   function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
@@ -326,8 +379,130 @@ const VIEWER_JS = String.raw`
     return out;
   }
 
+  // One panel under the bar: confirm publishing, write what should change, or copy a link by hand.
+  var panel = null;
+  function openPanel(opts) {
+    panel = opts;
+    $("v-panel-text").textContent = opts.text;
+    var input = $("v-panel-input");
+    input.hidden = opts.value === undefined;
+    input.value = opts.value || "";
+    input.readOnly = !opts.run;
+    panelNote("");
+    var ok = $("v-panel-ok");
+    ok.hidden = !opts.run;
+    ok.textContent = opts.ok || "";
+    ok.disabled = false;
+    $("v-panel-cancel").textContent = opts.run ? L.cancel : L.close;
+    $("v-panel-cancel").disabled = false;
+    $("v-panel").hidden = false;
+    if (input.hidden) $("v-panel-cancel").focus(); else { input.focus(); if (!opts.run) input.select(); }
+  }
+  function closePanel(refocus) {
+    var from = panel && panel.from;
+    panel = null;
+    $("v-panel").hidden = true;
+    if (refocus && from && !from.hidden) from.focus();
+  }
+  function panelNote(text) { $("v-panel-note").textContent = text; $("v-panel-note").hidden = !text; }
+  function panelBusy(on, label) {
+    $("v-panel-ok").disabled = on;
+    $("v-panel-cancel").disabled = on;
+    $("v-panel-ok").textContent = label;
+  }
+  // Says it on the button for a moment.
+  function flash(btn, text, back) {
+    btn.textContent = text;
+    setTimeout(function () { btn.textContent = back; }, 2500);
+  }
+
+  function linkOf(p) {
+    var url = p && (p.publishedUrl || p.url);
+    return url && /^https?:\/\//.test(url) ? url : "";
+  }
+
+  // What can be done with the page on screen, in this chat.
+  function updateActions() {
+    var p = current;
+    var banner = $("v-banner");
+    if (p.publishedUrl) { banner.hidden = false; banner.textContent = (L.published || "Published") + ": " + p.publishedUrl; }
+    else if (p.kind === "preview") { banner.hidden = false; banner.textContent = L.preview || "Preview"; }
+    else banner.hidden = true;
+    $("v-viewport").hidden = false;
+    $("v-open").hidden = $("v-copy").hidden = !linkOf(p);
+    $("v-changes").hidden = !hostCaps.message;
+    $("v-approve").hidden = !(cfg.publishTool && hostCaps.serverTools && shownTarget && p.kind === "preview" && p.previewId && !p.publishedUrl);
+  }
+
+  function publish() {
+    var p = current;
+    var mine = panel;
+    var args = { from_preview: p.previewId };
+    args[cfg.targetField || "target"] = shownTarget;
+    panelNote("");
+    panelBusy(true, L.publishing);
+    // Long: the chat may ask the person first, and the app may check the page before it goes live.
+    request("tools/call", { name: cfg.publishTool, arguments: args }, 300000).then(function (res) {
+      var sc = (res && res.structuredContent) || {};
+      if (!res || res.isError || sc.status !== "ok") return issuesOf(sc).join("\n") || L.publishFailed;
+      p.publishedUrl = sc.url || p.url;
+      // So the agent knows, without starting a new turn.
+      if (hostCaps.updateModelContext) {
+        request("ui/update-model-context", { content: [{ type: "text", text: "The person approved preview " + p.previewId + " of " + args[cfg.targetField || "target"] + " in the viewer. It is published: " + p.publishedUrl }] }).catch(function () {});
+      }
+      return "";
+    }, function (err) {
+      return err instanceof Error ? L.publishUnknown : L.publishFailed + (err && err.message ? "\n" + err.message : "");
+    }).then(function (problem) {
+      if (panel === mine) {
+        if (problem) { panelBusy(false, L.publish); panelNote(problem); }
+        else closePanel(false);
+      }
+      if (current === p) updateActions();
+    });
+  }
+
+  function sendChanges() {
+    var text = $("v-panel-input").value.trim();
+    if (!text) { $("v-panel-input").focus(); return; }
+    var mine = panel;
+    var about = [shownTarget, current.previewId].filter(Boolean).join(", ");
+    panelNote("");
+    panelBusy(true, L.send);
+    request("ui/message", { role: "user", content: [{ type: "text", text: L.requestChangesMessage + (about ? " (" + about + ")" : "") + ":\n" + text }] }, 120000)
+      .then(function (res) { return !(res && res.isError); }, function () { return false; })
+      .then(function (ok) {
+        if (panel !== mine) return;
+        panelBusy(false, L.send);
+        if (!ok) { panelNote(L.sendFailed); return; }
+        closePanel(true);
+        flash($("v-changes"), L.sent, L.requestChanges);
+      });
+  }
+
+  function copyLink() {
+    var url = linkOf(current);
+    if (!url) return;
+    var btn = $("v-copy");
+    var write = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(url) : Promise.reject(new Error("no clipboard"));
+    write.catch(function () {
+      // Chats that don't pass on the clipboard permission often still allow the older way.
+      var t = document.createElement("textarea");
+      t.value = url;
+      t.style.cssText = "position:fixed;top:0;opacity:0";
+      document.body.appendChild(t);
+      t.select();
+      var done = false;
+      try { done = document.execCommand("copy"); } catch (e) {}
+      t.remove();
+      btn.focus();
+      if (!done) throw new Error("not copied");
+    }).then(function () { flash(btn, L.copied, L.copyLink); }, function () { openPanel({ from: btn, text: L.copyByHand, value: url }); });
+  }
+
   function render(p) {
     current = p;
+    if (panel) closePanel(false);
     var stage = $("v-stage");
     if (!host) {
       host = document.createElement("div");
@@ -352,16 +527,12 @@ const VIEWER_JS = String.raw`
     if (rt && rt.mountRoot) { try { rt.mountRoot(root, host); } catch (e) {} }
     $("v-state").hidden = true;
     stage.hidden = false;
-    $("v-viewport").hidden = false;
-    var banner = $("v-banner");
-    if (p.publishedUrl) { banner.hidden = false; banner.textContent = (L.published || "Published") + ": " + p.publishedUrl; }
-    else if (p.kind === "preview") { banner.hidden = false; banner.textContent = L.preview || "Preview"; }
-    else banner.hidden = true;
-    $("v-open").hidden = !(p.publishedUrl || p.url);
+    updateActions();
     resize();
   }
 
   function load(target, previewId) {
+    shownTarget = target;
     var args = {};
     args[cfg.targetField || "target"] = target;
     if (previewId) args.preview_id = previewId;
@@ -381,8 +552,8 @@ const VIEWER_JS = String.raw`
   function onToolResult(result) {
     var sc = (result && result.structuredContent) || {};
     if (sc.status && sc.status !== "ok") { setState(L.problems || "Problems", issuesOf(sc), true); return; }
-    if (typeof sc.bodyHtml === "string") { render(sc); return; }
     var target = lastArgs[cfg.targetField || "target"];
+    if (typeof sc.bodyHtml === "string") { shownTarget = target || ""; render(sc); return; }
     if (!target) return;
     var previewId = sc.url ? null : (sc.preview_id || null);
     load(target, previewId);
@@ -428,10 +599,22 @@ const VIEWER_JS = String.raw`
     request("ui/request-display-mode", { mode: mode }).then(function (res) { setDisplayMode(res && res.mode); }).catch(function () {});
   });
   $("v-open").addEventListener("click", function () {
-    var url = current && (current.publishedUrl || current.url);
-    if (!url || !/^https?:\/\//.test(url)) return;
+    var url = linkOf(current);
+    if (!url) return;
     if (hostCaps.openLinks) request("ui/open-link", { url: url }).catch(function () {});
     else window.open(url, "_blank", "noopener");
+  });
+  $("v-copy").addEventListener("click", copyLink);
+  $("v-approve").addEventListener("click", function () {
+    openPanel({ from: $("v-approve"), text: L.approveConfirm, ok: L.publish, run: publish });
+  });
+  $("v-changes").addEventListener("click", function () {
+    openPanel({ from: $("v-changes"), text: L.requestChangesPrompt, value: "", ok: L.send, run: sendChanges });
+  });
+  $("v-panel-ok").addEventListener("click", function () { if (panel && panel.run) panel.run(); });
+  $("v-panel-cancel").addEventListener("click", function () { closePanel(true); });
+  $("v-panel").addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !$("v-panel-cancel").disabled) closePanel(true);
   });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(document.body);
 
@@ -484,6 +667,7 @@ export function buildPreviewViewerHtml(options: PreviewViewerOptions = {}): stri
   const config = {
     title,
     viewTool: options.viewToolName ?? DEFAULT_VIEW_TOOL_NAME,
+    ...(options.publishToolName ? { publishTool: options.publishToolName } : {}),
     targetField: options.targetField ?? "target",
     ...(fallback ? { httpFallbackUrl: fallback } : {}),
     phoneWidth: Math.min(Math.max(Math.round(options.phoneWidth ?? 390), 240), 1200),
@@ -510,8 +694,20 @@ export function buildPreviewViewerHtml(options: PreviewViewerOptions = {}): stri
     <button id="v-viewport" type="button" class="v-btn" aria-pressed="false" hidden>${escText(labels.phone)}</button>
     <button id="v-fullscreen" type="button" class="v-btn" hidden>${escText(labels.fullscreen)}</button>
     <button id="v-open" type="button" class="v-btn" hidden>${escText(labels.open)}</button>
+    <button id="v-copy" type="button" class="v-btn" hidden>${escText(labels.copyLink)}</button>
+    <button id="v-changes" type="button" class="v-btn" hidden>${escText(labels.requestChanges)}</button>
+    <button id="v-approve" type="button" class="v-btn v-btn--main" hidden>${escText(labels.approve)}</button>
   </span>
 </header>
+<section id="v-panel" class="v-panel" aria-labelledby="v-panel-text" hidden>
+  <p id="v-panel-text"></p>
+  <textarea id="v-panel-input" aria-labelledby="v-panel-text" maxlength="4000" hidden></textarea>
+  <p id="v-panel-note" class="v-panel-note" role="alert" hidden></p>
+  <span class="v-actions">
+    <button id="v-panel-ok" type="button" class="v-btn v-btn--main"></button>
+    <button id="v-panel-cancel" type="button" class="v-btn"></button>
+  </span>
+</section>
 <div id="v-banner" class="v-banner" role="status" hidden></div>
 <main>
   <section id="v-state" class="v-state" role="status" aria-live="polite">${escText(labels.loading)}</section>
