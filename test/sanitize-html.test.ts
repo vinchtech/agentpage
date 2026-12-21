@@ -116,6 +116,21 @@ describe("sanitizeHtml", () => {
     expect(codes).toContain("slot-attr-invalid");
   });
 
+  it("says when a slot attribute does nothing, and writes the image referrer policy a host asks for", () => {
+    const spec = definePageSpec({
+      name: "private",
+      isolation: "shadow-dom",
+      slots: { tile: { attrs: z.object({ metric: z.string() }) } },
+      links: { policy: "https-and-anchors" },
+      media: { images: { referrerPolicy: "no-referrer", validateSrc: (src) => ({ ok: true, resolvedSrc: src }) } },
+    });
+    const res = sanitizeHtml('<ap-slot name="tile" metric="a" colour="red"></ap-slot><img src="https://example.com/a.png" alt="">', spec);
+    expect(res.errors).toEqual([]);
+    expect(res.warnings.map((w) => w.code)).toEqual(["slot-attr-unknown"]);
+    expect(res.slots[0]?.attrs).toEqual({ metric: "a" });
+    expect(res.html).toContain('referrerpolicy="no-referrer"');
+  });
+
   it("enforces single-destination link policy and rejects third-party links", () => {
     const res = sanitizeHtml(
       `<ship-vote></ship-vote><a href="https://evil.example/steal">Bad</a><a href="https://example.com/product/">Good</a>`,

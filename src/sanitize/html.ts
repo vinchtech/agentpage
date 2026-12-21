@@ -570,6 +570,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       for (const [k, v] of Object.entries(parsed.data as Record<string, unknown>)) {
         if (v !== undefined && v !== null) validatedAttrs[k] = String(v);
       }
+      for (const attr of Object.keys(attrs)) {
+        if (!Object.hasOwn(validatedAttrs, attr)) pushWarn(pos, "slot-attr-unknown", { attr, name: slotName });
+      }
     } else {
       Object.assign(validatedAttrs, attrs);
     }
@@ -1270,6 +1273,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           hasValidSrc = true;
           outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
           if (res.srcset) outAttrs.push(`srcset="${escAttr(res.srcset)}"`);
+          if (spec.media.images.referrerPolicy) outAttrs.push(`referrerpolicy="${spec.media.images.referrerPolicy}"`);
           continue;
         }
 

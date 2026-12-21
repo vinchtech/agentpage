@@ -49,6 +49,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "slot-attr-invalid": "Ongeldig attribuut \"{attr}\" op slot \"{name}\": {reason}",
   "slot-missing": "Het verplichte slot \"{name}\" moet minimaal {min} keer voorkomen (nu {count}).",
   "slot-too-many": "Het slot \"{name}\" mag maximaal {max} keer voorkomen (nu {count}).",
+  "slot-attr-unknown": "Het slot \"{name}\" heeft geen attribuut \"{attr}\"; het is weggelaten.",
   "slot-in-template": "Het slot \"{name}\" mag niet binnen een herhaald sjabloon staan; zet het erbuiten.",
   "slot-needs-item": "Het slot \"{name}\" toont een deel van één item; zet het binnen het sjabloon van een lijst (of op een pagina over één item).",
   "slot-twice": "Het slot \"{name}\" staat er vaker dan één keer; alleen de eerste telt.",

@@ -132,7 +132,8 @@ export interface VideoEmbedRule<TContext = Record<string, unknown>> {
 }
 
 export interface MediaConfig<TContext = Record<string, unknown>> {
-  images: MediaAssetRule<TContext>;
+  /** `referrerPolicy` is written on every <img>, e.g. "no-referrer" for a private page showing images of other sites. */
+  images: MediaAssetRule<TContext> & { referrerPolicy?: "no-referrer" | "origin" | "strict-origin" };
   audio?: MediaAssetRule<TContext>;
   video?: {
     maxUploaded?: number;

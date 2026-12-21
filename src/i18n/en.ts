@@ -49,6 +49,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "slot-attr-invalid": "Invalid attribute \"{attr}\" on slot \"{name}\": {reason}",
   "slot-missing": "Required slot \"{name}\" must appear at least {min} time(s) (currently {count}).",
   "slot-too-many": "Slot \"{name}\" may appear at most {max} time(s) (currently {count}).",
+  "slot-attr-unknown": "Slot \"{name}\" has no attribute \"{attr}\"; it was left out.",
   "slot-in-template": "Slot \"{name}\" is not allowed inside a repeated template; place it outside.",
   "slot-needs-item": "Slot \"{name}\" shows part of one item; place it inside a list template (or on a page about one item).",
   "slot-twice": "Slot \"{name}\" appears more than once; only the first counts.",
