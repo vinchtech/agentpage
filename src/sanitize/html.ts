@@ -17,7 +17,7 @@ import {
   type BehaviourBundle,
 } from "../behaviours/manifest.js";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
-import { resolveSlotCardinality, slotNeedsItem, type PageSpec, type SlotDef } from "../spec/index.js";
+import { type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, type PageSpec, type SlotDef } from "../spec/index.js";
 import { sanitizeInlineStyle } from "./css.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
@@ -355,6 +355,26 @@ function normalizeUrlForCompare(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** An author's `srcset`, each address in it checked by the host like the `src` of an <img>; one refusal refuses it all. */
+function checkSrcset(
+  raw: string,
+  validate: (src: string) => MediaValidationResult,
+): { srcset: string; sources: string[] } | { reason: string } {
+  const written: string[] = [];
+  const sources: string[] = [];
+  for (const candidate of raw.split(",")) {
+    const m = /^(\S+)(?:\s+(\d{1,5}w|\d{1,2}(?:\.\d{1,3})?x))?$/.exec(candidate.trim());
+    if (!m) return { reason: "invalid srcset" };
+    const res = validate(m[1]!);
+    if (!res.ok) return { reason: res.reason ?? "invalid image source" };
+    // A space or comma in the host's address would start another, unchecked one.
+    if (/[\s,]/.test(res.resolvedSrc)) return { reason: "invalid srcset" };
+    sources.push(res.resolvedSrc);
+    written.push(m[2] ? `${res.resolvedSrc} ${m[2]}` : res.resolvedSrc);
+  }
+  return { srcset: written.join(", "), sources };
 }
 
 function isSafeSvgAttrValue(name: string, value: string): boolean {
@@ -1397,6 +1417,17 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           mediaSet.add(chosen.resolvedSrc);
           hasValidSrc = true;
           outAttrs.push(`src="${escAttr(chosen.resolvedSrc)}"`);
+          continue;
+        }
+
+        if (tag === "source" && attr === "srcset") {
+          const candidates = checkSrcset(rawVal, (src) => spec.media.images.validateSrc(src, ctx));
+          if ("reason" in candidates) {
+            pushErr(tok.pos, "attr-media-invalid", { tag, reason: candidates.reason });
+            continue;
+          }
+          for (const src of candidates.sources) mediaSet.add(src);
+          outAttrs.push(`srcset="${escAttr(candidates.srcset)}"`);
           continue;
         }
 

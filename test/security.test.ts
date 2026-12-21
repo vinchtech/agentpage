@@ -25,6 +25,27 @@ const securedSpec = definePageSpec({
 });
 
 describe("security boundaries", () => {
+  it("checks every address in the srcset of a <source> like the src of an <img>", () => {
+    const run = (srcset: string) => sanitizeHtml(`<picture><source srcset="${srcset}"><img src="/media/a.png"></picture>`, securedSpec);
+    for (const bad of [
+      "https://evil.test/a.webp",
+      "/media/a.webp 1x, https://evil.test/a.webp 2x",
+      "/media/a.webp,https://evil.test/a.webp",
+      "/media/a.webp https://evil.test/a.webp",
+      "&#104;ttps://evil.test/a.webp",
+      "//evil.test/a.webp",
+      "",
+    ]) {
+      const res = run(bad);
+      expect(res.errors.map((e) => e.code)).toEqual(["attr-media-invalid"]);
+      expect(res.html).not.toContain("srcset");
+    }
+    const good = run("/media/a.webp 480w,\n /media/b.webp 960w");
+    expect(good.errors).toEqual([]);
+    expect(good.html).toContain('srcset="/media/a.webp 480w, /media/b.webp 960w"');
+    expect(good.media).toEqual(["/media/a.webp", "/media/b.webp", "/media/a.png"]);
+  });
+
   it("strips script, event handlers, javascript/vbscript/data links, and entity-encoded XSS", () => {
     const res = sanitizeHtml(
       `<script>alert(1)</script>
