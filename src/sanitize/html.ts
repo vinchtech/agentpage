@@ -687,6 +687,20 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
   const tokens = tokenize(raw);
 
+  // `<x-slot …>` or `<x-icon …>` without its end tag stands for itself, like <img>: it must not swallow the rest of the page.
+  const endsAhead = new Map<string, number>();
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const tok = tokens[i]!;
+    if (tok.t === "text" || !(spec.allIconTags.has(tok.name) || spec.allSlotTags.has(tok.name) || spec.slotTagToName.has(tok.name))) continue;
+    const ends = endsAhead.get(tok.name) ?? 0;
+    if (tok.t === "end") endsAhead.set(tok.name, ends + 1);
+    else if (!tok.selfClosing && ends > 0) endsAhead.set(tok.name, ends - 1);
+    else if (!tok.selfClosing) {
+      tok.selfClosing = true;
+      pushWarn(tok.pos, "slot-unclosed", { tag: tok.name });
+    }
+  }
+
   for (const tok of tokens) {
     // 1. Inside a disallowed element skip region
     if (skipStack.length > 0) {

@@ -44,6 +44,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "icon-size-invalid": "Icon size \"{size}\" is invalid: use a pixel number (20) or a length such as 1.5em.",
   "icon-set-not-allowed": "Icon set \"{set}\" is not allowed.",
   "icon-too-many": "Too many icons (maximum {max}).",
+  "slot-unclosed": "<{tag}> has no </{tag}>. It was closed where it stands; write <{tag} …></{tag}>.",
   "slot-unknown": "Unknown slot \"{name}\".",
   "slot-attr-invalid": "Invalid attribute \"{attr}\" on slot \"{name}\": {reason}",
   "slot-missing": "Required slot \"{name}\" must appear at least {min} time(s) (currently {count}).",

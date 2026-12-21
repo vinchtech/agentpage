@@ -311,4 +311,13 @@ describe("manolea-style link, contact and video options", () => {
     expect(r.errors.map((e) => e.code)).toEqual(["attr-id-invalid"]);
     expect(r.html).toBe(`<h2>a</h2><h2 id="title">b</h2>`);
   });
+
+  it("closes a slot or icon that has no end tag where it stands, keeping the rest of the page", () => {
+    const own = definePageSpec({ name: "own", isolation: "scoped-css", iconTag: "x-icon", links: spec.links, media: spec.media, slots: { card: { tag: "x-card" } } });
+    const r = sanitizeHtml(`<p>a</p><x-card id="one"><p>b</p><x-card id="two">in</x-card><x-icon name="lucide:sun"><p>c</p><x-icon name="lucide:sun"></x-icon>`, own);
+    expect(r.html).toBe("<p>a</p><p>b</p><p>c</p>");
+    expect(r.slots.map((slot) => [slot.id, slot.innerText])).toEqual([["one", undefined], ["two", "in"]]);
+    expect(r.icons).toHaveLength(2);
+    expect(r.warnings.map((w) => w.code)).toEqual(["slot-unclosed", "slot-unclosed"]);
+  });
 });

@@ -44,6 +44,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "icon-size-invalid": "Icoongrootte \"{size}\" klopt niet: gebruik een getal in pixels (20) of een lengte zoals 1.5em.",
   "icon-set-not-allowed": "De iconenset \"{set}\" is niet toegestaan.",
   "icon-too-many": "Te veel iconen (maximaal {max}).",
+  "slot-unclosed": "<{tag}> heeft geen </{tag}>. Hij is daar gesloten; schrijf <{tag} …></{tag}>.",
   "slot-unknown": "Onbekend slot \"{name}\".",
   "slot-attr-invalid": "Ongeldig attribuut \"{attr}\" op slot \"{name}\": {reason}",
   "slot-missing": "Het verplichte slot \"{name}\" moet minimaal {min} keer voorkomen (nu {count}).",
