@@ -1,3 +1,4 @@
+import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -437,6 +438,63 @@ describe("MCP App viewer", () => {
     expect(html).toContain('"protocolVersion":"2026-01-26"');
     expect(html).toContain("ui/initialize");
     expect(html).not.toMatch(/src="https?:/);
+  });
+
+  describe("full screen", () => {
+    type Msg = { id?: number; method: string; params: Record<string, unknown> };
+
+    async function openViewer(hostContext: Record<string, unknown>) {
+      const win = new Window();
+      const doc = win.document;
+      const html = buildPreviewViewerHtml();
+      doc.body.innerHTML = html.slice(html.indexOf("<header"), html.indexOf("</main>") + 7);
+      const sent: Msg[] = [];
+      const parent = { postMessage: (m: Msg) => sent.push(m) };
+      Object.defineProperty(win, "parent", { value: parent });
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
+      new Function("window", "document", "ResizeObserver", scripts)(win, doc, undefined);
+      const receive = async (data: Record<string, unknown>) => {
+        const ev = new win.MessageEvent("message", { data: { jsonrpc: "2.0", ...data } });
+        Object.defineProperty(ev, "source", { value: parent });
+        win.dispatchEvent(ev);
+        await new Promise((r) => setTimeout(r, 0));
+      };
+      const init = sent.find((m) => m.method === "ui/initialize")!;
+      await receive({ id: init.id, result: { hostCapabilities: {}, hostContext } });
+      const button = doc.getElementById("v-fullscreen") as unknown as HTMLButtonElement;
+      const requests = () => sent.filter((m) => m.method === "ui/request-display-mode");
+      return { init, button, receive, requests };
+    }
+
+    const both = { displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] };
+
+    it("declares both modes and switches there and back", async () => {
+      const v = await openViewer(both);
+      expect(v.init.params.appCapabilities).toEqual({ availableDisplayModes: ["inline", "fullscreen"] });
+      expect(v.button.hidden).toBe(false);
+      v.button.click();
+      expect(v.requests()[0]!.params).toEqual({ mode: "fullscreen" });
+      await v.receive({ id: v.requests()[0]!.id, result: { mode: "fullscreen" } });
+      expect(v.button.textContent).toBe("Exit full screen");
+      v.button.click();
+      expect(v.requests()[1]!.params).toEqual({ mode: "inline" });
+      // The person can also leave full screen through the host's own controls.
+      await v.receive({ method: "ui/notifications/host-context-changed", params: { displayMode: "inline" } });
+      expect(v.button.textContent).toBe("Full screen");
+      expect(v.button.hidden).toBe(false);
+    });
+
+    it("stays inline when the host declines", async () => {
+      const v = await openViewer(both);
+      v.button.click();
+      await v.receive({ id: v.requests()[0]!.id, result: { mode: "inline" } });
+      expect(v.button.textContent).toBe("Full screen");
+    });
+
+    it("hides the button when the host has no full screen", async () => {
+      expect((await openViewer({})).button.hidden).toBe(true);
+      expect((await openViewer({ availableDisplayModes: ["inline"] })).button.hidden).toBe(true);
+    });
   });
 
   it("renders live designs and previews through the app-only view tool", async () => {

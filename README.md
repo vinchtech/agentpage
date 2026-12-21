@@ -73,7 +73,7 @@ Core:
 - `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
 - `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
 - `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
-- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview.
+- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and an optional MCP App live preview in the chat, with full screen where the chat app supports it.
 
 Optional:
 

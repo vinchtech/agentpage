@@ -1,6 +1,6 @@
 // Optional SEP-1865 MCP App (`ui://`) live preview viewer.
 // One self-contained HTML resource renders a sanitized design inside a Shadow DOM in MCP App hosts (Claude Desktop,
-// VS Code, Antigravity, ...), with a desktop/phone width toggle. It speaks the MCP Apps postMessage protocol directly
+// VS Code, Antigravity, ...), with a desktop/phone width toggle and, where the host supports it, full screen. It speaks the MCP Apps postMessage protocol directly
 // (no `@modelcontextprotocol/ext-apps` dependency): it receives the design tool's input/result, then loads the rendered
 // view through an app-only tool (`serverTools`) or, for hosts that don't proxy tool calls from views, a public GET.
 // Hosts cache viewers by URI, so `previewViewerUri()` puts the deploy id in it.
@@ -163,6 +163,8 @@ export interface PreviewViewerLabels {
   error: string;
   desktop: string;
   phone: string;
+  fullscreen: string;
+  exitFullscreen: string;
   open: string;
   preview: string;
   published: string;
@@ -174,6 +176,8 @@ const DEFAULT_LABELS: PreviewViewerLabels = {
   error: "This design could not be shown.",
   desktop: "Desktop",
   phone: "Phone",
+  fullscreen: "Full screen",
+  exitFullscreen: "Exit full screen",
   open: "Open",
   preview: "Preview, not published yet",
   published: "Published",
@@ -255,6 +259,8 @@ const VIEWER_JS = String.raw`
   var nextId = 1;
   var pending = {};
   var hostCaps = {};
+  var hostModes = [];
+  var displayMode = "inline";
   var lastArgs = {};
   var current = null;
   var host = null;
@@ -286,8 +292,20 @@ const VIEWER_JS = String.raw`
     }
   }
 
+  function setDisplayMode(mode) {
+    if (typeof mode === "string") displayMode = mode;
+    var full = displayMode === "fullscreen";
+    var btn = $("v-fullscreen");
+    btn.hidden = hostModes.indexOf(full ? "inline" : "fullscreen") < 0;
+    btn.textContent = full ? (L.exitFullscreen || "Exit full screen") : (L.fullscreen || "Full screen");
+    resize();
+  }
+
+  // Host context updates are partial: only touch what this one carries.
   function applyContext(ctx) {
     if (!ctx) return;
+    if (Array.isArray(ctx.availableDisplayModes)) hostModes = ctx.availableDisplayModes;
+    if (ctx.availableDisplayModes || ctx.displayMode) setDisplayMode(ctx.displayMode);
     if (ctx.theme === "dark" || ctx.theme === "light") document.documentElement.setAttribute("data-theme", ctx.theme);
     var vars = ctx.styles && ctx.styles.variables;
     if (vars && typeof vars === "object") {
@@ -370,8 +388,10 @@ const VIEWER_JS = String.raw`
     load(target, previewId);
   }
 
+  // Content height, not scrollHeight: that never drops below the frame's own height, so the frame could not shrink again.
   function resize() {
-    var h = Math.ceil(document.documentElement.scrollHeight);
+    if (displayMode === "fullscreen") return;
+    var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
     notify("ui/notifications/size-changed", { height: h });
   }
 
@@ -401,6 +421,12 @@ const VIEWER_JS = String.raw`
     if (host) host.style.width = phone ? (cfg.phoneWidth || 390) + "px" : "";
     resize();
   });
+  $("v-fullscreen").addEventListener("click", function () {
+    var mode = displayMode === "fullscreen" ? "inline" : "fullscreen";
+    if (hostModes.indexOf(mode) < 0) return;
+    // The host answers with the mode it really set, which may not be the one asked for.
+    request("ui/request-display-mode", { mode: mode }).then(function (res) { setDisplayMode(res && res.mode); }).catch(function () {});
+  });
   $("v-open").addEventListener("click", function () {
     var url = current && (current.publishedUrl || current.url);
     if (!url || !/^https?:\/\//.test(url)) return;
@@ -411,7 +437,7 @@ const VIEWER_JS = String.raw`
 
   request("ui/initialize", {
     appInfo: { name: cfg.title || "Design viewer", version: "1.0.0" },
-    appCapabilities: {},
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     protocolVersion: cfg.protocolVersion
   }).then(function (res) {
     hostCaps = (res && res.hostCapabilities) || {};
@@ -482,6 +508,7 @@ export function buildPreviewViewerHtml(options: PreviewViewerOptions = {}): stri
   <span class="v-brand">${escText(title)}</span>
   <span class="v-actions">
     <button id="v-viewport" type="button" class="v-btn" aria-pressed="false" hidden>${escText(labels.phone)}</button>
+    <button id="v-fullscreen" type="button" class="v-btn" hidden>${escText(labels.fullscreen)}</button>
     <button id="v-open" type="button" class="v-btn" hidden>${escText(labels.open)}</button>
   </span>
 </header>
