@@ -40,6 +40,8 @@ export interface SlotUse {
   innerText?: string;
   /** For a template slot (`SlotDef.template`): the author's sanitised HTML, to repeat per item. Absent when empty. */
   template?: DesignPart[];
+  /** For a template slot: its own behaviour attributes, checked and escaped (` data-b-carousel="loop"`), to write on the host's list element. */
+  behaviours?: string;
   line: number;
   column: number;
 }
@@ -91,6 +93,8 @@ export interface SanitizeHtmlResult {
   videos: VideoEmbed[];
   media: string[];
   usedBehaviours: string[];
+  /** Font families named in inline `style` attributes. */
+  usedFonts: string[];
   usedBundles: BehaviourBundle[];
   h1Count: number;
   text: string;
@@ -448,6 +452,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       videos: [],
       media: [],
       usedBehaviours: [],
+      usedFonts: [],
       usedBundles: [],
       h1Count: 0,
       text: "",
@@ -475,6 +480,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const messageAttrs = new Set((spec.links.requiredAnchors ?? []).flatMap((r) => (r.messageAttr ? [r.messageAttr.toLowerCase()] : [])));
   const mediaSet = new Set<string>();
   const usedBehaviours = new Set<string>();
+  const usedFonts = new Set<string>();
   let behaviourCount = 0;
   let imageCount = 0;
   let audioCount = 0;
@@ -579,14 +585,66 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     return slotUse;
   };
 
+  /** One `data-*` attribute of the author's: the checked attribute to write, or null when it is dropped (and reported). */
+  const behaviourAttr = (attr: string, rawVal: string, tag: string, pos: number): string | null => {
+    const written = (val: string) => (val ? `${attr}="${escAttr(val)}"` : attr);
+    const matchedPrefix = [...spec.allBehaviourPrefixes].find((p) => attr.startsWith(`data-${p}-`));
+    if (matchedPrefix === undefined) {
+      if (spec.legacyAliases.plainDataAttributes && SAFE_DATA_ATTR_RE.test(attr)) return written(rawVal);
+      pushWarn(pos, "data-attribute-dropped", { attr, prefix: spec.behaviourPrefix });
+      return null;
+    }
+    const rest = attr.slice(`data-${matchedPrefix}-`.length);
+    if (tag === "a" && BEHAVIOUR_LINK_HELPER_ATTRS.has(rest)) {
+      return `${attr}="${escAttr(transformText(rawVal.slice(0, 300)))}"`;
+    }
+    if (spec.allowedChildAttrs.has(rest)) {
+      if (rest === "track" && !TRACK_VALUE_RE.test(rawVal)) {
+        pushErr(pos, "behaviour-value-invalid", { attr });
+        return null;
+      }
+      const isLabel = spec.allowedLabelAttrs.has(rest);
+      const cleanVal = isLabel ? transformText(rawVal.slice(0, 120)) : rawVal;
+      if (isLabel && cleanVal) textChunks.push(cleanVal);
+      return `${attr}="${escAttr(cleanVal)}"`;
+    }
+    const canonical = spec.customBehaviours.has(rest) ? rest : resolveBehaviourName(rest);
+    if (!canonical) {
+      const suggestion = suggestBehaviour(rest, [...spec.enabledBehaviours]);
+      pushWarn(pos, "behaviour-unknown", { attr, suggestion: suggestion ? ` Did you mean data-${spec.behaviourPrefix}-${suggestion}?` : "" });
+      return null;
+    }
+    if (!spec.enabledBehaviours.has(canonical)) {
+      pushWarn(pos, "behaviour-disabled", { name: canonical });
+      return null;
+    }
+    if (behaviourCount >= spec.html.maxBehaviours) {
+      pushErr(pos, "behaviour-limit", { max: spec.html.maxBehaviours });
+      return null;
+    }
+    const customPattern = spec.customBehaviours.get(canonical)?.valuePattern;
+    if ((rawVal && !BEHAVIOUR_VALUE_RE.test(rawVal)) || (customPattern && !customPattern.test(rawVal.trim()))) {
+      pushErr(pos, "behaviour-value-invalid", { attr });
+      return null;
+    }
+    behaviourCount++;
+    usedBehaviours.add(canonical);
+    return written(rawVal);
+  };
+
   /** Start a template slot: what follows, up to its end tag, is collected as its template. */
   const beginTemplate = (tag: string, slotName: string, def: SlotDef<TContext>, attrs: Record<string, string>, id: string | undefined, classes: string | undefined, pos: number) => {
-    const use = inSvg() ? null : validateSlotAndPush(slotName, def, attrs, id, classes, undefined, pos);
+    // Behaviours on the slot's own tag (a filter, a carousel) go to the host's list element.
+    const behaviours = Object.entries(attrs).filter(([k]) => [...spec.allBehaviourPrefixes].some((p) => k.startsWith(`data-${p}-`)));
+    const rest = Object.fromEntries(Object.entries(attrs).filter(([k]) => !behaviours.some(([b]) => b === k)));
+    const use = inSvg() ? null : validateSlotAndPush(slotName, def, rest, id, classes, undefined, pos);
     if (!use) {
       if (inSvg()) pushErr(pos, "html-inside-svg", { tag });
       skipStack.push(tag);
       return;
     }
+    const written = behaviours.map(([k, v]) => behaviourAttr(k, v, tag, pos)).filter((x) => x !== null);
+    if (written.length) use.behaviours = ` ${written.join(" ")}`;
     openTemplate = { use, outer: parts };
     parts = [];
     stack.push({ tag, outTag: tag, svg: false, template: true });
@@ -994,6 +1052,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         errors.push(...cleaned.errors);
         warnings.push(...cleaned.warnings);
         if (cleaned.css) outAttrs.push(`style="${escAttr(cleaned.css)}"`);
+        cleaned.usedFonts.forEach((f) => usedFonts.add(f));
         continue;
       }
 
@@ -1047,64 +1106,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
       // Behaviour attributes (`data-<prefix>-<name>`) across canonical + legacy prefixes
       if (attr.startsWith("data-")) {
-        let matchedPrefix: string | null = null;
-        for (const p of spec.allBehaviourPrefixes) {
-          const full = `data-${p}-`;
-          if (attr.startsWith(full)) {
-            matchedPrefix = p;
-            break;
-          }
-        }
-        if (matchedPrefix) {
-          const rest = attr.slice(`data-${matchedPrefix}-`.length);
-          if (tag === "a" && BEHAVIOUR_LINK_HELPER_ATTRS.has(rest)) {
-            const cleanVal = transformText(rawVal.slice(0, 300));
-            outAttrs.push(`${attr}="${escAttr(cleanVal)}"`);
-            continue;
-          }
-          if (spec.allowedChildAttrs.has(rest)) {
-            if (rest === "track" && !TRACK_VALUE_RE.test(rawVal)) {
-              pushErr(tok.pos, "behaviour-value-invalid", { attr });
-              continue;
-            }
-            const cleanVal = spec.allowedLabelAttrs.has(rest) ? transformText(rawVal.slice(0, 120)) : rawVal;
-            if (spec.allowedLabelAttrs.has(rest) && cleanVal) textChunks.push(cleanVal);
-            outAttrs.push(`${attr}="${escAttr(cleanVal)}"`);
-            continue;
-          }
-          const canonical = spec.customBehaviours.has(rest) ? rest : resolveBehaviourName(rest);
-          if (!canonical) {
-            const candidates = [...spec.enabledBehaviours];
-            const suggestion = suggestBehaviour(rest, candidates);
-            pushWarn(tok.pos, "behaviour-unknown", {
-              attr,
-              suggestion: suggestion ? ` Did you mean data-${spec.behaviourPrefix}-${suggestion}?` : "",
-            });
-            continue;
-          }
-          if (!spec.enabledBehaviours.has(canonical)) {
-            pushWarn(tok.pos, "behaviour-disabled", { name: canonical });
-            continue;
-          }
-          if (behaviourCount >= spec.html.maxBehaviours) {
-            pushErr(tok.pos, "behaviour-limit", { max: spec.html.maxBehaviours });
-            continue;
-          }
-          const customPattern = spec.customBehaviours.get(canonical)?.valuePattern;
-          if ((rawVal && !BEHAVIOUR_VALUE_RE.test(rawVal)) || (customPattern && !customPattern.test(rawVal.trim()))) {
-            pushErr(tok.pos, "behaviour-value-invalid", { attr });
-            continue;
-          }
-          behaviourCount++;
-          usedBehaviours.add(canonical);
-          outAttrs.push(rawVal ? `${attr}="${escAttr(rawVal)}"` : attr);
-          continue;
-        }
-        if (spec.legacyAliases.plainDataAttributes && SAFE_DATA_ATTR_RE.test(attr)) {
-          outAttrs.push(rawVal ? `${attr}="${escAttr(rawVal)}"` : attr);
-          continue;
-        }
-        pushWarn(tok.pos, "data-attribute-dropped", { attr, prefix: spec.behaviourPrefix });
+        const out = behaviourAttr(attr, rawVal, tag, tok.pos);
+        if (out) outAttrs.push(out);
         continue;
       }
 
@@ -1427,6 +1430,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     videos,
     media: Array.from(mediaSet),
     usedBehaviours: Array.from(usedBehaviours),
+    usedFonts: Array.from(usedFonts),
     usedBundles,
     h1Count,
     text,

@@ -156,6 +156,7 @@ describe("template slots", () => {
     },
     links: { policy: "https-and-anchors", itemHref: (c) => c.detail },
     media: { images: { validateSrc: () => ({ ok: false }) } },
+    css: { allowInlineStyles: true },
   });
   const list = `<x-list limit="2"><article data-x-tilt><a href="{url}"><x-field name="title"></x-field></a><x-icon name="lucide:tag"></x-icon></article></x-list>`;
 
@@ -171,6 +172,20 @@ describe("template slots", () => {
     expect(r.html.match(/data-i="tag"/g)).toHaveLength(2);
     expect(r.html).toContain("</article><p>after</p></main>");
     expect(r.usedBundles).toEqual(["motion"]);
+  });
+
+  it("puts the slot's behaviours and the item's attributes where the host writes them, and loads shared and inline fonts", async () => {
+    const use = (html: string) => sanitizeHtml(html, spec, { context: { detail: false } }).slots[0]!;
+    const a = use(`<x-list data-x-carousel="loop" data-x-nope="1"><article title="a > b"><hr><x-field name="title"></x-field></article> </x-list>`);
+    expect(a.behaviours).toBe(` data-x-carousel="loop"`);
+    const one = (u: typeof a) => renderTemplate(u.template!, { renderSlot: () => "T", itemAttrs: { "data-x-tags": `a "b"` } });
+    expect(one(a)).toMatch(/^<article data-x-tags="a &quot;b&quot;" title="a /);
+    expect(one(use(`<x-list><b>1</b><i>2</i></x-list>`))).toBe(`<div data-x-tags="a &quot;b&quot;"><b>1</b><i>2</i></div>`);
+    expect(one(use(`<x-list><b>1</b><x-field name="title"></x-field></x-list>`))).toMatch(/^<div /);
+    const r = await renderPage(spec, { html: `<p style="font-family:Lora">x</p>`, css: "p{color:red}", sharedCss: "h1{font-family:Inter;position:fixed}" }, { context: { detail: false } });
+    expect(r.usedFonts).toEqual(["Inter", "Lora"]);
+    expect(r.html).toContain("<style data-ap-shared>h1{font-family:Inter}</style><style data-ap-custom>p{color:red}</style>");
+    expect(r.errors).toEqual([]);
   });
 
   it("keeps item parts inside a template, or on a page about one item", () => {

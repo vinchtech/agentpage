@@ -186,7 +186,7 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
     if (def.template) {
       const inner = Object.entries(spec.slots).filter(([, d]) => d.needsItem).map(([n, d]) => slotSyntax(spec, n, d));
       notes.push(
-        `Repeats: the HTML inside it is a template, shown once per item.${inner.length ? ` Show the item with ${inner.join(", ")}` : ""}${spec.links.itemHref ? `${inner.length ? " and link" : " Link"} to it with <a href="{url}">` : ""}. Leave it empty for the host's own layout. Templates do not nest.`,
+        `Repeats: the HTML inside it is a template, shown once per item.${inner.length ? ` Show the item with ${inner.join(", ")}` : ""}${spec.links.itemHref ? `${inner.length ? " and link" : " Link"} to it with <a href="{url}">` : ""}. Leave it empty for the host's own layout. Templates do not nest. Behaviours such as a filter or carousel may go on the tag itself.`,
       );
     }
     if (def.needsItem) {

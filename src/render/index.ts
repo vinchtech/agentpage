@@ -28,6 +28,8 @@ import type { PageSpec, SlotFallback } from "../spec/index.js";
 export interface RenderPageInput {
   html: string | null | undefined;
   css?: string | null | undefined;
+  /** Author CSS shared by several pages (a shop's or site's own style): sanitised like `css` and placed before it. */
+  sharedCss?: string | null | undefined;
   fonts?: readonly string[];
   /** Optional host/theme CSS custom properties applied on `:host` (shadow-dom) or `.${scopeClass}` (scoped-css). */
   themeVars?: Readonly<Record<string, string>>;
@@ -132,17 +134,52 @@ export interface RenderTemplateOptions {
   renderIcon?: (icon: IconUse) => string;
   /** This item's address, for `<a href="{url}">`. */
   itemHref?: string;
+  /**
+   * Attributes for the item's element, such as `{ "data-b-tags": …, "data-b-sort-values": … }` so filter and sort work
+   * without the author writing them. They go on the template's root element; a template with several gets a `<div>`.
+   */
+  itemAttrs?: Readonly<Record<string, string>>;
+}
+
+const TAG_RE = /<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|[^">])*)>/g;
+const VOID_TAGS = new Set(["area", "br", "col", "hr", "img", "input", "source", "track", "wbr"]);
+
+/** Whether generated (balanced) HTML parts are exactly one element, with nothing beside it. */
+function hasSingleRoot(template: readonly DesignPart[]): boolean {
+  let depth = 0;
+  let roots = 0;
+  for (const p of template) {
+    if (p.kind !== "html") {
+      if (depth === 0) return false;
+      continue;
+    }
+    let from = 0;
+    for (const m of p.html.matchAll(TAG_RE)) {
+      if (depth === 0 && p.html.slice(from, m.index).trim()) return false;
+      from = m.index + m[0].length;
+      if (m[1]) depth--;
+      else {
+        if (depth === 0) roots++;
+        if (!VOID_TAGS.has(m[2]!.toLowerCase()) && !m[3]!.endsWith("/")) depth++;
+      }
+    }
+    if (depth === 0 && p.html.slice(from).trim()) return false;
+  }
+  return roots === 1;
 }
 
 /** One copy of a template slot's inner HTML, filled for one item. Call it per item from `resolveSlots`. */
 export function renderTemplate(template: readonly DesignPart[], options: RenderTemplateOptions): string {
-  return template
+  const html = template
     .map((p) => {
       if (p.kind === "icon") return options.renderIcon?.(p.icon) ?? "";
       if (p.kind === "slot") return options.renderSlot(p.slot);
       return options.itemHref === undefined ? p.html : fillItemHref(p.html, options.itemHref);
     })
     .join("");
+  if (!options.itemAttrs) return html;
+  const attrs = Object.entries(options.itemAttrs).map(([k, v]) => ` ${k}="${escAttr(v)}"`).join("");
+  return hasSingleRoot(template) ? html.replace(/<[a-zA-Z][\w-]*/, (tag) => `${tag}${attrs}`) : `<div${attrs}>${html}</div>`;
 }
 
 /** Render a page into Declarative Shadow DOM or scoped CSS HTML using one batched slot lookup. */
@@ -166,6 +203,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
     scopeClass,
     formatter: options.formatter,
   });
+
+  // Its problems were reported when it was saved; here it is only cleaned.
+  const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
 
   // Batch-resolve all slots once per render
   const resolved: SlotResolutionMap =
@@ -206,7 +246,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   // Merge declared fonts + CSS-detected fonts (preserving order, deduped case-insensitively)
   const usedFonts: string[] = [];
   const seenFonts = new Set<string>();
-  for (const f of [...(input.fonts ?? []), ...c.usedFonts]) {
+  for (const f of [...(input.fonts ?? []), ...shared.usedFonts, ...c.usedFonts, ...h.usedFonts]) {
     const key = f.toLowerCase();
     if (!seenFonts.has(key)) {
       seenFonts.add(key);
@@ -221,7 +261,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     ? sanitizeCss(`:host{${themeDecl}}`, spec, { context: ctx, scopeClass, formatter: options.formatter }).css
     : "";
   const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
-  const fullCss = [options.baseCss ?? "", themeRule, fontCss, c.css].filter(Boolean).join("\n");
+  const fullCss = [options.baseCss ?? "", themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
 
   const bodyHtml = bodyChunks.join("");
   const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
@@ -234,12 +274,13 @@ export async function renderPage<TContext = Record<string, unknown>>(
     const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleTag(themeRule)}</style>` : "";
     const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleTag(fontCss)}</style>` : "";
     const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
+    const sharedStyleTag = shared.css ? `<style data-ap-shared>${escStyleTag(shared.css)}</style>` : "";
     const customStyleTag = c.css ? `<style data-ap-custom>${escStyleTag(c.css)}</style>` : "";
     const bundlesAttr = h.usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(h.usedBundles.join(","))}"` : "";
     html =
       fontStyleTag +
       `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
-      `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${customStyleTag}${rootDiv}</template>` +
+      `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
       `</div>`;
   } else {
     html = rootDiv;
