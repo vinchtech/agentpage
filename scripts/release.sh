@@ -31,6 +31,8 @@ trap 'git -C "$SRC_DIR" worktree remove --force "$WT" >/dev/null 2>&1 || true' E
 git fetch -q origin "$BRANCH" 2>/dev/null || true
 if git rev-parse -q --verify "origin/$BRANCH" >/dev/null; then
   git worktree add -q --detach "$WT" "origin/$BRANCH"
+elif git rev-parse -q --verify "refs/heads/$BRANCH" >/dev/null; then
+  git worktree add -q --detach "$WT" "$BRANCH"
 else
   git worktree add -q --detach "$WT" HEAD
   git -C "$WT" checkout -q --orphan "$BRANCH"
@@ -60,6 +62,6 @@ if [ "$PUSH" = 1 ]; then
   git push -q origin "HEAD:refs/heads/$BRANCH"
   echo "release: pushed $NEW to origin/$BRANCH (built from $SRC)."
 else
-  git branch -f "$BRANCH" HEAD
+  git update-ref "refs/heads/$BRANCH" HEAD
   echo "release: committed $NEW to local branch $BRANCH (built from $SRC), not pushed."
 fi
