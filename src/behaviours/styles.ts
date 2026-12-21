@@ -1,5 +1,5 @@
-// Minimal unopinionated base styles for `.ap-b-*` controls (injected first inside Shadow Roots
-// so author stylesheets can freely restyle every control) plus EN/NL accessible UI strings.
+// Minimal unopinionated base styles for `.ap-b-*` controls (injected first in the shadow root,
+// or in the head of a page without one, so author stylesheets can freely restyle every control) plus EN/NL accessible UI strings.
 
 export const BASE_CSS =
   // Filter, tabs and drawer hide with the hidden attribute; an author's display must not bring those back.

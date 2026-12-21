@@ -178,13 +178,16 @@ function queryChildSelector(prefixes: readonly string[], name: string): string {
 }
 
 function injectBaseStyles(root: RootNode): void {
-  if (!(typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot)) return;
-  if (root.querySelector("style[data-ap-behaviours-base]")) return;
+  const inShadow = typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot;
   const doc = root.ownerDocument ?? document;
+  // A page without a shadow root gets them once, first in the head, so the host's and the page's own CSS win.
+  const target = inShadow ? root : doc.head;
+  if (!target || target.querySelector("style[data-ap-behaviours-base]")) return;
   const style = doc.createElement("style");
   style.setAttribute("data-ap-behaviours-base", "");
-  style.textContent = BASE_CSS;
-  root.prepend(style);
+  // Only the page's own hidden parts, never the host's.
+  style.textContent = inShadow ? BASE_CSS : BASE_CSS.replace("[hidden]{", "[data-agentpage] [hidden]{");
+  target.prepend(style);
 }
 
 /**
@@ -225,7 +228,7 @@ function initLiveSlots(root: RootNode, addCleanup: (fn: () => void) => void): vo
 export function createBehaviourRuntime(config: RuntimeConfig = {}): AgentPageRuntime {
   const primaryPrefix = (config.prefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
   const globalPrefixes = getAllPrefixes(primaryPrefix, config.legacyPrefixes ?? DEFAULT_LEGACY_PREFIXES);
-  const security = createSecurityBoundary(config.security);
+  const baseSecurity = createSecurityBoundary(config.security);
   const shouldInjectBaseCss = config.injectBaseCss ?? true;
 
   const registry = new Map<string, BehaviourFn>();
@@ -283,6 +286,9 @@ export function createBehaviourRuntime(config: RuntimeConfig = {}): AgentPageRun
     const strings = getBehaviourStrings(langAttr);
     // A host names its page's own prefix on the host element: <div class="service-host" data-agentpage-prefix="dv">.
     const hostPrefix = hostElement?.getAttribute("data-agentpage-prefix")?.toLowerCase() ?? "";
+    // A host whose media lives on another domain names it: data-agentpage-media="https://media.example.com".
+    const mediaOrigins = (hostElement?.getAttribute("data-agentpage-media") ?? "").split(/\s+/).filter((origin) => /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i.test(origin));
+    const security = mediaOrigins.length ? createSecurityBoundary({ ...config.security, allowedOrigins: [...(config.security?.allowedOrigins ?? []), ...mediaOrigins] }) : baseSecurity;
     const prefixes = /^[a-z]{1,8}$/.test(hostPrefix) ? getAllPrefixes(hostPrefix, globalPrefixes) : globalPrefixes;
 
     return {

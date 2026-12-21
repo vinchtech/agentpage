@@ -83,13 +83,17 @@ export const carousel: BehaviourFn = (el, raw, ctx) => {
   });
 };
 
+/** An https image the page already shows: opening it larger loads nothing new, whichever host it is on. */
+const SHOWN_IMAGE = /^https:\/\/[^\s"'<>\\]{1,2000}$/i;
+
 export const lightbox: BehaviourFn = (el, _raw, ctx) => {
   const doc = docOf(el);
   const imgs =
     el.tagName === "IMG"
       ? [el as HTMLImageElement]
       : Array.from(el.querySelectorAll<HTMLImageElement>("img"));
-  const safeImgs = imgs.filter((im) => ctx.security.isSafeImageUrl(im.getAttribute("src")));
+  const isSafe = (src: string | null): src is string => ctx.security.isSafeImageUrl(src) || SHOWN_IMAGE.test(src ?? "");
+  const safeImgs = imgs.filter((im) => isSafe(im.getAttribute("src")));
   if (!safeImgs.length) return;
 
   let dialog: HTMLDialogElement | null = null;
@@ -115,7 +119,8 @@ export const lightbox: BehaviourFn = (el, _raw, ctx) => {
         dialog?.close?.();
       }
     });
-    const mountTarget = ctx.root instanceof ShadowRoot ? ctx.root : doc.body;
+    // Inside the page itself, where its own styles reach: a modal dialog is drawn above everything from anywhere.
+    const mountTarget = ctx.root.nodeType === 9 ? doc.body : ctx.root;
     mountTarget.appendChild(dialog);
     ctx.addCleanup(() => dialog?.remove());
     return dialog;
@@ -125,11 +130,14 @@ export const lightbox: BehaviourFn = (el, _raw, ctx) => {
     const srcImg = safeImgs[idx];
     if (!srcImg) return;
     const src = srcImg.getAttribute("src");
-    if (!ctx.security.isSafeImageUrl(src)) return;
+    if (!isSafe(src)) return;
     current = idx;
     const d = ensureDialog();
     const preview = d.querySelector("img")!;
     const cap = d.querySelector("p")!;
+    const policy = srcImg.getAttribute("referrerpolicy");
+    if (policy) preview.setAttribute("referrerpolicy", policy);
+    else preview.removeAttribute("referrerpolicy");
     preview.setAttribute("src", src);
     preview.setAttribute("alt", srcImg.getAttribute("alt") ?? "");
     cap.textContent = ctx.getChildAttr(srcImg, "caption") ?? srcImg.getAttribute("alt") ?? "";

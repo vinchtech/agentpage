@@ -30,7 +30,7 @@ describe("media, motion, and showcase behaviours (24)", () => {
       </div>
       <div id="lb" data-b-lightbox>
         <img id="lb-ok" src="/media/pic.webp" alt="Nice">
-        <img id="lb-bad" src="https://evil.com/x.png" alt="Evil">
+        <img id="lb-bad" src="http://evil.com/x.png" alt="Evil">
       </div>
       <div id="zm" data-b-zoom><img src="/media/z.webp" alt="Z"></div>
       <div id="ba" data-b-before-after>
@@ -177,5 +177,26 @@ describe("media, motion, and showcase behaviours (24)", () => {
     expect(shadow.querySelector(".ap-b-tour-controls")).toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" }));
     expect(shadow.querySelector("#kw")!.classList.contains("ap-b-key-down")).toBe(false);
+  });
+
+  it("works on a page without a shadow root: styled, media from the host's named domain, dialogs inside the page", () => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<div data-agentpage data-agentpage-media="https://media.host.example javascript:x">
+      <div data-b-lightbox><img src="https://other.example/a.png" alt="A" referrerpolicy="no-referrer"></div>
+      <div id="own" data-b-hover-swap="https://media.host.example/media/alt.webp"><img src="/media/a.webp" alt=""></div>
+      <div id="other" data-b-hover-swap="https://evil.example/media/alt.webp"><img src="/media/a.webp" alt=""></div></div>`;
+    const rt = createBehaviourRuntime({ reducedMotion: false });
+    rt.registerMany(MEDIA_BEHAVIOURS);
+    rt.mountAll();
+    expect(document.head.querySelectorAll("style[data-ap-behaviours-base]")).toHaveLength(1);
+    expect(document.head.textContent).toContain("[data-agentpage] [hidden]{");
+    document.querySelector<HTMLImageElement>("[data-b-lightbox] img")!.click();
+    expect(document.querySelector("[data-agentpage] dialog img")!.getAttribute("referrerpolicy")).toBe("no-referrer");
+    const swap = (id: string) => {
+      document.querySelector(id)!.dispatchEvent(new Event("pointerenter"));
+      return document.querySelector(`${id} img`)!.getAttribute("src");
+    };
+    expect(swap("#own")).toBe("https://media.host.example/media/alt.webp");
+    expect(swap("#other")).toBe("/media/a.webp");
   });
 });
