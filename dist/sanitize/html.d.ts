@@ -51,13 +51,6 @@ export interface SanitizeHtmlOptions<TContext = Record<string, unknown>> {
     /** Skip slot cardinality checks (e.g. during render-time defense-in-depth re-sanitization). */
     skipCardinalityChecks?: boolean;
 }
-export interface AnchorUse {
-    href: string;
-    /** The link's message attribute, whitespace collapsed ("" when absent). */
-    message: string;
-    line: number;
-    column: number;
-}
 export interface SanitizeHtmlResult {
     parts: DesignPart[];
     /** Concatenated HTML of `html` parts only (useful for previews and tests without slots). */
@@ -68,8 +61,6 @@ export interface SanitizeHtmlResult {
     slots: SlotUse[];
     icons: IconUse[];
     links: string[];
-    /** Uses of anchors declared with a `messageAttr` (e.g. every `#contact` link), in order, with their messages. */
-    anchors: AnchorUse[];
     videos: VideoEmbed[];
     media: string[];
     usedBehaviours: string[];

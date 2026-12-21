@@ -1,4 +1,4 @@
-export { CAPS, DEFAULT_LEGACY_PREFIXES, LIMITS, createBehaviourRuntime, getGlobalRuntime, parseOptsString, registerBehaviour, } from "./runtime.js";
+export { CAPS, LIMITS, createBehaviourRuntime, getGlobalRuntime, parseOptsString, registerBehaviour, } from "./runtime.js";
 export { createSecurityBoundary, } from "./security.js";
 export { BASE_CSS, EN_STRINGS, NL_STRINGS, getBehaviourStrings, } from "./styles.js";
 export * from "./manifest.js";

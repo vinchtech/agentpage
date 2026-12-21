@@ -69,7 +69,7 @@ export const BEHAVIOUR_CATALOG = {
     estimate: {
         name: "estimate",
         bundle: "core",
-        description: "Declarative scope/price estimator summing toggled options into a readout.",
+        description: "Declarative scope/price estimator summing toggled options into a readout. Name the currency yourself, as in currency: € (none by default).",
         childAttrs: ["option", "total", "selected"],
     },
     // ---------- Bundle 2: media (8) ----------
@@ -221,41 +221,14 @@ export const BEHAVIOUR_CATALOG = {
 export const BEHAVIOUR_NAMES = Object.keys(BEHAVIOUR_CATALOG);
 /** Default canonical HTML data attribute prefix (`data-b-*`). */
 export const DEFAULT_BEHAVIOUR_PREFIX = "b";
-/** Legacy behaviour names mapped to their canonical AgentPage behaviour name. */
-export const LEGACY_BEHAVIOUR_RENAMES = {
-    strip: "carousel",
-    gallery: "carousel",
-    compare: "before-after",
-    clip: "hover-swap",
-    trailer: "video-facade",
-    video: "video-facade",
-    spots: "hotspots",
-    sound: "audio",
-    run: "marquee",
-    depth: "parallax",
-    scroll: "scroll-progress",
-    typing: "typewriter",
-    pointer: "spotlight",
-    toggle: "switch",
-    fold: "accordion",
-    turn: "sprite",
-    talk: "dialogue",
-    look: "gaze",
-};
 /** Unprefixed child attribute names allowed across all built-in behaviours. */
 export const BEHAVIOUR_CHILD_ATTRS = new Set(Object.values(BEHAVIOUR_CATALOG).flatMap((b) => ("childAttrs" in b ? b.childAttrs : [])));
 /** Unprefixed label attribute names whose short text is extracted for search/moderation. */
 export const BEHAVIOUR_LABEL_ATTRS = new Set(Object.values(BEHAVIOUR_CATALOG).flatMap((b) => ("labelAttrs" in b ? b.labelAttrs : [])));
-/** Extra non-behaviour semantic helper attributes allowed on links (e.g. Manolea's message prefill). */
-export const BEHAVIOUR_LINK_HELPER_ATTRS = new Set(["message"]);
-/** Map a canonical or legacy behaviour name to its canonical name (or null if unknown). */
+/** A built-in behaviour's name in lower case, or null when there is no such behaviour. */
 export function resolveBehaviourName(rawName) {
     const name = rawName.toLowerCase();
-    if (name in BEHAVIOUR_CATALOG)
-        return name;
-    if (name in LEGACY_BEHAVIOUR_RENAMES)
-        return LEGACY_BEHAVIOUR_RENAMES[name];
-    return null;
+    return Object.hasOwn(BEHAVIOUR_CATALOG, name) ? name : null;
 }
 /** Return the set of lazy bundles required for a set of canonical behaviour names. */
 export function detectUsedBundles(usedBehaviours) {

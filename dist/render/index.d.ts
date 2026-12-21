@@ -16,7 +16,7 @@ export interface RenderPageInput {
 export type SlotResolutionMap = Map<SlotUse, string> | Record<string, string>;
 export interface RenderPageOptions<TContext = Record<string, unknown>> {
     context?: TContext;
-    /** Override root/scope class (e.g. `c-site` vs `c-post` in scoped-css mode). */
+    /** Override root/scope class (scoped-css mode). */
     scopeClass?: string;
     /** Batched slot resolver invoked once per render with all validated slot uses. */
     resolveSlots?: (uses: readonly SlotUse[], ctx: TContext) => Promise<SlotResolutionMap> | SlotResolutionMap;
@@ -30,7 +30,7 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
     baseCss?: string;
     /** On a page about one item: its address, for `<a href="{url}">` (`links.itemHref`). */
     itemHref?: string;
-    /** Optional text redaction/transform pass (e.g. blind candidate redaction in Derivite). */
+    /** Optional text redaction/transform pass (e.g. hiding names on an anonymous page). */
     transformText?: (text: string) => string;
     /** Optional locale formatter for diagnostic issues (e.g. `nlFormatter`). */
     formatter?: IssueFormatter;

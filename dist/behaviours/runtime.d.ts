@@ -2,7 +2,6 @@ import { LIMITS } from "./limits.js";
 import { type SecurityBoundary, type SecurityBoundaryConfig } from "./security.js";
 import { type BehaviourStrings } from "./styles.js";
 export { LIMITS };
-export declare const DEFAULT_LEGACY_PREFIXES: readonly string[];
 export declare const CAPS: Readonly<Record<string, number>>;
 export interface ParsedOpts {
     get(key: string): string | undefined;
@@ -34,7 +33,6 @@ export interface BehaviourContext {
 export type BehaviourFn = (el: HTMLElement, rawValue: string, ctx: BehaviourContext) => void;
 export interface RuntimeConfig {
     prefix?: string;
-    legacyPrefixes?: readonly string[];
     security?: SecurityBoundaryConfig;
     lang?: string;
     injectBaseCss?: boolean;

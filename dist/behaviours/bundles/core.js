@@ -112,7 +112,7 @@ export const accordion = (el, raw, ctx) => {
         });
         return;
     }
-    // Button + panel fold fallback (Games AI Made `data-g-fold`)
+    // A button and the panel it opens, for content that is not in <details>
     const btn = el.querySelector("button") ?? el;
     const panel = ctx.queryChild(el, "fold-panel") ?? el.nextElementSibling;
     if (!panel)
@@ -179,7 +179,7 @@ export const expand = (el, raw, ctx) => {
     });
 };
 export const switchBehaviour = (el, raw, ctx) => {
-    // Single toggle button mode (Shippibility `data-s-toggle` + `data-toggle-target="#id"`)
+    // A single button that opens and closes the element named in `toggle-target`
     const targetSel = ctx.getChildAttr(el, "toggle-target");
     if (targetSel) {
         const targetId = targetSel.startsWith("#") ? targetSel.slice(1) : targetSel;
@@ -196,7 +196,7 @@ export const switchBehaviour = (el, raw, ctx) => {
         ctx.addCleanup(() => el.removeEventListener("click", onClick));
         return;
     }
-    // Multi-state mode (Manolea `data-m-switch` with `[data-switch-to]` and `[data-when]`)
+    // Several states: `switch-to` buttons show the parts whose `when` lists that state
     const triggers = ctx.queryAllChild(el, "switch-to");
     const whenNodes = ctx.queryAllChild(el, "when");
     if (!triggers.length)
@@ -484,7 +484,7 @@ export const theme = (el, raw, ctx) => {
 };
 export const estimate = (el, raw, ctx) => {
     const opts = ctx.parseOpts(raw);
-    const currency = opts.get("currency") ?? "€";
+    const currency = opts.get("currency") ?? "";
     const optionEls = ctx.queryAllChild(el, "option").slice(0, LIMITS.estimateMaxOptions);
     const totalEl = ctx.queryChild(el, "total");
     if (!optionEls.length)
@@ -502,7 +502,7 @@ export const estimate = (el, raw, ctx) => {
             sum += priceOf(node);
         });
         if (totalEl)
-            totalEl.textContent = `${currency} ${sum.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+            totalEl.textContent = `${currency} ${sum.toLocaleString("en-US", { maximumFractionDigits: 2 })}`.trim();
     };
     optionEls.forEach((node) => {
         const onClick = () => {

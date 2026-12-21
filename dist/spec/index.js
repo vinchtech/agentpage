@@ -33,8 +33,6 @@ export function definePageSpec(input) {
     }
     const rootClass = input.rootClass ?? "ap-page";
     const behaviourPrefix = (input.behaviourPrefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
-    const legacyBehaviourPrefixes = (input.legacyAliases?.behaviourPrefixes ?? []).map((p) => p.toLowerCase());
-    const allBehaviourPrefixes = Array.from(new Set([behaviourPrefix, ...legacyBehaviourPrefixes]));
     const enabledBundles = input.enabledBundles ?? ["core", "media", "motion"];
     const enabledBehaviours = new Set(input.enabledBehaviours
         ? input.enabledBehaviours.map((b) => b.toLowerCase())
@@ -63,14 +61,9 @@ export function definePageSpec(input) {
                 allowedLabelAttrs.add(a);
     }
     const slotTag = (input.slotTag ?? "ap-slot").toLowerCase();
-    const legacySlotTags = (input.legacyAliases?.slotTags ?? []).map((t) => t.toLowerCase());
-    const allSlotTags = new Set([slotTag, ...legacySlotTags]);
     const iconTag = (input.iconTag ?? "ap-icon").toLowerCase();
-    const legacyIconTags = (input.legacyAliases?.iconTags ?? []).map((t) => t.toLowerCase());
-    const allIconTags = new Set([iconTag, ...legacyIconTags]);
     const slots = input.slots ?? {};
     const slotTagToName = new Map();
-    const slotAttrToName = new Map();
     const protectedSlotNames = new Set();
     const protectedSlotTags = new Set();
     const protectedSlotClasses = new Set();
@@ -80,9 +73,6 @@ export function definePageSpec(input) {
             slotTagToName.set(t, name);
             if (def.protected)
                 protectedSlotTags.add(t);
-        }
-        if (def.legacyAttr) {
-            slotAttrToName.set(def.legacyAttr.toLowerCase(), name);
         }
         if (def.protected) {
             protectedSlotNames.add(name);
@@ -100,28 +90,18 @@ export function definePageSpec(input) {
         rootClass,
         ...(input.spareLinkSelectorClass ? { spareLinkSelectorClass: input.spareLinkSelectorClass } : {}),
         behaviourPrefix,
-        allBehaviourPrefixes,
         enabledBundles,
         enabledBehaviours,
         customBehaviours,
         allowedChildAttrs,
         allowedLabelAttrs,
         slotTag,
-        allSlotTags,
         iconTag,
-        allIconTags,
         slots,
         slotTagToName,
-        slotAttrToName,
         protectedSlotNames,
         protectedSlotTags,
         protectedSlotClasses,
-        legacyAliases: {
-            behaviourPrefixes: legacyBehaviourPrefixes,
-            slotTags: legacySlotTags,
-            iconTags: legacyIconTags,
-            plainDataAttributes: input.legacyAliases?.plainDataAttributes === true,
-        },
         links: input.links,
         media: input.media,
         fonts: {

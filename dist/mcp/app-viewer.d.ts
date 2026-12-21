@@ -6,7 +6,7 @@ export declare const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
 export declare const DEFAULT_VIEW_TOOL_NAME = "render_design_view";
 /** Versioned viewer URI: `ui://app/design-view.<deploy>.html`, so hosts never keep a stale cached viewer. */
 export declare function previewViewerUri(baseUri: string, deployId?: string | null): string;
-/** `_meta` for a model-facing tool that opens the viewer (current and legacy keys). */
+/** `_meta` for a model-facing tool that opens the viewer (current and older MCP Apps keys). */
 export declare function toolUiMeta(resourceUri: string): Record<string, unknown>;
 export interface ViewerCspOptions {
     /** Origins images, fonts and media load from (the host site, its image CDN). */

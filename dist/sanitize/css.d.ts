@@ -2,7 +2,7 @@ import { type Issue, type IssueFormatter } from "../i18n/index.js";
 import { type PageSpec } from "../spec/index.js";
 export interface SanitizeCssOptions<TContext = Record<string, unknown>> {
     context?: TContext;
-    /** Override the spec's rootClass (e.g. cmsfor uses `c-site` vs `c-post` vs `c-component`). */
+    /** Override the spec's rootClass (e.g. one class for a whole site's CSS, another for a single post's). */
     scopeClass?: string;
     /** Optional issue message formatter (e.g. `nlFormatter`). */
     formatter?: IssueFormatter;

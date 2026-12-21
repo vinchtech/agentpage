@@ -34,7 +34,7 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
     fontFamilies?: readonly string[];
     /** Icon sets to list (prefix, name, license). Defaults to `spec.icons.allowedSets`. */
     iconSets?: readonly DesignGuideIconSet[];
-    /** Documented host CSS variables (e.g. `--m-viewport-h`). */
+    /** Documented host CSS variables (e.g. `--shop-accent`). */
     cssVariables?: Readonly<Record<string, string>>;
     /** Documented host style hooks for behaviour controls (e.g. `.ap-b-prev`). */
     behaviourStyleHooks?: readonly string[];
@@ -114,14 +114,12 @@ export interface DesignGuide {
         requiredAnchors: {
             href: string;
             min: number;
-            messageAttr?: string;
         }[];
     };
     behaviours: {
         prefix: string;
         syntax: string;
         note: string;
-        legacyPrefixes?: readonly string[];
         bundles: Partial<Record<BehaviourBundle, GuideBehaviour[]>>;
         custom: GuideBehaviour[];
         styleHooks?: readonly string[];

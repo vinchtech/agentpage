@@ -1,8 +1,7 @@
 // Core behaviour runtime for AgentPage.
 // Features:
-// - Mounts canonical `data-b-*` attributes plus optional legacy prefixes (`data-m-*`, `data-s-*`,
-//   `data-mp-*`, `data-g-*`) normalized through `LEGACY_BEHAVIOUR_RENAMES`, and a page's own prefix named on its
-//   host element with `data-agentpage-prefix="dv"`.
+// - Mounts `data-b-*` attributes on every `[data-agentpage]` element, and those of the page's own prefix when that
+//   element names one with `data-agentpage-prefix="shop"`.
 // - Idempotent per-(root, element, behaviour) WeakMap tracking so lazy bundles can load in any order.
 // - Prototype-safe `parseOpts()`, per-behaviour DoS CAPS, cleanup registry, and reduced-motion signal.
 // - Strictly scoped HTMX bridge: `window.htmx.process()` runs ONLY inside `[data-slot-live="true"]`
@@ -13,7 +12,6 @@ import { LIMITS } from "./limits.js";
 import { createSecurityBoundary } from "./security.js";
 import { BASE_CSS, getBehaviourStrings } from "./styles.js";
 export { LIMITS };
-export const DEFAULT_LEGACY_PREFIXES = ["m", "s", "mp", "g"];
 export const CAPS = Object.freeze(Object.assign(Object.create(null), {
     tabs: 8,
     accordion: 12,
@@ -79,18 +77,6 @@ export function parseOptsString(raw) {
         has: (flag) => !FORBIDDEN_KEYS.has(flag) && flagMap[flag] === true,
         flags: () => Object.keys(flagMap),
     };
-}
-function getAllPrefixes(primary, legacy) {
-    const out = [];
-    const seen = new Set();
-    for (const p of [primary, ...legacy]) {
-        const clean = p.toLowerCase();
-        if (clean && !seen.has(clean)) {
-            seen.add(clean);
-            out.push(clean);
-        }
-    }
-    return out;
 }
 function readAttrAcrossPrefixes(el, prefixes, names) {
     for (const n of names) {
@@ -162,7 +148,7 @@ function initLiveSlots(root, addCleanup) {
 }
 export function createBehaviourRuntime(config = {}) {
     const primaryPrefix = (config.prefix ?? DEFAULT_BEHAVIOUR_PREFIX).toLowerCase();
-    const globalPrefixes = getAllPrefixes(primaryPrefix, config.legacyPrefixes ?? DEFAULT_LEGACY_PREFIXES);
+    const globalPrefixes = [primaryPrefix];
     const baseSecurity = createSecurityBoundary(config.security);
     const shouldInjectBaseCss = config.injectBaseCss ?? true;
     const registry = new Map();
@@ -215,12 +201,12 @@ export function createBehaviourRuntime(config = {}) {
         }
         const langAttr = hostElement?.getAttribute("lang") ?? root.querySelector?.("[lang]")?.getAttribute("lang") ?? config.lang;
         const strings = getBehaviourStrings(langAttr);
-        // A host names its page's own prefix on the host element: <div class="service-host" data-agentpage-prefix="dv">.
+        // A host names its page's own prefix on the host element: <div data-agentpage data-agentpage-prefix="shop">.
         const hostPrefix = hostElement?.getAttribute("data-agentpage-prefix")?.toLowerCase() ?? "";
         // A host whose media lives on another domain names it: data-agentpage-media="https://media.example.com".
         const mediaOrigins = (hostElement?.getAttribute("data-agentpage-media") ?? "").split(/\s+/).filter((origin) => /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i.test(origin));
         const security = mediaOrigins.length ? createSecurityBoundary({ ...config.security, allowedOrigins: [...(config.security?.allowedOrigins ?? []), ...mediaOrigins] }) : baseSecurity;
-        const prefixes = /^[a-z]{1,8}$/.test(hostPrefix) ? getAllPrefixes(hostPrefix, globalPrefixes) : globalPrefixes;
+        const prefixes = /^[a-z]{1,8}$/.test(hostPrefix) ? [...new Set([hostPrefix, ...globalPrefixes])] : globalPrefixes;
         return {
             root,
             hostElement,
@@ -340,7 +326,7 @@ export function createBehaviourRuntime(config = {}) {
             scanAndMount(root, hostElement);
         },
         mountAll(doc = document) {
-            const hosts = Array.from(doc.querySelectorAll("[data-agentpage], [data-maker-page], .service-host, .listing-host"));
+            const hosts = Array.from(doc.querySelectorAll("[data-agentpage]"));
             for (const host of hosts) {
                 const root = host.shadowRoot ?? host;
                 runtime.mountRoot(root, host);

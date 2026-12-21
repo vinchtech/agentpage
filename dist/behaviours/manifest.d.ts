@@ -73,7 +73,7 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly estimate: {
         readonly name: "estimate";
         readonly bundle: "core";
-        readonly description: "Declarative scope/price estimator summing toggled options into a readout.";
+        readonly description: "Declarative scope/price estimator summing toggled options into a readout. Name the currency yourself, as in currency: € (none by default).";
         readonly childAttrs: readonly ["option", "total", "selected"];
     };
     readonly carousel: {
@@ -218,15 +218,11 @@ export type BehaviourName = keyof typeof BEHAVIOUR_CATALOG;
 export declare const BEHAVIOUR_NAMES: BehaviourName[];
 /** Default canonical HTML data attribute prefix (`data-b-*`). */
 export declare const DEFAULT_BEHAVIOUR_PREFIX = "b";
-/** Legacy behaviour names mapped to their canonical AgentPage behaviour name. */
-export declare const LEGACY_BEHAVIOUR_RENAMES: Readonly<Record<string, BehaviourName>>;
 /** Unprefixed child attribute names allowed across all built-in behaviours. */
 export declare const BEHAVIOUR_CHILD_ATTRS: ReadonlySet<string>;
 /** Unprefixed label attribute names whose short text is extracted for search/moderation. */
 export declare const BEHAVIOUR_LABEL_ATTRS: ReadonlySet<string>;
-/** Extra non-behaviour semantic helper attributes allowed on links (e.g. Manolea's message prefill). */
-export declare const BEHAVIOUR_LINK_HELPER_ATTRS: ReadonlySet<string>;
-/** Map a canonical or legacy behaviour name to its canonical name (or null if unknown). */
+/** A built-in behaviour's name in lower case, or null when there is no such behaviour. */
 export declare function resolveBehaviourName(rawName: string): BehaviourName | null;
 /** Return the set of lazy bundles required for a set of canonical behaviour names. */
 export declare function detectUsedBundles(usedBehaviours: ReadonlySet<string>): Set<BehaviourBundle>;

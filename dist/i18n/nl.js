@@ -1,5 +1,5 @@
 import { createDictionaryFormatter } from "./types.js";
-/** Dutch message dictionary for AgentPage issue codes (used by Manolea, Mijn Pop-up, Derivite). */
+/** Dutch message dictionary for AgentPage issue codes. */
 export const NL_MESSAGES = {
     // HTML limits & structure
     "html-too-large": "De HTML is groter dan het maximum van {max} bytes.",
@@ -28,7 +28,6 @@ export const NL_MESSAGES = {
     "link-needs-item": "href=\"{url}\" is de link naar het huidige item; dat werkt alleen binnen het sjabloon van een lijst (of op een pagina over één item).",
     "link-item-whole": "{url} moet de hele href zijn, niet een deel ervan.",
     "link-invalid": "De link href \"{href}\" is niet toegestaan ({reason}).",
-    "link-not-single-destination": "Externe link \"{href}\" moet verwijzen naar de officiële product-URL.",
     "link-domain-not-allowed": "Het domein van \"{href}\" staat niet op de toegestane lijst.",
     "link-too-many": "Te veel verschillende externe links (maximaal {max}).",
     "link-required-anchor-missing": "De verplichte link \"{href}\" moet minimaal {min} keer voorkomen.",

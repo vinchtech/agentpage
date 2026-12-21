@@ -7,9 +7,9 @@
 //   survive in the output.
 // - No JavaScript: `<script>`, `<style>`, `<template>`, `<form>`, `<input>`, `on*`, `hx-*`,
 //   `data-hx-*`, `javascript:`, `vbscript:`, and `data:` links are always dropped and reported.
-// - Interactivity comes solely from allowlisted behaviour attributes (`data-b-*` plus configured
-//   legacy prefixes). Dynamic platform data and live forms come solely from allowlisted slots.
-import { BEHAVIOUR_LINK_HELPER_ATTRS, detectUsedBundles, resolveBehaviourName, suggestBehaviour, } from "../behaviours/manifest.js";
+// - Interactivity comes solely from allowlisted behaviour attributes (`data-b-*`, or the
+//   spec's own prefix). Dynamic platform data and live forms come solely from allowlisted slots.
+import { detectUsedBundles, resolveBehaviourName, suggestBehaviour, } from "../behaviours/manifest.js";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { resolveSlotCardinality, slotNeedsItem } from "../spec/index.js";
 import { sanitizeInlineStyle } from "./css.js";
@@ -82,7 +82,6 @@ const TRACK_VALUE_RE = /^[0-9,;\s]{1,16000}$/;
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
 /** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
 const DEFAULT_EXTERNAL_REL = "nofollow ugc noopener";
-const SAFE_DATA_ATTR_RE = /^data-(?:tab|tab-panel|panel|filter|filter-item|open|copied|direction|sort-key|sort-type|fold-panel|accordion-item|toggle-target|drawer-trigger|drawer-close|copy-text|share-title|share-text|share-url|option|total|selected|slide|strip|lightbox-group|caption|clip|swapped|pin|pin-active|spot|spot-out|depth-layer|date|sprites|cols|pupil|look-target|said|answer|theme|label-on|label-off|label-loading|title-on|title-off|track-title|track|keyframes|scene|cue|slot|beat|narrator|at)$/;
 // ---------- Entity decoding & escaping ----------
 const NAMED_ENTITIES = {
     amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", shy: "\u00ad", euro: "€",
@@ -254,17 +253,6 @@ function isResolvable(href) {
         return !/^\/[\\/]/.test(href);
     return /^https?:\/\//i.test(href) && URL.canParse(href);
 }
-function normalizeUrlForCompare(raw) {
-    try {
-        const u = new URL(raw);
-        u.hash = "";
-        const path = u.pathname === "/" ? "" : u.pathname.replace(/\/+$/, "");
-        return `${u.protocol}//${u.hostname.toLowerCase()}${u.port ? `:${u.port}` : ""}${path}${u.search}`;
-    }
-    catch {
-        return null;
-    }
-}
 /** An author's `srcset`, each address in it checked by the host like the `src` of an <img>; one refusal refuses it all. */
 function checkSrcset(raw, validate) {
     const written = [];
@@ -380,7 +368,6 @@ export function sanitizeHtml(input, spec, options = {}) {
             slots: [],
             icons: [],
             links: [],
-            anchors: [],
             videos: [],
             media: [],
             usedBehaviours: [],
@@ -406,8 +393,6 @@ export function sanitizeHtml(input, spec, options = {}) {
     const externalLinkSeen = new Set();
     const anchorCounts = new Map();
     const videos = [];
-    const anchors = [];
-    const messageAttrs = new Set((spec.links.requiredAnchors ?? []).flatMap((r) => (r.messageAttr ? [r.messageAttr.toLowerCase()] : [])));
     const mediaSet = new Set();
     const usedBehaviours = new Set();
     const usedFonts = new Set();
@@ -425,16 +410,8 @@ export function sanitizeHtml(input, spec, options = {}) {
     const inSvg = () => stack.some((e) => e.svg);
     // Skip counter for disallowed elements whose content should be dropped
     const skipStack = [];
-    // Active legacy attribute slot capture (e.g. `<div data-g-buy>...</div>`)
-    let activeSlotCapture = null;
     // Active generic/semantic slot tag capture
     let activeTagSlot = null;
-    const canonicalUrlNorm = spec.links.policy === "single-destination" && spec.links.getCanonicalUrl
-        ? (() => {
-            const u = spec.links.getCanonicalUrl(ctx);
-            return u ? normalizeUrlForCompare(u) : null;
-        })()
-        : null;
     /** Whether a <summary> opened now is the one its <details> shows: the first directly inside it. */
     const firstSummary = () => {
         const parent = stack[stack.length - 1];
@@ -443,8 +420,6 @@ export function sanitizeHtml(input, spec, options = {}) {
         parent.hasSummary = true;
         return true;
     };
-    /** Anchors that carry a message for the host have their own rewrite. */
-    const hasMessage = (href) => (spec.links.requiredAnchors ?? []).some((r) => r.href === href && r.messageAttr);
     /** How the elements open right now hide what is written next, or null when it shows. */
     const hiddenBy = () => {
         for (let i = 0; i < stack.length; i++) {
@@ -517,20 +492,15 @@ export function sanitizeHtml(input, spec, options = {}) {
         }
         return slotUse;
     };
+    const behaviourAttrStart = `data-${spec.behaviourPrefix}-`;
     /** One `data-*` attribute of the author's: the checked attribute to write, or null when it is dropped (and reported). */
-    const behaviourAttr = (attr, rawVal, tag, pos) => {
+    const behaviourAttr = (attr, rawVal, pos) => {
         const written = (val) => (val ? `${attr}="${escAttr(val)}"` : attr);
-        const matchedPrefix = [...spec.allBehaviourPrefixes].find((p) => attr.startsWith(`data-${p}-`));
-        if (matchedPrefix === undefined) {
-            if (spec.legacyAliases.plainDataAttributes && SAFE_DATA_ATTR_RE.test(attr))
-                return written(rawVal);
+        if (!attr.startsWith(behaviourAttrStart)) {
             pushWarn(pos, "data-attribute-dropped", { attr, prefix: spec.behaviourPrefix });
             return null;
         }
-        const rest = attr.slice(`data-${matchedPrefix}-`.length);
-        if (tag === "a" && BEHAVIOUR_LINK_HELPER_ATTRS.has(rest)) {
-            return `${attr}="${escAttr(transformText(rawVal.slice(0, 300)))}"`;
-        }
+        const rest = attr.slice(behaviourAttrStart.length);
         if (spec.allowedChildAttrs.has(rest)) {
             if (rest === "track" && !TRACK_VALUE_RE.test(rawVal)) {
                 pushErr(pos, "behaviour-value-invalid", { attr });
@@ -568,7 +538,7 @@ export function sanitizeHtml(input, spec, options = {}) {
     /** Start a template slot: what follows, up to its end tag, is collected as its template. */
     const beginTemplate = (tag, slotName, def, attrs, id, classes, pos) => {
         // Behaviours on the slot's own tag (a filter, a carousel) go to the host's list element.
-        const behaviours = Object.entries(attrs).filter(([k]) => [...spec.allBehaviourPrefixes].some((p) => k.startsWith(`data-${p}-`)));
+        const behaviours = Object.entries(attrs).filter(([k]) => k.startsWith(behaviourAttrStart));
         const rest = Object.fromEntries(Object.entries(attrs).filter(([k]) => !behaviours.some(([b]) => b === k)));
         const use = inSvg() ? null : validateSlotAndPush(slotName, def, rest, id, classes, undefined, pos);
         if (!use) {
@@ -577,7 +547,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             skipStack.push(tag);
             return;
         }
-        const written = behaviours.map(([k, v]) => behaviourAttr(k, v, tag, pos)).filter((x) => x !== null);
+        const written = behaviours.map(([k, v]) => behaviourAttr(k, v, pos)).filter((x) => x !== null);
         if (written.length)
             use.behaviours = ` ${written.join(" ")}`;
         openTemplate = { use, outer: parts };
@@ -617,7 +587,7 @@ export function sanitizeHtml(input, spec, options = {}) {
     const endsAhead = new Map();
     for (let i = tokens.length - 1; i >= 0; i--) {
         const tok = tokens[i];
-        if (tok.t === "text" || !(spec.allIconTags.has(tok.name) || spec.allSlotTags.has(tok.name) || spec.slotTagToName.has(tok.name)))
+        if (tok.t === "text" || !(tok.name === spec.iconTag || tok.name === spec.slotTag || spec.slotTagToName.has(tok.name)))
             continue;
         const ends = endsAhead.get(tok.name) ?? 0;
         if (tok.t === "end")
@@ -626,7 +596,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             endsAhead.set(tok.name, ends - 1);
         else if (!tok.selfClosing) {
             const name = spec.slotTagToName.get(tok.name) ?? tok.attrs.find(([k]) => k === "name")?.[1].trim();
-            if (!spec.allIconTags.has(tok.name) && name !== undefined && spec.slots[name]?.template)
+            if (tok.name !== spec.iconTag && name !== undefined && spec.slots[name]?.template)
                 continue;
             tok.selfClosing = true;
             pushWarn(tok.pos, "slot-unclosed", { tag: tok.name });
@@ -645,7 +615,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             continue;
         }
-        // 2. Inside a generic or semantic slot tag (e.g. `<ship-vote>...</ship-vote>` or `<c-product />`)
+        // 2. Inside a generic or semantic slot tag (e.g. `<shop-product>...</shop-product>`)
         if (activeTagSlot) {
             if (tok.t === "text") {
                 activeTagSlot.innerChunks.push(decodeEntities(tok.text));
@@ -658,26 +628,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             continue;
         }
-        // 3. Inside a legacy attribute slot capture (e.g. `<a data-g-play>Play</a>`)
-        if (activeSlotCapture) {
-            if (tok.t === "text") {
-                activeSlotCapture.innerChunks.push(decodeEntities(tok.text));
-            }
-            else if (tok.t === "start" && tok.name === activeSlotCapture.tag && !tok.selfClosing && !VOID_ELEMENTS.has(tok.name)) {
-                activeSlotCapture.depth++;
-            }
-            else if (tok.t === "end" && tok.name === activeSlotCapture.tag) {
-                activeSlotCapture.depth--;
-                if (activeSlotCapture.depth <= 0) {
-                    const def = spec.slots[activeSlotCapture.slotName];
-                    const inner = activeSlotCapture.innerChunks.join("").trim() || undefined;
-                    validateSlotAndPush(activeSlotCapture.slotName, def, activeSlotCapture.attrs, activeSlotCapture.id, activeSlotCapture.classes, inner, activeSlotCapture.pos);
-                    activeSlotCapture = null;
-                }
-            }
-            continue;
-        }
-        // 4. Plain text
+        // 3. Plain text
         if (tok.t === "text") {
             const decoded = transformText(decodeEntities(tok.text));
             if (decoded) {
@@ -694,7 +645,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             continue;
         }
-        // 5. End tag
+        // 4. End tag
         if (tok.t === "end") {
             let idx = -1;
             for (let k = stack.length - 1; k >= 0; k--) {
@@ -711,10 +662,10 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             continue;
         }
-        // 6. Start tag
+        // 5. Start tag
         const tag = tok.name;
-        // 6a. Icon tag (`<ap-icon>` or legacyAliases.iconTags)
-        if (spec.allIconTags.has(tag)) {
+        // 5a. Icon tag (`<ap-icon>`, or the spec's own `iconTag`)
+        if (tag === spec.iconTag) {
             const attrMap = new Map(tok.attrs);
             const rawName = (attrMap.get("name") ?? "").trim();
             const m = ICON_NAME_RE.exec(rawName);
@@ -763,8 +714,8 @@ export function sanitizeHtml(input, spec, options = {}) {
                 skipStack.push(tag);
             continue;
         }
-        // 6b. Generic slot tag (`<ap-slot name="...">`) or legacy generic slot tag (`<mp-slot>`, `<dv-slot>`, `<s-slot>`)
-        if (spec.allSlotTags.has(tag)) {
+        // 5b. Generic slot tag (`<ap-slot name="...">`, or the spec's own `slotTag`)
+        if (tag === spec.slotTag) {
             const attrsObj = {};
             let id;
             let classes;
@@ -797,7 +748,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             continue;
         }
-        // 6c. Semantic custom slot tag (`<ship-vote>`, `<c-product>`, `<dv-timeline>`)
+        // 5c. Semantic custom slot tag (e.g. `<shop-product>`)
         const semanticSlotName = spec.slotTagToName.get(tag);
         if (semanticSlotName) {
             const def = spec.slots[semanticSlotName];
@@ -823,48 +774,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             continue;
         }
-        // 6d. Legacy attribute slot trigger (e.g. `<div data-g-buy>`, `<a data-g-play>Play</a>`)
-        let matchedAttrSlot = null;
-        if (spec.slotAttrToName.size > 0) {
-            for (const [k, v] of tok.attrs) {
-                const sn = spec.slotAttrToName.get(k);
-                if (sn) {
-                    matchedAttrSlot = { slotName: sn, value: v };
-                    break;
-                }
-            }
-        }
-        if (matchedAttrSlot) {
-            const def = spec.slots[matchedAttrSlot.slotName];
-            const attrsObj = matchedAttrSlot.value ? { value: matchedAttrSlot.value } : {};
-            let id;
-            let classes;
-            for (const [k, v] of tok.attrs) {
-                if (k === "id" && idOk(v))
-                    id = v;
-                else if (k === "class")
-                    classes = cleanClasses(v) || undefined;
-                else if (k === "href")
-                    attrsObj.href = v;
-            }
-            if (tok.selfClosing || VOID_ELEMENTS.has(tag)) {
-                validateSlotAndPush(matchedAttrSlot.slotName, def, attrsObj, id, classes, undefined, tok.pos);
-            }
-            else {
-                activeSlotCapture = {
-                    tag,
-                    depth: 1,
-                    slotName: matchedAttrSlot.slotName,
-                    id,
-                    classes,
-                    attrs: attrsObj,
-                    innerChunks: [],
-                    pos: tok.pos,
-                };
-            }
-            continue;
-        }
-        // 6e. Special case: `<iframe>` only for allowed YouTube/Vimeo video embeds
+        // 5d. Special case: `<iframe>` only for allowed YouTube/Vimeo video embeds
         if (tag === "iframe") {
             const embeds = spec.media.video?.embeds;
             if (!embeds || (!embeds.youtube && !embeds.vimeo)) {
@@ -935,7 +845,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                 skipStack.push("iframe");
             continue;
         }
-        // 6f. Context check: SVG vs HTML elements
+        // 5e. Context check: SVG vs HTML elements
         const currentlyInSvg = inSvg();
         if (tag === "svg") {
             if (currentlyInSvg) {
@@ -988,7 +898,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                 skipStack.push(tag);
             continue;
         }
-        // 6g. Validate attributes
+        // 5f. Validate attributes
         const isSvgEl = tag === "svg" || currentlyInSvg;
         const outTag = isSvgEl ? (SVG_CASE_MAP[tag] ?? tag) : tag;
         const allowedOnEl = ELEMENT_ATTRS[tag];
@@ -1003,8 +913,6 @@ export function sanitizeHtml(input, spec, options = {}) {
         for (const [attr, rawVal] of tok.attrs) {
             if (SILENT_IGNORED_ATTRS.has(attr))
                 continue;
-            if (tag === "a" && messageAttrs.has(attr))
-                continue; // read with the anchor it belongs to
             if (tag === "iframe" && PLAYER_IGNORED_ATTRS.has(attr))
                 continue;
             if (/^on[a-z]+$/.test(attr)) {
@@ -1080,9 +988,9 @@ export function sanitizeHtml(input, spec, options = {}) {
                 }
                 continue;
             }
-            // Behaviour attributes (`data-<prefix>-<name>`) across canonical + legacy prefixes
+            // Behaviour attributes (`data-<prefix>-<name>`)
             if (attr.startsWith("data-")) {
-                const out = behaviourAttr(attr, rawVal, tag, tok.pos);
+                const out = behaviourAttr(attr, rawVal, tok.pos);
                 if (out)
                     outAttrs.push(out);
                 continue;
@@ -1103,7 +1011,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                         pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
                         continue;
                     }
-                    const answer = spec.links.resolve && !hasMessage(href) && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
+                    const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
                     if (answer) {
                         if ("refuse" in answer) {
                             pushErr(tok.pos, "link-invalid", { href, reason: answer.refuse });
@@ -1128,21 +1036,6 @@ export function sanitizeHtml(input, spec, options = {}) {
                     if (href.startsWith("#")) {
                         anchorCounts.set(href, (anchorCounts.get(href) ?? 0) + 1);
                         const req = spec.links.requiredAnchors?.find((r) => r.href === href);
-                        if (req?.messageAttr) {
-                            const attrName = req.messageAttr.toLowerCase();
-                            const message = (tok.attrs.find(([n]) => n === attrName)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, req.maxMessageLength ?? 300);
-                            const { line, column } = locAt(tok.pos);
-                            anchors.push({ href, message, line, column });
-                            const res = req.rewrite?.(ctx, { index: anchors.filter((a) => a.href === href).length - 1, message });
-                            if (res) {
-                                anchorHref = res.href;
-                                for (const [n, v] of Object.entries(res.attrs ?? {})) {
-                                    if (/^[a-z][a-z0-9-]{0,40}$/.test(n) && !n.startsWith("on"))
-                                        outAttrs.push(`${n}="${escAttr(v)}"`);
-                                }
-                                continue;
-                            }
-                        }
                         if (req?.rewriteTo) {
                             const rewritten = req.rewriteTo(ctx);
                             if (rewritten) {
@@ -1172,12 +1065,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                         continue;
                     }
                     if (/^mailto:/i.test(href)) {
-                        if (spec.links.policy === "single-destination") {
-                            pushErr(tok.pos, "link-not-single-destination", { href });
-                        }
-                        else {
-                            anchorHref = href;
-                        }
+                        anchorHref = href;
                         continue;
                     }
                     let parsedUrl;
@@ -1190,22 +1078,6 @@ export function sanitizeHtml(input, spec, options = {}) {
                     }
                     if (parsedUrl.protocol !== "https:" && (parsedUrl.protocol !== "http:" || spec.links.httpsOnly !== false)) {
                         pushErr(tok.pos, "link-invalid", { href, reason: "only https:// links are allowed" });
-                        continue;
-                    }
-                    if (spec.links.policy === "single-destination") {
-                        const norm = normalizeUrlForCompare(parsedUrl.toString());
-                        if (!canonicalUrlNorm || norm !== canonicalUrlNorm) {
-                            pushErr(tok.pos, "link-not-single-destination", { href });
-                            continue;
-                        }
-                        anchorHref = spec.links.getCanonicalUrl?.(ctx) ?? parsedUrl.toString();
-                        const reqVisit = spec.links.requiredAnchors?.[0];
-                        stampedRel = spec.links.stampExternalRel?.(ctx) ?? reqVisit?.stampRel?.(ctx) ?? "noopener noreferrer";
-                        openInNewTab = true;
-                        // Count matching canonical URL towards first requiredAnchor if present
-                        if (reqVisit) {
-                            anchorCounts.set(reqVisit.href, (anchorCounts.get(reqVisit.href) ?? 0) + 1);
-                        }
                         continue;
                     }
                     if (spec.links.policy === "allowlist") {
@@ -1435,7 +1307,6 @@ export function sanitizeHtml(input, spec, options = {}) {
         slots,
         icons,
         links: externalLinks,
-        anchors,
         videos,
         media: Array.from(mediaSet),
         usedBehaviours: Array.from(usedBehaviours),

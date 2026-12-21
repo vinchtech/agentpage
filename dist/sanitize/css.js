@@ -253,10 +253,8 @@ function makeCtx(spec, context, scopeClass) {
     const allowedElements = new Set(BASE_SELECTOR_ELEMENTS);
     for (const tag of spec.slotTagToName.keys())
         allowedElements.add(tag);
-    for (const tag of spec.allSlotTags)
-        allowedElements.add(tag);
-    for (const tag of spec.allIconTags)
-        allowedElements.add(tag);
+    allowedElements.add(spec.slotTag);
+    allowedElements.add(spec.iconTag);
     const s = {
         spec,
         ctx: context,
@@ -280,7 +278,7 @@ function makeCtx(spec, context, scopeClass) {
         refusedFunctions: new Set((spec.css.refusedFunctions ?? []).map((f) => f.toLowerCase())),
         attrNameOk: (name) => spec.css.attributeSelectorNames
             ? spec.css.attributeSelectorNames.test(name)
-            : SAFE_ATTR_SELECTOR_RE.test(name) || spec.allBehaviourPrefixes.some((p) => name.startsWith(`data-${p}-`) && /^[a-z-]{2,30}$/.test(name.slice(p.length + 6))),
+            : SAFE_ATTR_SELECTOR_RE.test(name) || (name.startsWith(`data-${spec.behaviourPrefix}-`) && /^[a-z-]{2,30}$/.test(name.slice(spec.behaviourPrefix.length + 6))),
         positions: ALLOWED_POSITIONS,
         err(node, code, params) {
             if (this.errors.length >= DEFAULTS.errors) {

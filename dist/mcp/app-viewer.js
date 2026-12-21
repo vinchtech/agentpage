@@ -16,7 +16,7 @@ export function previewViewerUri(baseUri, deployId) {
     const build = (deployId ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
     return `${base}${build ? `.${build}` : ""}.html`;
 }
-/** `_meta` for a model-facing tool that opens the viewer (current and legacy keys). */
+/** `_meta` for a model-facing tool that opens the viewer (current and older MCP Apps keys). */
 export function toolUiMeta(resourceUri) {
     return { ui: { resourceUri }, "ui/resourceUri": resourceUri };
 }
