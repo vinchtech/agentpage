@@ -12,7 +12,9 @@ import { behaviourScripts } from "agentpage/render";
 import { formatIssues } from "agentpage";
 import { createHost } from "./host.mjs";
 import { mediaFile } from "./media.mjs";
+import { modelFile } from "./model.mjs";
 import { BEHAVIOUR_SAMPLES, BROKEN_DRAFT } from "./samples.mjs";
+import { SCENE_SAMPLES } from "./scenes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 4400);
@@ -23,6 +25,7 @@ const assetsDir = join(here, ".assets");
 const copied = copyAssets({
   out: assetsDir,
   behaviours: "all",
+  three: true,
   fonts: ["fraunces", "inter-tight"],
   icons: ["lucide"],
   iconNamesOut: join(assetsDir, "icon-names.json"),
@@ -35,7 +38,7 @@ const tool = new Map(host.tools.map((t) => [t.key, t]));
 const caller = { user: "local" };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const NAV = [["/", "Pages"], ["/editor", "Editor"], ["/chat", "Mock chat"], ["/behaviours", "Behaviours"], ["/guide", "Guide"]];
+const NAV = [["/", "Pages"], ["/editor", "Editor"], ["/chat", "Mock chat"], ["/behaviours", "Behaviours"], ["/scenes", "3D scenes"], ["/guide", "Guide"]];
 
 function layout({ title, path = "", body, head = "", foot = true }) {
   const nav = NAV.map(([href, label]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
@@ -126,6 +129,22 @@ async function behavioursPage() {
   });
 }
 
+async function scenesPage() {
+  const cards = await Promise.all(
+    SCENE_SAMPLES.map(async (s) => {
+      const r = await host.renderSample(s);
+      const problems = formatIssues([...r.errors, ...r.warnings.filter((w) => w.code !== "html-h1-count")]).map((i) => `<p class="problem">${esc(i.message)}</p>`).join("");
+      return `<article class="sample" id="${s.name}"><h3>${esc(s.title)}</h3><p class="muted">${esc(s.tip)}</p><div class="page">${r.html}</div>${problems}<details><summary>Source</summary><pre>${esc(s.html)}</pre>${s.css ? `<pre>${esc(s.css)}</pre>` : ""}</details></article>`;
+    }),
+  );
+  return layout({
+    title: "3D scenes",
+    path: "/scenes",
+    head: behaviourScripts(["scene", "motion"]),
+    body: `<main class="wrap"><h1>3D scenes</h1><p class="muted">three.js code written by a page's author, each in a sandboxed frame without a network.</p>${cards.join("")}</main>`,
+  });
+}
+
 async function guidePage() {
   const guide = await tool.get("guide").run({}, caller);
   return layout({ title: "Guide", path: "/guide", body: `<main class="wrap"><h1>What the agent reads</h1><p class="muted">Generated from this site's page spec.</p><pre style="white-space:pre-wrap">${esc(guide.markdown ?? JSON.stringify(guide, null, 2))}</pre></main>` });
@@ -137,7 +156,7 @@ function mcpServer() {
   return server;
 }
 
-const TYPES = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".json": "application/json", ".svg": "image/svg+xml", ".wav": "audio/wav" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".json": "application/json", ".svg": "image/svg+xml", ".wav": "audio/wav" };
 // The editor's and viewer's frames have no origin of their own, and fonts are only shared with those that are allowed.
 const OPEN = { "access-control-allow-origin": "*" };
 
@@ -203,6 +222,7 @@ async function handle(req, res) {
   if (path === "/editor") return send(res, 200, editorPage(url.searchParams.get("target") ?? "workshop"));
   if (path === "/chat") return send(res, 200, chatPage());
   if (path === "/behaviours") return send(res, 200, await behavioursPage());
+  if (path === "/scenes") return send(res, 200, await scenesPage());
   if (path === "/guide") return send(res, 200, await guidePage());
   if (path === "/api/viewer") return send(res, 200, await host.viewer.html(), "text/plain; charset=utf-8");
   if (path === "/api/broken") return sendJson(res, BROKEN_DRAFT);
@@ -216,6 +236,8 @@ async function handle(req, res) {
   if (stored) return send(res, 200, await designedPage("Preview", stored.draft, stored.target, `<div class="notice" role="status">Preview, not published yet.</div>`));
 
   const drawn = path.startsWith("/media/") && mediaFile(path.slice(7));
+  const model = path.startsWith("/media/") && modelFile(path.slice(7));
+  if (model) return res.writeHead(200, { "content-type": "model/gltf-binary", ...OPEN }).end(model);
   if (drawn) return res.writeHead(200, { "content-type": TYPES[extname(path)], ...OPEN }).end(drawn);
   if (/^\/(js|fonts|icons|css)\//.test(path)) return sendFile(res, assetsDir, path);
   return sendFile(res, join(here, "public"), path);

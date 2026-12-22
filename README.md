@@ -18,7 +18,7 @@ It gives you a third option: free-form design inside a contract you define.
 1. **One spec drives everything.** `definePageSpec()` declares what is allowed: slots, link policy, media rules, fonts, protected regions. The sanitizer, the renderer and the agent's design guide are all generated from it, so the agent is told the exact rules it will be checked against.
 2. **A page that breaks the rules is rejected, with reasons.** Preview and publish refuse any page with errors and return each one with a code, line, column and message, so the agent fixes its own page on the next turn. A generic sanitizer silently strips content and says nothing, so a stripped page still goes live.
 3. **Edits are small.** `applyDesignEdits()` changes one part of a page atomically, so iterating does not mean regenerating everything.
-4. **No author-written JavaScript.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes, built from a parsed URL.
+4. **No author-written JavaScript in your page.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes an author can place, built from a parsed URL. If you turn on [3D scenes](#3d-scenes), an author's three.js code runs in a sandboxed frame, never in the page.
 5. **You stay in control.** Anti-hiding protection, challenge and moderation hooks, and server-side rendering all sit with the host app.
 
 ## Who it is for
@@ -78,6 +78,7 @@ Core:
 Optional:
 
 - `agentpage/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
+- `scenes` in the spec: 3D scenes in real three.js code, sandboxed. See [3D scenes](#3d-scenes).
 - `agentpage/assets`: curated font and icon manifests, `copyAssets()` and the `agentpage copy-assets` CLI.
 - `agentpage/i18n/nl`: Dutch diagnostics (English is built in).
 
@@ -121,6 +122,40 @@ Run `agentpage copy-assets --icons=lucide --icon-names=icon-names.json`, then:
 - `icons.hasIcon: createIconCheck(names)` in the spec refuses icons that don't exist, with a reason. `names` is that JSON file.
 - `loadIcons: createIconLoader(fetchAsset)` in the render options loads the icons a page uses. `resolveSlots` gets the matching `renderIcon` as `(uses, ctx, { renderIcon })`, for `renderTemplate()`.
 
+### 3D scenes
+
+With `scenes` on, a page may hold three.js code, written as in any three.js project:
+
+```html
+<ap-scene class="hero-scene" label="A slowly turning blue knot" poster="/media/knot.jpg">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+…
+</ap-scene>
+```
+
+To turn it on:
+
+1. Add `scenes: true` to `definePageSpec()`, or `scenes: { files: { validateSrc } }` to also take models (.glb), environment maps and other files. Images, audio and video follow your `media` rules.
+2. Run `agentpage copy-assets --out=public --three`. It adds `js/agentpage-scene.js` and `js/scene/`: three.js with its addons, about 7 MB in some 490 files. A visitor only loads the modules a scene imports, and only when they get near it.
+3. If you write script tags yourself instead of with `behaviourScripts()`, load `agentpage-scene.js` when `usedBundles` has `scene`.
+4. For the preview in the chat, set `viewer.sceneBaseUrl` to the public address of `js/scene/` and add `agentpage-scene.js` to `behaviourScripts`.
+
+**What authors get.** All of three.js, WebGPU and TSL, and the addons, with the Draco, KTX2 and Meshopt decoders and a typeface for 3D letters. Scenes also get the page's scroll position, pointer, colours and reduced-motion setting, take messages from buttons, and can set a state for the page's CSS. The guide tells agents all of it. Preview checks the code without running it and reports syntax errors, names three.js does not have and refused files, with line and column. Mistakes that only show when the code runs are logged in the browser's console, and the scene falls back to its poster or label.
+
+**What keeps you safe.** The code runs in a frame without an origin: no cookies, no storage, no access to your page. The frame's content security policy blocks all network access and navigation. Files come in through your page, only those your rules accepted, fetched without the visitor's cookies.
+
+**What to know before you turn it on:**
+
+- A scene can draw anything, also text or a fake button, which text moderation does not see. Words in the code are added to the page's `text`, and `scenes` on the render result (as `beforePublish` gets it) holds each scene's label, code and files, to review or refuse.
+- WebRTC is not covered by the policy. It is removed from the frame, but treat that as a hurdle and not a wall.
+- Code stuck in a loop is stopped after about 25 seconds. Browsers that give the frame its own process keep your page working meanwhile; in others the page hangs with it.
+- `js/scene/frame.html` must be allowed in a frame: no `X-Frame-Options: DENY` on it, and none of your own `Content-Security-Policy`, which would apply to the scene too. If your pages have a policy, `frame-src` must include that folder and `connect-src` your media.
+- Media on another domain needs `Access-Control-Allow-Origin`.
+- Not available: VR, full screen, physics engines, `TTFLoader`, and glTF split over several files (use .glb).
+
+After updating `three`, run `pnpm build:scene` and commit `src/scene/modules.ts`.
+
 ## Install
 
 agentpage is installed from GitHub, not from the npm registry. The `release` branch holds the built package, so installing needs no build step:
@@ -151,6 +186,7 @@ pnpm playground
 - **Pages** and **Editor**: change a page's HTML and CSS and see the result and the diagnostics as you type.
 - **Mock chat**: the `ui://` viewer in a chat column, with switches for full screen, acting on the page (approve, ask for changes), limited height, narrow and dark.
 - **Behaviours**: every behaviour with a small sample.
+- **3D scenes**: three.js scenes that follow the pointer, a button and scrolling.
 - **Guide**: what an agent reads.
 - **MCP server** at `/mcp`: connect an agent and let it preview and publish.
 

@@ -53,6 +53,10 @@
       "types": "./dist/behaviours/bundles/showcase.d.ts",
       "import": "./dist/behaviours/bundles/showcase.js"
     },
+    "./behaviours/scene": {
+      "types": "./dist/behaviours/bundles/scene.d.ts",
+      "import": "./dist/behaviours/bundles/scene.js"
+    },
     "./assets": {
       "types": "./dist/assets/index.d.ts",
       "import": "./dist/assets/index.js"
@@ -74,13 +78,15 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build:bundles": "node scripts/build-bundles.mjs",
-    "build": "tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
+    "build:scene": "node scripts/build-scene.mjs",
+    "build": "node scripts/build-scene.mjs && tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
     "test": "vitest run",
     "playground": "pnpm build && node playground/server.mjs",
     "prepare": "npm run build",
     "release": "bash scripts/release.sh"
   },
   "dependencies": {
+    "acorn": "^8.19.2",
     "css-tree": "^3.2.1",
     "zod": "^4.6.7"
   },
@@ -94,6 +100,7 @@
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
+    "three": "0.188.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }

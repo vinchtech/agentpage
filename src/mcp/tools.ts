@@ -329,6 +329,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       placed_slots: [...r.placedSlots],
       ...(r.omittedFallbackSlots.length ? { auto_placed_slots: r.omittedFallbackSlots } : {}),
       used_behaviours: r.usedBehaviours,
+      ...(r.scenes.length ? { scenes: r.scenes.map((s) => ({ label: s.label, line: s.line, modules: s.modules, files: s.files })) } : {}),
       used_fonts: r.usedFonts,
       text_chars: r.text.length,
     };

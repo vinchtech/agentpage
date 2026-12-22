@@ -59,6 +59,12 @@ export function createSpec({ media, hasIcon }) {
       video: { embeds: { youtube: true, vimeo: true, max: 2 } },
     },
     fonts: { allowedFamilies: new Set(FONTS), maxFonts: 2 },
+    scenes: {
+      files: {
+        max: 4,
+        validateSrc: (src) => (src === "media:crate.glb" ? { ok: true, resolvedSrc: `${media}/crate.glb` } : { ok: false, reason: "Use media:crate.glb." }),
+      },
+    },
     icons: { allowedSets: new Set(["lucide"]), hasIcon },
   });
 }
@@ -136,7 +142,8 @@ export function createHost({ origin, assetsDir }) {
       title: "Example Host",
       resourceDomains: [origin],
       httpFallbackUrl: `${origin}/api/view`,
-      behaviourScripts: () => ["core", "media", "motion", "showcase"].map((b) => readFileSync(join(assetsDir, "js", `agentpage-${b}.js`), "utf8")),
+      sceneBaseUrl: `${origin}/js/scene/`,
+      behaviourScripts: () => ["core", "media", "motion", "showcase", "scene"].map((b) => readFileSync(join(assetsDir, "js", `agentpage-${b}.js`), "utf8")),
     },
   });
 

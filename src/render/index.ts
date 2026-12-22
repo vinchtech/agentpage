@@ -9,7 +9,7 @@
 // goes before the host, in the document: browsers ignore it inside a shadow root. A host with its
 // own behaviour prefix names it on the host element (`data-agentpage-prefix`), so the shared
 // runtime bundles find its attributes. `behaviourScripts` writes the script tags for `usedBundles`.
-import type { BehaviourBundle } from "../behaviours/manifest.js";
+import type { PageBundle } from "../behaviours/manifest.js";
 import { renderSvgIcon, type IconMap } from "../assets/icons.js";
 import type { Issue, IssueFormatter } from "../i18n/index.js";
 import {
@@ -20,9 +20,11 @@ import {
   toPortableHtml,
   type DesignPart,
   type IconUse,
+  type SceneUse,
   type SlotUse,
   type TocEntry,
 } from "../sanitize/index.js";
+import { sceneCss } from "../scene/styles.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 import type { PageSpec, SlotFallback } from "../spec/index.js";
 
@@ -93,7 +95,9 @@ export interface RenderPageResult {
   omittedFallbackSlots: OmittedFallbackSlot[];
   usedBehaviours: string[];
   /** Bundles the page needs: those of its behaviours, and `core` when it links to a part of itself inside a shadow root. */
-  usedBundles: BehaviourBundle[];
+  usedBundles: PageBundle[];
+  /** The page's 3D scenes with their code, for a host that reviews pages before they go live. */
+  scenes: SceneUse[];
   usedFonts: string[];
   usedIcons: IconUse[];
   text: string;
@@ -286,7 +290,8 @@ export async function renderPage<TContext = Record<string, unknown>>(
     ? sanitizeCss(`:host{${themeDecl}}`, spec, { context: ctx, scopeClass, formatter: options.formatter }).css
     : "";
   const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
-  const fullCss = [options.baseCss ?? "", themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
+  const sceneRules = h.scenes.length > 0 ? sceneCss(spec.behaviourPrefix) : "";
+  const fullCss = [options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
 
   if (options.renderFallback) {
     const at = (side: OmittedFallbackSlot["fallback"]) => omittedFallbackSlots.filter((s) => s.fallback === side).map((s) => options.renderFallback!(s.name, ctx));
@@ -295,7 +300,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   }
   const bodyHtml = bodyChunks.join("");
   // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
-  const usedBundles: BehaviourBundle[] =
+  const usedBundles: PageBundle[] =
     spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
   const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
   const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";
@@ -304,6 +309,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   let html: string;
   if (spec.isolation === "shadow-dom") {
     const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleTag(options.baseCss)}</style>` : "";
+    const sceneStyleTag = sceneRules ? `<style data-ap-scene>${sceneRules}</style>` : "";
     const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleTag(themeRule)}</style>` : "";
     const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleTag(fontCss)}</style>` : "";
     const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
@@ -313,7 +319,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     html =
       fontStyleTag +
       `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
-      `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
+      `<template shadowrootmode="open">${baseStyleTag}${sceneStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
       `</div>`;
   } else {
     html = rootDiv;
@@ -328,6 +334,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     omittedFallbackSlots,
     usedBehaviours: h.usedBehaviours,
     usedBundles,
+    scenes: h.scenes,
     usedFonts,
     usedIcons: h.icons,
     text: h.text,
@@ -344,9 +351,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
  * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
  * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
  */
-export function behaviourScripts(bundles: readonly BehaviourBundle[], basePath = "/js"): string {
+export function behaviourScripts(bundles: readonly PageBundle[], basePath = "/js"): string {
   if (!bundles.length) return "";
   const base = basePath.replace(/\/+$/, "");
-  const order: BehaviourBundle[] = ["core", ...bundles.filter((b) => b !== "core")];
+  const order: PageBundle[] = ["core", ...bundles.filter((b) => b !== "core")];
   return order.map((b) => `<script src="${escAttr(`${base}/agentpage-${b}.js`)}" defer></script>`).join("\n");
 }

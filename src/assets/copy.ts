@@ -1,6 +1,6 @@
 // Programmatic asset copier used by the `agentpage copy-assets` CLI and consumer build scripts.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BEHAVIOUR_BUNDLES, type BehaviourBundle } from "../behaviours/manifest.js";
 import { CURATED_FONTS, lookupCuratedFont, buildFontFaceCss, type CuratedFont } from "./fonts.js";
@@ -11,6 +11,8 @@ export interface CopyAssetsOptions {
   out: string;
   /** Behaviour bundles to copy: `"all"` or list of bundle names. */
   behaviours?: "all" | readonly BehaviourBundle[];
+  /** Copy what 3D scenes need (`scenes` in the page spec) to `js/`: the scene runtime, and three.js with its addons in `js/scene/`. */
+  three?: boolean;
   /** Curated fonts to copy from `@fontsource*`: `"all"` or list of family/slug names. */
   fonts?: "all" | readonly string[];
   /** Iconify sets to chunk from `@iconify-json/<set>`. */
@@ -28,6 +30,8 @@ export interface CopyAssetsOptions {
 
 export interface CopyAssetsResult {
   copiedBundles: string[];
+  /** Files in `js/scene/`, when asked for. */
+  copiedSceneFiles: number;
   copiedFonts: number;
   fontCssPath?: string;
   builtIconSets: Record<string, { icons: number; chunks: number; skipped: number }>;
@@ -55,6 +59,7 @@ export function copyAssets(opts: CopyAssetsOptions): CopyAssetsResult {
   const nodeModules = resolve(opts.nodeModulesDir ?? join(process.cwd(), "node_modules"));
   const result: CopyAssetsResult = {
     copiedBundles: [],
+    copiedSceneFiles: 0,
     copiedFonts: 0,
     builtIconSets: {},
     missing: [],
@@ -75,6 +80,31 @@ export function copyAssets(opts: CopyAssetsOptions): CopyAssetsResult {
       }
       writeIfChanged(join(jsOut, file), readFileSync(src));
       result.copiedBundles.push(file);
+    }
+  }
+
+  if (opts.three) {
+    const dist = resolve(defaultBundlesDir(), "..");
+    const from = join(dist, "scene");
+    const to = join(out, "js", "scene");
+    const runtime = join(dist, "bundles", "agentpage-scene.js");
+    if (!existsSync(join(from, "frame.html")) || !existsSync(runtime)) result.missing.push(from);
+    else {
+      mkdirSync(to, { recursive: true });
+      writeIfChanged(join(out, "js", "agentpage-scene.js"), readFileSync(runtime));
+      result.copiedBundles.push("agentpage-scene.js");
+      const files = (readdirSync(from, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => relative(from, join(e.parentPath, e.name)));
+      for (const file of files) {
+        mkdirSync(dirname(join(to, file)), { recursive: true });
+        writeIfChanged(join(to, file), readFileSync(join(from, file)));
+      }
+      result.copiedSceneFiles = files.length;
+      // Modules an older three.js had.
+      const current = new Set(files);
+      for (const e of readdirSync(to, { recursive: true, withFileTypes: true })) {
+        const file = relative(to, join(e.parentPath, e.name));
+        if (e.isFile() && /^(?:m|f)[\\/]/.test(file) && !current.has(file)) rmSync(join(to, file));
+      }
     }
   }
 

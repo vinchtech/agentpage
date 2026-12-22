@@ -59,6 +59,27 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "behaviour-value-invalid": "De waarde van \"{attr}\" is niet toegestaan.",
   "behaviour-limit": "Te veel gedragsattributen (maximaal {max}).",
 
+  // 3D scenes
+  "scene-not-enabled": "3D-scènes zijn op deze pagina niet beschikbaar: {found} is geweigerd.",
+  "scene-tag": "{found} is niet toegestaan. Zet three.js-code in <{tag} label=\"wat het toont\">…</{tag}>, zonder <script> of <canvas>.",
+  "scene-label": "<{tag}> heeft een label nodig dat zegt wat de scène toont, voor mensen die het niet kunnen zien.",
+  "scene-empty": "<{tag}> heeft geen code. Schrijf de three.js-code tussen de tags.",
+  "scene-unclosed": "<{tag}> heeft geen </{tag}>.",
+  "scene-in-template": "<{tag}> mag niet in een herhaald sjabloon staan; zet het erbuiten.",
+  "scene-too-many": "Te veel 3D-scènes (maximaal {max}).",
+  "scene-too-long": "De code van een scène mag maximaal {max} tekens lang zijn.",
+  "scene-too-many-files": "Een scène mag maximaal {max} bestanden laden.",
+  "scene-syntax": "De code van de scène heeft een syntaxfout: {reason}.",
+  "scene-module-unknown": "Een scène kan \"{name}\" niet importeren. Gebruik \"three\", \"three/webgpu\", \"three/tsl\" of \"three/addons/…\".{suggestion}",
+  "scene-name-unknown": "three.js {version} heeft geen \"{name}\" in \"{module}\".{suggestion}",
+  "scene-import-dynamic": "import() in een scène krijgt één gewone tekst.",
+  "scene-import-meta": "import.meta bestaat niet in een scène.",
+  "scene-export": "Niets importeert een scène: haal de export weg.",
+  "scene-file-refused": "De scène kan \"{url}\" niet laden ({reason}).",
+  "scene-file-built": "Dit adres wordt pas tijdens het draaien samengesteld, dus het bestand kan niet worden meegegeven. Schrijf elk volledig adres als één gewone tekst.",
+  "scene-reduced-motion": "De scène beweegt voor iedereen. Kijk naar page.reducedMotion en teken een stilstaand beeld als dat waar is.",
+  "scene-scroll-trap": "Deze besturing pakt het scrollwiel, waardoor bezoekers op de scène blijven hangen. Zet controls.enableZoom = false.",
+
   // Inline styles & CSS general
   "css-too-large": "De stylesheet is groter dan het maximum van {max} bytes.",
   "css-parse-error": "Deze CSS kan niet worden gelezen.",

@@ -51,6 +51,7 @@ export const CAPS: Readonly<Record<string, number>> = Object.freeze(
     dialogue: 6,
     keys: 4,
     weather: 1,
+    three: 8,
   }),
 );
 

@@ -59,6 +59,27 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "behaviour-value-invalid": "The value of \"{attr}\" is not allowed.",
   "behaviour-limit": "Too many behaviour attributes (maximum {max}).",
 
+  // 3D scenes
+  "scene-not-enabled": "3D scenes are not available on this page: {found} was refused.",
+  "scene-tag": "{found} is not allowed. Put three.js code in <{tag} label=\"what it shows\">…</{tag}>, without a <script> or <canvas>.",
+  "scene-label": "<{tag}> needs a label that says what the scene shows, for people who cannot see it.",
+  "scene-empty": "<{tag}> has no code. Write the three.js code between the tags.",
+  "scene-unclosed": "<{tag}> has no </{tag}>.",
+  "scene-in-template": "<{tag}> is not allowed inside a repeated template; place it outside.",
+  "scene-too-many": "Too many 3D scenes (maximum {max}).",
+  "scene-too-long": "The code of a scene may be at most {max} characters.",
+  "scene-too-many-files": "A scene may load at most {max} files.",
+  "scene-syntax": "The scene code has a syntax error: {reason}.",
+  "scene-module-unknown": "A scene cannot import \"{name}\". Use \"three\", \"three/webgpu\", \"three/tsl\" or \"three/addons/…\".{suggestion}",
+  "scene-name-unknown": "three.js {version} has no \"{name}\" in \"{module}\".{suggestion}",
+  "scene-import-dynamic": "import() in a scene takes one plain string.",
+  "scene-import-meta": "import.meta does not exist in a scene.",
+  "scene-export": "A scene is not imported by anything: remove the export.",
+  "scene-file-refused": "The scene cannot load \"{url}\" ({reason}).",
+  "scene-file-built": "This address is put together while the scene runs, so the file cannot be handed to it. Write each full address as one plain string.",
+  "scene-reduced-motion": "The scene moves for everyone. Check page.reducedMotion and draw a still image when it is true.",
+  "scene-scroll-trap": "These controls take the scroll wheel, so visitors get stuck on the scene. Set controls.enableZoom = false.",
+
   // Inline styles & CSS general
   "css-too-large": "The stylesheet exceeds the maximum of {max} bytes.",
   "css-parse-error": "Could not parse this CSS syntax.",

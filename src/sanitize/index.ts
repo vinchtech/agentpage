@@ -11,6 +11,7 @@ export {
   type IconUse,
   type SanitizeHtmlOptions,
   type SanitizeHtmlResult,
+  type SceneUse,
   type SlotUse,
   type TocEntry,
 } from "./html.js";

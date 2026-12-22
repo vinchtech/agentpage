@@ -20,6 +20,7 @@ import convertor from "css-tree/convertor";
 import type { CssNode, CssNodePlain } from "css-tree";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { behaviourStateAttrs } from "../behaviours/manifest.js";
+import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
@@ -319,7 +320,7 @@ function makeCtx<TContext>(
   for (const tag of spec.slotTagToName.keys()) allowedElements.add(tag);
   allowedElements.add(spec.slotTag);
   allowedElements.add(spec.iconTag);
-  const stateAttrs = new Set([...behaviourStateAttrs(spec.enabledBehaviours)].map((a) => `data-${a}`));
+  const stateAttrs = new Set([...behaviourStateAttrs(spec.enabledBehaviours), ...(spec.scenes ? SCENE_STATE_ATTRS : [])].map((a) => `data-${a}`));
 
   const s: SanitizerCtx<TContext> = {
     spec,
