@@ -1,8 +1,10 @@
-import { back, between, clamp, go, io, lerp, mix, out3, out5, pageFrame, play, setClock, show_ } from "../lib/stage.js";
-import { PAGES, SITE } from "./pages.js";
-import { BONKS, CAPTIONS, CLAIM, CLAIMS, FIXES, FLY, LAND, LENGTH, OUT, PAPERS, T, typedAt, typing } from "./timeline.js";
+import * as stageTools from "../lib/stage.js";
+import * as timeline from "./timeline.js";
 
-const tall = new URLSearchParams(location.search).has("tall");
+const { back, between, clamp, go, io, lerp, mix, out3, out5, pageFrame, play, setClock, show_ } = stageTools;
+const { CAPTIONS, FLY, LAND, LENGTH, OUT, T, typedAt, typing } = timeline;
+
+const asked = new URLSearchParams(location.search), tall = asked.has("tall");
 const [W, H] = tall ? [1080, 1920] : [1920, 1080];
 const BAR = tall ? 520 : 200; // the tall bar leaves room for the buttons apps draw over a video
 const VIEW = H - BAR, STRIP = tall ? 124 : 96, SCREEN = VIEW - STRIP, GAP = tall ? 54 : 64;
@@ -20,63 +22,44 @@ const PLACES = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1], 
 const centre = ([x, y]) => ({ x: x * (W + GAP) + W / 2, y: y * (VIEW + GAP) + VIEW / 2 });
 const FAR = Math.min(W / (3 * W + 4 * GAP), VIEW / (3 * VIEW + 4 * GAP));
 const images = [];
-/** A screenshot of a real page. */
-const shot = (name) => { const el = make(document.createDocumentFragment(), "shot"), img = new Image(); img.src = `img/${name}-${tall ? "tall" : "wide"}.webp`; el.append(img); images.push(img); return el; };
-/** An example page, in a shadow root. `height` is in screens. */
-const page = (name, height = 1) => { const { el, root } = pageFrame(SITE, PAGES[name]); el.style.height = `${SCREEN * height}px`; el.shadow = root; return el; };
-const PAGE = "Example page", MADE_UP = "Made-up example";
+const loose = document.createDocumentFragment();
+const picture = (src) => { const img = new Image(); img.decoding = "sync"; img.src = src; images.push(img); return img; };
 
-// Each layer: [when it comes, what it is, the words on the strip, how far it scrolls, how it comes in].
-const RAIN = pick(2.68, 2.12);
-const claims = make(document.createDocumentFragment(), "claims"), game = make(document.createDocumentFragment(), "game");
-const SITES = [
-  { name: "Elatage", paper: "#12372a", ink: "#ffc93c", last: 3, layers: [
-    [0, shot("elatage"), "Coming soon", pick([[0, 0, 0], [T.window - 0.5, 1.2, 640]], [[0, 0, 0], [T.window - 0.5, 1, 1010], [T.window + 0.7, 0.8, 2640]])],
-    [T.ramen, shot("ramen"), "Example restaurant"],
-    [T.harry, shot("harry"), "Example restaurant"],
-    [T.pancakes, shot("stapel"), "Example restaurant", [[0, 0, 0], [T.stack - 0.1, 1.6, pick(620, 960)]]],
-    [T.noMenu, shot("nomenu"), "Example restaurant", [[0, 0, 0], [T.whole + 0.1, 0.9, pick(780, 0)]]],
-  ] },
-  { name: "Shippibility", paper: "#111", ink: "#fff", last: 2, layers: [
-    [0, shot("shippibility"), "shippibility.com"],
-    [T.list - 0.25, shot("products"), "shippibility.com", [[0, 0, 0], [T.list, 3.6, pick(1150, 2600), (k) => k]]],
-    [T.pirates - 0.1, shot("nakama"), "shippibility.com/nakama-ui", [[0, 0, 0], [T.pirates + 0.9, 1.4, pick(330, 520)]]],
-    [T.techno, shot("techno"), "shippibility.com/technomachina", [[0, 0, 0], [T.looks - 0.25, 1, pick(400, 520)]]],
-  ] },
-  { name: "Manolea", paper: "#ffe14d", ink: "#111", last: 2, layers: [
-    [0, shot("manolea"), "manolea.nl"],
-    [T.anybody, claims, "manolea.nl", 0, "over"],
-    [T.prove + 0.5, shot("website"), "A maker on manolea.nl", [[0, 0, 0], [T.prove + 2.2, 1.4, pick(640, 520)]]],
-  ] },
-  { name: "Derivite", paper: "#4a1424", ink: "#e3b45c", last: 1, layers: [
-    [0, shot("derivite"), "derivite.nl"],
-    [T.one, page("desk"), PAGE],
-  ] },
-  { name: "Mijn Pop-up", paper: "#0f6b41", ink: "#fff", last: 4, layers: [
-    [0, shot("mijnpopup"), "mijnpopup.com"],
-    ...PAPERS.map((at, i) => [at, page(`shop${i}`), PAGE, 0, i ? "cut" : "up"]),
-  ] },
-  { name: "Games AI Made", paper: "#1557ff", ink: "#fff", last: 1, layers: [
-    [0, shot("games"), "gamesaimade.com"],
-    [T.feels, page("moth"), PAGE],
-    [T.click + 0.1, game, "Example game", 0, "cut"],
-  ] },
-  { name: "Peperb.us", paper: "#ffd400", ink: "#000", last: 1, layers: [
-    [0, shot("peperbus"), "peperb.us"],
-    [T.under, page("rain", RAIN), PAGE, [[0, 0, 0], [T.going - 0.1, 3.2, SCREEN * (RAIN - 1), (k) => lerp(k, io(k), 0.6)]], "paste"],
-  ] },
-  { name: "I Didn’t Ask For This", paper: "#ff5436", ink: "#111", last: 1, layers: [
-    [0, shot("wall"), "ididntaskforthis.com"],
-    [T.deleted, shot("missing"), MADE_UP, [[0, 0, 0], [T.missing + 0.3, 1.5, pick(560, 760)]]],
-    [T.six, shot("six"), MADE_UP, [[0, 0, 0], [T.six + 0.9, 2.6, pick(1850, 1850), (k) => k], [T.comma - 0.45, 0.5, pick(2950, 2950)]]],
-  ] },
+// What a website's scene.js gets to work with.
+const kit = {
+  ...stageTools, ...timeline, tall, pick, follow, make, W, SCREEN, STRIP,
+  /** An empty layer, to draw in. */
+  sheet: (className, html) => make(loose, className, html),
+  /** A screenshot of a real page: img/<name>-wide.webp and img/<name>-tall.webp. */
+  shot: (name) => { const el = make(loose, "shot"); el.append(picture(`img/${name}-${tall ? "tall" : "wide"}.webp`)); return el; },
+  /** A recording of a real page: img/<name>-wide-00.webp and on, `fps` pictures a second from `at`, over and over. */
+  clip: (name, count, fps, at) => {
+    const el = make(loose, "shot clip"), all = Array.from({ length: count }, (_, i) => picture(`img/${name}-${tall ? "tall" : "wide"}-${String(i).padStart(2, "0")}.webp`));
+    el.append(...all);
+    el.play = (t) => { const now = Math.floor(Math.max(0, t - at) * fps) % count; all.forEach((img, i) => show_(img, i === now)); };
+    return el;
+  },
+};
+const LIST = [
+  ["elatage", "Elatage"], ["shippibility", "Shippibility"], ["manolea", "Manolea"], ["derivite", "Derivite"],
+  ["mijnpopup", "Mijn Pop-up"], ["games", "Games AI Made"], ["peperbus", "Peperb.us"], ["wall", "I Didn’t Ask For This"],
 ];
+/** Every site has its own scene in pages/<site>/. ?only=<site> loads just that one. */
+const SITES = await Promise.all(LIST.map(async ([id, name]) => {
+  if (asked.has("only") && asked.get("only") !== id) return { name, paper: "#ccc", ink: "#111", last: 0, layers: [{ at: 0, el: kit.sheet("blank"), words: "" }] };
+  const [{ default: built }, { default: scene }] = await Promise.all([import(`./pages/${id}/built.js`), import(`./pages/${id}/scene.js`)]);
+  document.head.append(Object.assign(document.createElement("style"), { textContent: built.faces }));
+  built.pictures.forEach(picture);
+  /** An example page, in a shadow root. */
+  const page = (key) => { const { el, root } = pageFrame(built.style, built.pages[key]); el.screens = built.pages[key].screens[tall ? "tall" : "wide"]; el.style.height = `${SCREEN * el.screens}px`; el.shadow = root; el.setAttribute("aria-label", built.pages[key].alt); return el; };
+  return { name, ...scene({ ...kit, page }) };
+}));
 const cells = SITES.map((site, i) => {
   const el = make(world, "cell"), screen = make(el, "screen");
   const strip = make(el, "strip", `<b></b><span></span>`);
   strip.firstChild.textContent = site.name;
   Object.assign(strip.style, { background: site.paper, color: site.ink });
-  const layers = site.layers.map(([at, node, words, scroll, come = "up"]) => { screen.append(node); return { at, el: node, words, scroll, come }; });
+  const layers = site.layers.map((l) => { screen.append(l.el); return { come: "up", ...l }; });
   return { el, strip, name: strip.firstChild, label: strip.lastChild, layers, last: site.last, ...centre(PLACES[i]) };
 });
 const middle = make(world, "cell middle", `<div><p><strong>8</strong><span>websites</span></p><p><strong>0</strong><span>templates</span></p></div>`);
@@ -117,16 +100,24 @@ function drawWall(t) {
     cell.label.style.opacity = 1 - clamp(out * 4);
     cell.label.textContent = cell.layers[now].words;
     const under = cell.layers[now].come === "over" ? now - 1 : now;
+    const far = 2.1 * back(go(t, T.facts, 0.4));
     cell.layers.forEach((l, n) => {
       const next = cell.layers[n + 1], going = !final && next && t < next.at + 0.5 && t >= next.at;
       const live = n === now || n === under || (going && n === now - 1) || (going && cell.layers[n + 1].come !== "over" && n >= now - 2);
       show_(l.el, live);
       if (!live) return;
-      const y = Array.isArray(l.scroll) ? (final ? 0 : follow(l.scroll, t)) : 0;
+      const y = final ? l.rest ?? 0 : l.scroll ? follow(l.scroll, t) : 0;
       const k = final || n === 0 || l.come === "cut" ? 1 : go(t, l.at - 0.02, 0.42);
       if (l.come === "over") l.el.style.transform = "";
       else if (l.come === "paste") l.el.style.transform = `translateY(${-y + (1 - out5(k)) * SCREEN * 0.5}px) rotate(${(1 - out5(k)) * -9}deg) scale(${lerp(1.25, 1, out5(k))})`, l.el.style.visibility = k > 0 ? "inherit" : "hidden";
       else l.el.style.transform = `translateY(${(1 - out5(k)) * SCREEN - y + (l.el.shadow ? 0 : STRIP * 0.6 * out)}px)`;
+      if (l.move && !final) { const { x = 0, y: up = 0, s = 1, r = 0, from = "50% 50%" } = l.move(t); l.el.style.transform += ` translate(${x}px,${up}px) scale(${s}) rotate(${r}deg)`; l.el.style.transformOrigin = from; }
+      if (l.el.shadow) {
+        l.el.style.setProperty("--in", final ? 1 : out3(go(t, l.at, 1.4)).toFixed(4));
+        l.el.style.setProperty("--keep", Math.max(l.keep ? back(go(t, l.keep[0], 0.35)) * (1 - out3(go(t, l.keep[1], 0.25))) : 0, t >= T.facts ? far : 0).toFixed(3));
+      }
+      l.el.play?.(t);
+      l.draw?.(t, l.el);
     });
   });
   show_(middle, landing(middle, 8) && inView({ ...centre(PLACES[8]) }));
@@ -134,55 +125,10 @@ function drawWall(t) {
   [...middle.firstChild.children].forEach((p, i) => { p.style.transform = `translateY(${(i - swap) * VIEW}px)`; });
 }
 
-// ---------------------------------------------------------------- the parts that stay the site's
-const keepers = { desk: cells[3].layers[1].el, shop: cells[4].layers[4].el, moth: cells[5].layers[1].el, rain: cells[6].layers[1].el };
-function drawKeep(t) {
-  const lit = (a, b) => back(go(t, a, 0.35)) * (1 - out3(go(t, b, 0.25)));
-  const all = t >= T.facts - 0.1 ? 2.1 * back(go(t, T.facts, 0.4)) : 0;
-  const at = { desk: lit(T.from + 0.1, FLY[4] - 0.3), shop: lit(T.keeps + 0.6, FLY[5] - 0.3), moth: 0, rain: lit(T.then - 1.1, T.then + 0.3) };
-  for (const [name, el] of Object.entries(keepers)) el.style.setProperty("--keep", Math.max(at[name], all).toFixed(3));
-}
-
-// ---------------------------------------------------------------- Shippibility: the colour goes out of the list, and the techno page dances
-function drawMood(t) {
-  const [, list, , techno] = cells[1].layers;
-  list.el.style.filter = between(t, T.list - 0.5, T.pirates + 0.6) ? `grayscale(${go(t, T.list + 0.2, 1.2)})` : "";
-  if (between(t, T.looks, FLY[2] + 0.2)) techno.el.style.transform += ` scale(${1 + 0.03 * (1 - out3(((t - T.looks + 0.25) % 0.5) / 0.4))})`;
-}
-
-// ---------------------------------------------------------------- Manolea: what anybody can say
-const said = CLAIMS.map((at, i) => { const p = document.createElement("p"); p.textContent = CLAIM; claims.append(p); return { p, at, x: pick([120, 1130, 620, 160, 1180, 700, 1090], [60, 330, 130, 370, 80, 260, 160])[i], y: pick([70, 130, 250, 400, 360, 560, 620], [90, 250, 420, 590, 760, 930, 1090])[i] }; });
-function drawClaims(t) {
-  for (const { p, at, x, y } of said) { show_(p, t >= at); p.style.transform = `translate(${x}px,${y}px) scale(${lerp(0.7, 1, back(go(t, at, 0.2)))})`; p.style.transformOrigin = "0 0"; }
-}
-
-// ---------------------------------------------------------------- Games AI Made: the game about the moth
-const LAMP = pick([960, 300], [540, 520]), CORD = LAMP[1];
-game.innerHTML = `<svg viewBox="0 0 ${W} ${SCREEN}"><defs><radialGradient id="light"><stop offset="0" stop-color="#ffd257"/><stop offset=".2" stop-color="#c98222" stop-opacity=".6"/><stop offset="1" stop-color="#0b0a12" stop-opacity="0"/></radialGradient></defs>
-  <g class="lamp"><circle cx="${LAMP[0]}" cy="${LAMP[1]}" r="${pick(620, 700)}" fill="url(#light)"/><path d="M${LAMP[0]} -40V${LAMP[1] - 60}" stroke="#ffe9b0" stroke-width="9"/><ellipse cx="${LAMP[0]}" cy="${LAMP[1]}" rx="78" ry="94" fill="#fff6d0"/></g>
-  <g class="flier"><g class="wl"><path d="M-4-8C-60-90-160-80-164-20s80 70 160 34z" fill="#e8dcc0"/><path d="M-4 14C-60 20-110 60-84 100s76-10 82-70z" fill="#c9b78f"/></g><g class="wr"><path d="M4-8C60-90 160-80 164-20S84 50 4 14z" fill="#e8dcc0"/><path d="M4 14C60 20 110 60 84 100S8 90 2 30z" fill="#c9b78f"/></g><ellipse rx="15" ry="52" fill="#4a3a20"/><circle cx="-7" cy="-44" r="6" fill="#fff"/><circle cx="7" cy="-44" r="6" fill="#fff"/></g>
-  <text class="bonk" text-anchor="middle" font-size="${pick(120, 130)}">Bonk</text><text class="score" x="${pick(60, 50)}" y="${pick(110, 120)}" font-size="${pick(62, 64)}"></text></svg>`;
-const [lamp, flier, bonk, score] = [".lamp", ".flier", ".bonk", ".score"].map((s) => game.querySelector(s));
-function drawGame(t) {
-  if (!between(t, T.click, T.peperbus)) return;
-  const hits = BONKS.filter((b) => t >= b).length, last = BONKS[hits - 1] ?? T.click + 0.1, next = BONKS[hits] ?? last + 1.4, k = go(t, last, next - last), side = hits % 2 ? 1 : -1;
-  const swing = hits ? Math.sin((t - last) * 13) * 9 * Math.exp(-(t - last) * 2.2) * -side : 0;
-  lamp.setAttribute("transform", `rotate(${swing} ${LAMP[0]} ${-CORD * 0.2})`);
-  // Away from the lamp, and straight back into it. The first time it comes from below.
-  const far = hits ? Math.sin(Math.PI * k) * pick(430, 300) * Math.min(1, (next - last) * 2) : (1 - k ** 2) * 520, turn = hits ? side * 0.35 + (hits % 3) * 0.3 - 0.2 : 1.2;
-  const x = LAMP[0] + side * (Math.cos(turn) * far + 90), y = LAMP[1] + Math.sin(turn) * far + 60;
-  flier.setAttribute("transform", `translate(${x} ${y}) rotate(${Math.atan2(LAMP[1] - y, LAMP[0] - x) * 57.3 + 90}) scale(${pick(1, 0.95)})`);
-  const flap = 0.62 + 0.38 * Math.cos(t * 50);
-  flier.children[0].setAttribute("transform", `scale(${flap} 1)`); flier.children[1].setAttribute("transform", `scale(${flap} 1)`);
-  bonk.style.visibility = hits && t - last < 0.3 ? "inherit" : "hidden";
-  bonk.setAttribute("transform", `translate(${LAMP[0] - side * pick(420, 250)} ${LAMP[1] + pick(-60, -190)}) rotate(${side * 9}) scale(${back(go(t, last, 0.15))})`);
-  score.textContent = `Bonks ${hits}`;
-}
-
 // ---------------------------------------------------------------- the pointer, for the one click in the film
 let button;
 function drawCursor(t) {
-  const live = between(t, T.click - 1.2, T.click + 0.12);
+  const live = button && between(t, T.click - 1.2, T.click + 0.12);
   show_(cursor, live);
   if (!live) return;
   const k = io(go(t, T.click - 1.15, 0.9)), [x, y] = [lerp(W * 0.8, button.x, k), lerp(VIEW + 60, button.y, k)];
@@ -239,7 +185,7 @@ function drawEnd(t) {
 }
 
 export function show(t) {
-  for (const draw of [drawWall, drawKeep, drawMood, drawClaims, drawGame, drawCursor, drawBar, drawEnd]) draw(t);
+  for (const draw of [drawWall, drawCursor, drawBar, drawEnd]) draw(t);
   setClock(t);
 }
 
@@ -250,9 +196,12 @@ async function start() {
   sizeLines();
   sizeEnd();
   // Where the play button is when its page fills the view.
-  show(T.click - 1.5);
-  const [a, b] = [stage, keepers.moth.shadow.querySelector(".games")].map((el) => el.getBoundingClientRect()), s = a.width / W;
-  button = { x: (b.x + b.width * 0.6 - a.x) / s, y: (b.y + b.height * 0.55 - a.y) / s };
+  const play_ = cells[5].layers.map((l) => l.el.shadow?.querySelector(".play")).find(Boolean);
+  if (play_) {
+    show(T.click - 1.5);
+    const [a, b] = [stage, play_].map((el) => el.getBoundingClientRect()), s = a.width / W;
+    button = { x: (b.x + b.width * 0.6 - a.x) / s, y: (b.y + b.height * 0.55 - a.y) / s };
+  }
   await play({ show, size: [W, H] });
 }
 start();

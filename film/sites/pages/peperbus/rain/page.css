@@ -1,0 +1,23 @@
+.ap-page { background: #0a2bff; color: #fff; font-family: Anton, sans-serif; }
+.poster { position: relative; height: 40.8cqw; background: #fff; color: #0a2bff; overflow: hidden; }
+.lines, .fall { position: absolute; left: 0; right: 0; top: 0; }
+.lines { height: 100%; background: repeating-linear-gradient(90deg, #0a2bff 0 .5cqw, transparent .5cqw 2.5cqw); }
+h1 { position: absolute; left: 3cqw; top: 4cqw; margin: 0; font-size: 18cqw; line-height: .96; font-weight: 400; text-transform: uppercase; color: #ff3d6e; }
+.fall { top: 40.8cqw; bottom: 0; background: linear-gradient(transparent 0 50%, #0a2bff 50%) 0 0 / 100% 9cqw, repeating-linear-gradient(90deg, #fff 0 .5cqw, transparent .5cqw 2.5cqw); animation: fall .5s linear infinite; opacity: .5; }
+.below { position: relative; padding: 7cqw 4cqw 0; }
+.big { margin: 0; font-size: 8.6cqw; line-height: 1.04; text-transform: uppercase; max-width: 9em; background: #0a2bff; }
+ul { list-style: none; margin: 4cqw 0; padding: 0; background: #0a2bff; width: 58cqw; }
+li { font-size: 3.6cqw; line-height: 1.2; padding: 1.1cqw 0; border-top: .4cqw solid #fff; } b { font-weight: 400; color: #ff8fab; margin-right: 1.5cqw; }
+.facts { display: flex; gap: 2.4cqw; padding-top: 2.6cqw; }
+.puddles i { position: absolute; border: .5cqw solid #fff; border-radius: 50%; width: 16cqw; height: 5cqw; right: 6cqw; bottom: 8cqw; animation: ring 1s ease-out infinite; }
+.puddles i:nth-child(2) { right: 18cqw; bottom: 3cqw; animation-delay: -.5s; } .puddles i:nth-child(3) { right: 3cqw; bottom: 17cqw; animation-delay: -.25s; } .puddles i:nth-child(4) { right: 21cqw; bottom: 13cqw; animation-delay: -.75s; }
+@keyframes fall { to { background-position: 0 9cqw, 0 0; } }
+@keyframes fall-tall { to { background-position: 0 16cqw, 0 0; } }
+@keyframes ring { from { transform: scale(.1); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
+@container (max-aspect-ratio: .8/1) {
+  .poster { height: 118cqw; } .fall { top: 118cqw; } h1 { font-size: 28cqw; left: 5cqw; top: 8cqw; }
+  .lines { background: repeating-linear-gradient(90deg, #0a2bff 0 1cqw, transparent 1cqw 5cqw); }
+  .fall { background: linear-gradient(transparent 0 50%, #0a2bff 50%) 0 0 / 100% 16cqw, repeating-linear-gradient(90deg, #fff 0 1cqw, transparent 1cqw 5cqw); animation-name: fall-tall; }
+  .below { padding: 12cqw 6cqw 0; } .big { font-size: 14cqw; } ul { width: 88cqw; margin: 7cqw 0; } li { font-size: 6.6cqw; } .facts { gap: 4cqw; padding-top: 4cqw; }
+  .puddles i { width: 30cqw; height: 9cqw; border-width: 1cqw; }
+}

@@ -1,0 +1,15 @@
+{
+  "alt": "",
+  "fonts": [
+    {
+      "family": "Big Shoulders Display",
+      "file": "big-shoulders-display-latin-wght-normal",
+      "weight": "100 900"
+    },
+    {
+      "family": "Space Mono",
+      "file": "space-mono-latin-700-normal",
+      "weight": "700"
+    }
+  ]
+}

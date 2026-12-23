@@ -1,0 +1,27 @@
+.ap-page { background: #e9e4d8; color: #17181a; display: grid; grid-template-columns: 1.02fr 1fr; font-family: "Big Shoulders Display", sans-serif; }
+header { padding: 6cqh 1cqw 0 4cqw; }
+small { font: 700 1.35cqw/1.2 "Space Mono", monospace; background: #17181a; color: #e9e4d8; padding: .4em .7em; }
+h1 { margin: 5cqh 0 0; font-size: 6.9cqw; font-weight: 900; line-height: .92; letter-spacing: -.01em; }
+p { margin: 4cqh 0 0; font: 700 1.7cqw/1.4 "Space Mono", monospace; max-width: 25em; }
+.facts { display: flex; gap: 2.2cqw; margin-top: 11cqh; }
+.desk { display: flex; background: #26282c; padding: 5cqh 2cqw; gap: 1cqw; }
+.ch { flex: 1; display: flex; flex-direction: column; align-items: center; background: #33363c; padding: 3cqh 0 2.5cqh; color: #fff; }
+.lamp { width: 1.6cqw; height: 1.6cqw; border-radius: 50%; background: #ff5a1f; animation: lamp 1s steps(2) infinite; }
+.slit { position: relative; flex: 1; width: .7cqw; margin: 4cqh 0; background: #0c0d0f; }
+.slit i { position: absolute; left: -2.4cqw; width: 5.5cqw; height: 9cqh; margin-bottom: -4cqh; background: linear-gradient(#ff8a4d 0 44%, #fff 44% 56%, #ff5a1f 56%); animation: ride 2s ease-in-out infinite alternate; }
+.ch span { font-size: 2.3cqw; font-weight: 800; }
+.c0 i { bottom: 78%; animation-delay: -0s; } .c0 .lamp { animation-delay: -0s; }
+.c1 i { bottom: 46%; animation-delay: -0.37s; } .c1 .lamp { animation-delay: -0.25s; }
+.c2 i { bottom: 38%; animation-delay: -0.74s; } .c2 .lamp { animation-delay: -0.5s; }
+.c3 i { bottom: 6%; animation-delay: -1.1099999999999999s; } .c3 .lamp { animation-delay: -0.75s; }
+.c4 i { bottom: 92%; animation-delay: -1.48s; } .c4 .lamp { animation-delay: -1s; }
+.c3 .slit i { background: linear-gradient(#777 0 44%, #fff 44% 56%, #555 56%); animation: none; }
+.c3 .lamp { background: #555; animation: none; }
+@keyframes ride { from { transform: translateY(1.5cqh); } to { transform: translateY(-2.5cqh); } }
+@keyframes lamp { from { opacity: 1; } to { opacity: .25; } }
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page { grid-template-columns: 1fr; grid-template-rows: 60cqh 1fr; }
+  header { padding: 4cqh 6cqw 0; }
+  small { font-size: 2.9cqw; } h1 { font-size: 12.5cqw; margin-top: 3cqh; } p { font-size: 3.2cqw; margin-top: 2.2cqh; } .facts { margin-top: 7cqh; gap: 4cqw; }
+  .desk { padding: 2cqh 4cqw; gap: 2cqw; } .ch { padding: 1.5cqh 0; } .lamp { width: 3cqw; height: 3cqw; } .slit { width: 1.4cqw; margin: 3.2cqh 0; } .slit i { left: -5cqw; width: 11.4cqw; height: 5cqh; margin-bottom: -2cqh; } .ch span { font-size: 4.6cqw; }
+}

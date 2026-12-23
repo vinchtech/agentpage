@@ -1,0 +1,16 @@
+{
+  "alt": "",
+  "fonts": [
+    {
+      "family": "Abril Fatface",
+      "file": "abril-fatface-latin-400-normal",
+      "weight": "400"
+    },
+    {
+      "family": "Fraunces",
+      "file": "fraunces-latin-soft-normal",
+      "weight": "100 900"
+    }
+  ],
+  "variants": 4
+}

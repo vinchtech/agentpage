@@ -1,0 +1,20 @@
+.ap-page { background: #0b0a12; color: #ffe9b0; font-family: Bungee, sans-serif; }
+.glow { position: absolute; left: 70cqw; top: 46cqh; width: 90cqw; height: 90cqw; margin: -45cqw; border-radius: 50%; background: radial-gradient(circle, #ffd257 0, #c9822299 14%, #6b3c1455 34%, transparent 66%); animation: glow 2s ease-in-out infinite alternate; }
+.cord { position: absolute; left: 69.8cqw; top: 0; width: .4cqw; height: 32cqh; background: #ffe9b0; }
+.bulb { position: absolute; left: 65.5cqw; top: 31cqh; width: 9cqw; height: 11cqw; border-radius: 50% 50% 46% 46%; background: #fff6d0; box-shadow: 0 0 5cqw 2cqw #ffd257; }
+.orbit { position: absolute; left: 70cqw; top: 48cqh; width: 0; height: 0; animation: orbit 4s linear infinite; }
+.moth { position: absolute; left: 12cqw; top: -3cqw; width: 8cqw; } .moth svg { display: block; width: 100%; }
+.o2 { animation-duration: 5s; animation-direction: reverse; } .o2 .moth { left: 17cqw; width: 6cqw; }
+.o3 { animation-duration: 8s; animation-delay: -3s; } .o3 .moth { left: 9.5cqw; width: 5cqw; }
+.w { animation: flap .25s ease-in-out infinite alternate; transform-origin: 60px 45px; }
+.words { position: absolute; left: 4.5cqw; top: 13cqh; width: 46cqw; }
+h1 { margin: 0; font-size: 14.5cqw; font-weight: 400; line-height: .9; }
+p { margin: 4cqh 0 6.5cqh; font: 700 2cqw/1.4 "Space Mono", monospace; }
+@keyframes orbit { to { transform: rotate(360deg); } }
+@keyframes flap { from { transform: scaleX(1); } to { transform: scaleX(.45); } }
+@keyframes glow { from { opacity: .8; } to { opacity: 1; } }
+@container (max-aspect-ratio: 1.1/1) {
+  .glow { left: 50cqw; top: 31cqh; width: 150cqw; height: 150cqw; margin: -75cqw; } .cord { left: 49.6cqw; width: .8cqw; height: 20cqh; } .bulb { left: 42cqw; top: 19.5cqh; width: 16cqw; height: 20cqw; }
+  .orbit { left: 50cqw; top: 28cqh; } .moth { left: 20cqw; width: 14cqw; } .o2 .moth { left: 30cqw; width: 11cqw; } .o3 .moth { left: 16cqw; width: 9cqw; }
+  .words { left: 6cqw; top: 48cqh; width: 88cqw; } h1 { font-size: 25cqw; } p { font-size: 4.2cqw; margin: 2cqh 0 5cqh; }
+}

@@ -1,0 +1,14 @@
+{
+  "alt": "",
+  "fonts": [
+    {
+      "family": "Anton",
+      "file": "anton-latin-400-normal",
+      "weight": "400"
+    }
+  ],
+  "screens": {
+    "wide": 2.68,
+    "tall": 2.12
+  }
+}

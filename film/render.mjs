@@ -1,4 +1,4 @@
-// Renders the film to MP4: node render.mjs [--film=directory] [--tall] [--fps=60] [--workers=6] [--at=1,2.5 (stills only)] [--out=folder]
+// Renders the film to MP4: node render.mjs [--film=directory] [--tall] [--fps=60] [--workers=6] [--at=1,2.5 (stills only)] [--out=folder] [--only=site (sites film)]
 // Needs ffmpeg, and Playwright's Chromium (`npm i --no-save playwright && npx playwright install chromium-headless-shell`).
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +29,7 @@ const [width, height] = tall ? [1080, 1920] : [1920, 1080];
 async function open() {
   const page = await browser.newPage({ viewport: { width, height } });
   page.on("pageerror", (e) => { console.error(e); process.exit(1); });
-  await page.goto(`http://127.0.0.1:${server.address().port}/${film}?render${tall ? "&tall" : ""}`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/${film}?render${tall ? "&tall" : ""}${arg("only") ? `&only=${arg("only")}` : ""}`);
   await page.waitForFunction("window.ready", null, { timeout: 15000 });
   return page;
 }

@@ -1,0 +1,17 @@
+.ap-page {  color: #2b1608; font-family: Fraunces, serif; }
+.sign { position: absolute; left: 50%; top: 6cqh; transform: translateX(-50%); background: #fff; border: .5cqw solid #2b1608; padding: 2.4cqh 3.4cqw 3cqh; text-align: center; white-space: nowrap; }
+h1 { margin: 0; font: 400 6.2cqw/1 "Abril Fatface", serif; }
+p { margin: 0; font-size: 1.9cqw; font-weight: 600; line-height: 1.25; }
+.sign p { margin-top: 2.6cqh; }
+.shelf { position: absolute; left: 0; right: 0; bottom: 20cqh; display: flex; justify-content: center; align-items: flex-end; gap: 5cqw; border-bottom: 3.2cqh solid #7a4420; }
+.frog { width: 17cqw; animation: hop 1s infinite; } .frog svg { display: block; width: 100%; }
+.b { width: 23cqw; animation-delay: -.5s; } .c { animation-delay: -.25s; }
+.counter { position: absolute; left: 0; right: 0; bottom: 0; height: 20cqh; box-sizing: border-box; background: #2b1608; color: #ffeccd; display: flex; align-items: center; justify-content: space-between; padding: 0 4cqw; }
+.pay { display: flex; gap: 1.6cqw; }
+@keyframes hop { 0%, 30%, 100% { transform: none; } 12% { transform: translateY(-4cqh) scaleY(1.05); } 24% { transform: scaleY(.95); } }
+.frog { transform-origin: 50% 100%; }
+@container (max-aspect-ratio: 1.1/1) {
+  .sign { top: 7cqh; padding: 2cqh 4cqw 2.4cqh; border-width: 1cqw; } h1 { font-size: 10.4cqw; } p { font-size: 3.7cqw; } .sign p { margin-top: 1.6cqh; }
+  .shelf { bottom: 27cqh; gap: 2cqw; border-bottom-width: 2.4cqh; } .frog { width: 27cqw; } .b { width: 38cqw; }
+  .counter { height: 27cqh; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6cqh; padding: 0 6cqw; } .pay { gap: 4cqw; }
+}
