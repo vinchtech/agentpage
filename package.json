@@ -88,14 +88,6 @@
       "types": "./dist/standard/index.d.ts",
       "import": "./dist/standard/index.js"
     },
-    "./admin": {
-      "types": "./dist/admin/index.d.ts",
-      "import": "./dist/admin/index.js"
-    },
-    "./admin/check": {
-      "types": "./dist/admin/check.d.ts",
-      "import": "./dist/admin/check.js"
-    },
     "./i18n/nl": {
       "types": "./dist/i18n/nl.d.ts",
       "import": "./dist/i18n/nl.js"

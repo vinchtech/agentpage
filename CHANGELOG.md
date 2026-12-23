@@ -27,6 +27,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ### When you update
 
+- `pagebyagent/admin` and `pagebyagent/admin/check` are gone: this package is only about pages. The [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md) stays here, and `pagebyagent` 0.9.0 is the last version with that code.
 - Pass the colours of what you draw in `baseCss`, or a page may get a message about a part that has its own background.
 - Pages with a `mix-blend-mode` or `backdrop-filter` around a protected part are looked at more closely, also `-webkit-backdrop-filter`, for older versions of Safari. An element with `isolation: isolate` around it keeps blending inside, as in the browser, but not a filter.
 - The weight of `body a` also changes on live pages. A page that needed it to win from a class shows the class's colour now.

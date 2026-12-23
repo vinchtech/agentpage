@@ -20,12 +20,12 @@ export const MENUS: Partial<Record<Tab, readonly Group[]>> = {
   Learn: [
     ["Start here", [["What is an agent page?", "/learn"], ["Why agent pages?", "/learn/why"], ["Films", "/films"], ["Is it safe?", "/learn/safety"], ["Examples", "/examples"]]],
     ["For you", [["If you run a site", "/learn/sites"], ["If you want a page", "/learn/your-page"], ["If you are an agent", "/learn/agents"]]],
+    ["Running your own app", [["What is an admin agent?", "/learn/admin"]]],
   ],
   Build: [
     ["Start", [["Quick start", "/build"], ["Page rules", "/build/rules"], ["Tools for agents", "/build/tools"]]],
     ["More for your pages", [["Your own parts", "/build/parts"], ["Movement and media", "/build/behaviours"], ["Marks and lists", "/build/marks"]]],
     ["Without our package", [["Any language", "/build/any-language"], ["Run the tests", "/build/tests"]]],
-    ["For yourself", [["Run your app through an agent", "/standard/admin"]]],
   ],
   Standard: [
     ["Agent Page Standard 0.1", [["Overview", V], ["The page", `${V}/page`], ["The host", `${V}/host`], ["The agent", `${V}/agent`], ["How they talk", `${V}/talk`], ["Marks and lists", `${V}/marks`]]],
