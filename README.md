@@ -23,7 +23,7 @@ It gives you a third option: free-form design inside a contract you define.
 
 ## The standard
 
-The [Agent Page Standard](standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. agentpage is one implementation of it; [this report](standard/agentpage.md) says what it covers and what your app still has to do.
+The [Agent Page Standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. agentpage is one implementation of it; [this report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) says what it covers and what your app still has to do.
 
 ## Who it is for
 
@@ -77,7 +77,7 @@ Core:
 - `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
 - `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
 - `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
-- `agentpage/standard`: what the [standard](standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
+- `agentpage/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
 - `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
 
 Optional:

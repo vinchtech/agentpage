@@ -1,6 +1,6 @@
 # agentpage and the Agent Page Standard 0.1
 
-Checked on 23 December 2026 with the code after agentpage 0.5.1 (not released yet). `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 23 December 2026 with agentpage 0.6.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
 **All 62 cases pass in both modes.** That covers what a library can check. A site that uses agentpage follows the standard only when it also does its own part, below.
 
