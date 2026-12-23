@@ -1,0 +1,19 @@
+/* What the four sites add inside an agent page: a page that fills its frame, and the parts they draw themselves.
+   --keep goes from 0 to 1 when the film points at those parts. */
+:host { display: block; }
+.fill { height: 100%; container-type: size; }
+.ap-page { height: 100%; box-sizing: border-box; position: relative; overflow: hidden; }
+.keep { position: relative; display: inline-flex; align-items: center; gap: .6em; box-sizing: border-box; font: 700 min(2.1cqw, 5cqh)/1.15 Archivo, sans-serif; white-space: nowrap; outline: calc(var(--keep, 0) * .3em) solid #ffd93d; outline-offset: .12em; }
+.keep::after { content: "From the site"; position: absolute; right: -.4em; bottom: 100%; margin-bottom: .55em; padding: .3em .55em .35em; background: #ffd93d; color: #1d2bd1; font: 850 .8em/1 Archivo, sans-serif; transform: scale(var(--keep, 0)); transform-origin: 100% 100%; }
+.keep.go::after { display: none; }
+.games::after { right: auto; left: 0; transform-origin: 0 100%; font-size: .55em; }
+.keep svg { width: 1.5em; height: 1.5em; flex: none; }
+.derivite { background: #4a1424; color: #fff; padding: .8em 1.1em; }
+.derivite.go { background: #e3b45c; color: #2c0a14; }
+.popup { background: #fff; color: #14241c; padding: .75em 1em; }
+.popup.go { background: #0f6b41; color: #fff; padding: .85em 1.6em; }
+.popup b { font-size: 1.5em; line-height: 1; }
+.games { background: #1557ff; color: #fff; padding: .75em 1.5em; border-radius: 9em; font-size: min(3.2cqw, 7cqh); font-weight: 800; }
+.peper { background: #ffd400; color: #000; padding: .75em 1em; font-size: 2.2cqw; }
+.peper.go { background: #000; color: #fff; }
+@container (max-aspect-ratio: 1.1/1) { .keep { font-size: 3.7cqw; } .games { font-size: 6cqw; } .peper { font-size: 4cqw; } }

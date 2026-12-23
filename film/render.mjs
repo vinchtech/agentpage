@@ -30,7 +30,7 @@ async function open() {
   const page = await browser.newPage({ viewport: { width, height } });
   page.on("pageerror", (e) => { console.error(e); process.exit(1); });
   await page.goto(`http://127.0.0.1:${server.address().port}/${film}?render${tall ? "&tall" : ""}`);
-  await page.waitForFunction("window.ready");
+  await page.waitForFunction("window.ready", null, { timeout: 15000 });
   return page;
 }
 // Two frames later the browser has drawn it, moving parts of the agent pages included. Without that they jitter.

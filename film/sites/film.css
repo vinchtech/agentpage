@@ -1,0 +1,46 @@
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: #14143a; overflow: hidden; }
+#stage { --ink: #1d2bd1; --paper: #ffc3d6; position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); transform-origin: 0 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: Archivo, sans-serif; }
+#stage > * { position: absolute; }
+#view { left: 0; top: 0; width: 100%; height: var(--view); overflow: hidden; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+/* one website: its name on a strip, and under it a screen with its pages */
+.cell { position: absolute; width: var(--w); height: var(--view); overflow: hidden; background: #fff; }
+.strip { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 60px; line-height: 1; white-space: nowrap; z-index: 2; }
+.strip b { font-weight: 860; font-stretch: 115%; letter-spacing: -.03em; }
+.strip span { font-size: var(--label); font-weight: 650; }
+.screen { position: absolute; left: 0; right: 0; bottom: 0; top: var(--strip); overflow: hidden; background: #fff; }
+.screen > * { position: absolute; left: 0; top: 0; width: 100%; }
+.screen img { display: block; width: 100%; }
+.page { height: 100%; } .page > div { height: 100%; }
+.middle { background: #ff4a26; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.middle > div { position: relative; width: 100%; height: 100%; }
+.middle p { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 880; font-stretch: 118%; letter-spacing: -.04em; line-height: .82; }
+.middle strong { font-size: 640px; font-weight: 900; line-height: .8; }
+.middle span { font-size: var(--middle); line-height: 1.1; }
+
+/* Manolea: what everybody says */
+.claims { height: 100%; }
+.claims p { position: absolute; background: #fff; color: #3c3c43; border: 2px solid #d3d3da; border-radius: 14px; padding: .55em .8em; font: 500 46px/1.2 system-ui, sans-serif; white-space: nowrap; }
+
+/* Games AI Made: the game */
+.game { height: 100%; background: #0b0a12; }
+.game svg { width: 100%; height: 100%; display: block; }
+.game text { font-family: Bungee; fill: #ffe9b0; }
+
+#cursor { width: 74px; height: 104px; left: 0; top: 0; }
+#bar { left: 0; right: 0; bottom: 0; background: var(--ink); color: #fff; overflow: hidden; }
+#bar .line { position: absolute; font-weight: 850; letter-spacing: -.025em; line-height: .98; text-wrap: balance; }
+#end { inset: 0; color: #fff; }
+#end h1 { position: absolute; font-weight: 880; letter-spacing: -.045em; line-height: .84; white-space: nowrap; }
+#end p { position: absolute; font-weight: 800; letter-spacing: -.025em; line-height: 1; white-space: nowrap; }
+#end .install { position: absolute; background: #ffd93d; color: #1d2bd1; display: flex; align-items: center; justify-content: space-between; gap: 2rem; font: 700 50px/1 "Martian Mono"; font-stretch: 85%; overflow: hidden; white-space: nowrap; }
+#end .install b { font: 700 34px/1 Archivo; }
+
+#controls { position: fixed; inset: auto 0 0; display: flex; gap: 1rem; align-items: center; padding: .75rem 1rem; background: #14143a; color: #fff; font: 600 1rem/1 Archivo; }
+#controls button { font: inherit; color: #14143a; background: #ffd93d; border: 0; padding: .7rem 1.2rem; cursor: pointer; }
+#controls input { flex: 1; accent-color: #ffd93d; }
+#controls a { color: #fff; }
+#controls :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.render #controls { display: none; }
