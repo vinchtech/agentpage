@@ -85,6 +85,7 @@ Optional:
 - `pagebyagent/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
 - `scenes` in the spec: 3D scenes in real three.js code, sandboxed. See [3D scenes](#3d-scenes).
 - `pagebyagent/assets`: curated font and icon manifests, `copyAssets()` and the `pagebyagent copy-assets` CLI.
+- `pagebyagent/admin`: the code for the [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md), which says how the person who runs an app can run it through their agent. It stands apart from the page parts.
 - `pagebyagent/i18n/nl`: Dutch diagnostics (English is built in).
 
 Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
