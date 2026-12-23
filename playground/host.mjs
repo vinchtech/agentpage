@@ -135,8 +135,13 @@ export function createHost({ origin, assetsDir }) {
     renderOptions,
   };
 
-  const { tools, viewer, register } = createDesignMcpApp(spec, adapter, {
+  const { tools, viewer, register, skill } = createDesignMcpApp(spec, adapter, {
     targetDescription: `Which page: ${[...titles.keys()].join(", ")}.`,
+    skill: {
+      site: "Example Host",
+      serverUrl: `${origin}/mcp`,
+      tips: ["Visitors come to book a workshop: put the dates and the contact button where they see them."],
+    },
     viewer: {
       uri: "ui://example-host/design-view.html",
       title: "Example Host",
@@ -152,6 +157,7 @@ export function createHost({ origin, assetsDir }) {
     tools,
     viewer,
     register,
+    skill,
     media,
     pages: () => [...titles].map(([slug, title]) => ({ slug, title, live: live.has(slug) })),
     getLive: (slug) => live.get(slug) ?? null,

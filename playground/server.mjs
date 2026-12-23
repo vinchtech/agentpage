@@ -6,6 +6,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidation } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
+import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { copyAssets } from "pagebyagent/assets";
 import { BEHAVIOUR_BUNDLES, BEHAVIOUR_CATALOG } from "pagebyagent/behaviours/manifest";
 import { behaviourScripts } from "pagebyagent/render";
@@ -37,6 +38,7 @@ if (copied.missing.length) throw new Error(`Missing: ${copied.missing.join(", ")
 const host = createHost({ origin, assetsDir });
 const tool = new Map(host.tools.map((t) => [t.key, t]));
 const caller = { user: "local" };
+const skills = await SkillsExtension.load(memorySkillFiles(host.skill.files), { strict: true });
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const NAV = [["/", "Pages"], ["/editor", "Editor"], ["/chat", "Mock chat"], ["/behaviours", "Behaviours"], ["/scenes", "3D scenes"], ["/guide", "Guide"]];
@@ -73,7 +75,8 @@ function homePage() {
     title: "Example Host",
     path: "/",
     body: `<main class="wrap"><h1>Pages</h1><p class="muted">Everything is kept in memory: restarting puts these back.</p><ul class="list">${rows}</ul>
-<h2>Connect an agent</h2><p>Add this address as an MCP server, then ask for a new design for one of the pages above.</p><pre>${origin}/mcp</pre><p>With Claude Code:</p><pre>claude mcp add --transport http example-host ${origin}/mcp</pre></main>`,
+<h2>Connect an agent</h2><p>Add this address as an MCP server, then ask for a new design for one of the pages above.</p><pre>${origin}/mcp</pre><p>With Claude Code:</p><pre>claude mcp add --transport http example-host ${origin}/mcp</pre>
+<p>The server also offers a <a href="/skill/SKILL.md">skill</a>, which tells an agent when and how to use it. For an agent that doesn't read skills from MCP servers, install it as a file. With Claude Code:</p><pre>mkdir -p ~/.claude/skills/${host.skill.name} && curl -o ~/.claude/skills/${host.skill.name}/SKILL.md ${origin}/skill/SKILL.md</pre></main>`,
   });
 }
 
@@ -152,7 +155,7 @@ async function guidePage() {
 }
 
 function mcpServer() {
-  const server = new McpServer({ name: "example-host", version: "1.0.0" }, { instructions: "A made-up site for trying pagebyagent. Read the design guide first, then preview, then publish." });
+  const server = new McpServer({ name: "example-host", version: "1.0.0" }, { instructions: "A made-up site for trying pagebyagent. Read the design guide first, then preview, then publish.", extensions: [skills] });
   host.register(server, () => caller, (err, name) => console.error(name, err));
   return server;
 }
@@ -224,6 +227,7 @@ async function handle(req, res) {
   if (path === "/chat") return send(res, 200, chatPage());
   if (path === "/behaviours") return send(res, 200, await behavioursPage());
   if (path === "/scenes") return send(res, 200, await scenesPage());
+  if (path === "/skill/SKILL.md") return send(res, 200, host.skill.markdown, "text/markdown; charset=utf-8");
   if (path === AGENT_PAGES_PATH) return sendJson(res, buildAgentPagesManifest({ name: "Example Host", guide: `${origin}/guide`, mcp: `${origin}/mcp`, report: `${origin}/report` }));
   if (path === "/report") return send(res, 200, layout({ title: "Report a page", body: `<main class="wrap"><h1>Report a page</h1><p>On a real site, visitors tell you here what is wrong with a page. This made-up one keeps nothing.</p></main>` }));
   if (path === "/guide") return send(res, 200, await guidePage());

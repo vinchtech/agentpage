@@ -78,7 +78,7 @@ Core:
 - `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
-- `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
+- `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat). It also writes [a skill for your users](#a-skill-for-your-users).
 
 Optional:
 
@@ -119,6 +119,34 @@ The viewer only shows the buttons that work in the chat app at hand:
 | Approve | the chat app passes on tool calls (`serverTools`), and an unpublished preview is on screen; `approve: false` turns it off |
 
 Approve publishes that exact preview after a second click, through your publish tool, so your sign-in, `beforePublish` and challenge checks all apply. `labels` translates every text. Chat apps that never open viewers still get the preview link from the preview tool.
+
+### A skill for your users
+
+A skill tells someone's agent when to use your tools and how to make a good page with them. pagebyagent writes one for your site from your tools, so it uses your tool names. What a page may contain stays in the design guide.
+
+Add `skill` to `createDesignMcpApp()`, and serve it with the MCP SDK (2.5 or newer; its skills support is still marked experimental):
+
+```js
+import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+
+const app = createDesignMcpApp(spec, adapter, {
+  noun: "shop page",
+  viewer,
+  skill: {
+    site: "Example Shops",
+    serverUrl: "https://shops.example/mcp",
+    when: 'Also use when they say "my shop looks boring".', // optional
+    tips: ["Visitors want to see opening hours first."], // optional: what works on your site
+  },
+});
+const skills = await SkillsExtension.load(memorySkillFiles(app.skill.files));
+const mcpServer = new McpServer({ name: "example-shops", version: "1.0.0" }, { extensions: [skills] });
+app.register(mcpServer, getCaller);
+```
+
+Few chat apps read skills from MCP servers yet ([current list](https://modelcontextprotocol.io/extensions/client-matrix)). Offer the same skill as a file too: serve `app.skill.markdown` on your site, and people save it as `<skills folder>/<app.skill.name>/SKILL.md`. For Claude Code that folder is `~/.claude/skills`. Everything keeps working without the skill.
+
+If you use `createDesignMcpTools()`, call `buildDesignSkill(tools, { site, noun })`.
 
 ### Icons
 
@@ -202,7 +230,7 @@ pnpm playground
 - **Behaviours**: every behaviour with a small sample.
 - **3D scenes**: three.js scenes that follow the pointer, a button and scrolling.
 - **Guide**: what an agent reads.
-- **MCP server** at `/mcp`: connect an agent and let it preview and publish.
+- **MCP server** at `/mcp`: connect an agent and let it preview and publish. It also serves a skill, and the same one as a file at `/skill/SKILL.md`.
 
 It has no sign-in, so it only listens on this computer. `PORT`, `HOST` and `PUBLIC_URL` (the address you open it at) change that. After changing `src/`, restart it.
 

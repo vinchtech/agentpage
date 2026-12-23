@@ -13,6 +13,7 @@ import {
   type PreviewViewerOptions,
 } from "./app-viewer.js";
 import { resolveToolNames } from "./names.js";
+import { buildDesignSkill, type DesignSkill, type DesignSkillOptions } from "./skill.js";
 import {
   createDesignMcpTools,
   registerDesignMcpTools,
@@ -39,6 +40,8 @@ export interface DesignMcpAppViewerOptions extends Omit<PreviewViewerOptions, "p
 
 export interface CreateDesignMcpAppOptions<TContext = Record<string, unknown>> extends CreateDesignMcpToolsOptions<TContext> {
   viewer: DesignMcpAppViewerOptions;
+  /** Write a skill for the people who use these tools; see `buildDesignSkill`. The noun is the one of the tools. */
+  skill?: Omit<DesignSkillOptions, "noun">;
 }
 
 export interface ViewerResourceResult {
@@ -68,6 +71,8 @@ export interface DesignMcpApp<TCaller = unknown> {
     /** Answer to `resources/read`. */
     read(): Promise<ViewerResourceResult>;
   };
+  /** The skill, when you asked for one. Serve it with the MCP SDK's skills extension, and as a file on your site. */
+  skill?: DesignSkill;
   /** Register the tools and the viewer on an MCP server. */
   register(server: McpAppServerLike, getCaller: (extra: unknown) => TCaller, onError?: (err: unknown, toolName: string) => void): void;
 }
@@ -84,7 +89,7 @@ export function createDesignMcpApp<TContext = Record<string, unknown>, TCaller =
   adapter: DesignHostAdapter<TContext, TCaller, TFields>,
   options: CreateDesignMcpAppOptions<TContext>,
 ): DesignMcpApp<TCaller> {
-  const { viewer, ...toolOptions } = options;
+  const { viewer, skill, ...toolOptions } = options;
   const { uri: baseUri, deployId, approve = true, behaviourScripts, liveUrl, prefersBorder, viewToolName, ...page } = viewer;
   const names = resolveToolNames(options.toolNames, options.toolPrefix);
   const viewName = viewToolName ?? `${options.toolPrefix ?? ""}${DEFAULT_VIEW_TOOL_NAME}`;
@@ -117,6 +122,7 @@ export function createDesignMcpApp<TContext = Record<string, unknown>, TCaller =
 
   return {
     tools,
+    ...(skill ? { skill: buildDesignSkill(tools, { ...skill, noun: options.noun }) } : {}),
     viewer: { uri, mimeType: MCP_APP_MIME, meta, html, read },
     register(server, getCaller, onError) {
       registerDesignMcpTools(server, tools, getCaller, onError);
