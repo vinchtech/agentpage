@@ -25,12 +25,12 @@ export function directoryPage(pages: readonly Listed[], { words, page, more }: {
     path: "/directory",
     tab: "Directory",
     body: html`${title("Every page is its own")}
-<main id="main"><div class="intro"><p>Pages that people had designed by their agent, on sites that follow the standard. Everyone here asked to be listed.</p>${button("/check", "Add your site", true)}</div>
+<div><div class="intro"><p>Pages that people had designed by their agent, on sites that follow the standard. Everyone here asked to be listed.</p>${button("/check", "Add your site", true)}</div>
 ${empty
   ? html`<div class="edge min-400"><div><div class="empty-first"><h2>Nobody is listed yet.</h2><p>The directory opens with the first site that asks its people. Yours can be that site.</p></div>${Array.from({ length: 5 }, () => html`<div class="empty"></div>`)}</div></div>`
   : html`<nav class="filter" aria-label="Who wrote the words"><div class="choose">${filters.map(([name, href, on]) => html`<a href="${href}"${on ? html` aria-current="page"` : ""}>${name}</a>`)}</div></nav>
 ${pages.length ? html`<div class="edge min-400"><div>${pages.map(card)}</div></div>` : html`<div class="found"><p class="none-found">There are no pages like this yet.</p></div>`}${pager(path, page, more)}`}
-</main>${about}`,
+</div>${about}`,
   });
 }
 
@@ -41,8 +41,8 @@ export const sitePage = (site: { host: string; name: string; report: string }, p
     path: `/directory/sites/${site.host}`,
     tab: "Directory",
     body: html`${title(site.name)}
-<main id="main"><div class="intro"><p>Agent pages on ${site.host}. Their owners asked to be listed.</p><div class="buttons">${button(`https://${site.host}/`, `Visit ${site.host}`, true)}${button(`/check/${site.host}`, "Check this site")}</div></div>
-<div class="edge min-400"><div>${pages.map(card)}</div></div>${pager(`/directory/sites/${site.host}`, page, more)}</main>`,
+<div><div class="intro"><p>Agent pages on ${site.host}. Their owners asked to be listed.</p><div class="buttons">${button(`https://${site.host}/`, `Visit ${site.host}`, true)}${button(`/check/${site.host}`, "Check this site")}</div></div>
+<div class="edge min-400"><div>${pages.map(card)}</div></div>${pager(`/directory/sites/${site.host}`, page, more)}</div>`,
   });
 
 const fact = (name: string, value: Html | string) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -53,6 +53,6 @@ export const listedPage = (p: Listed, others: readonly Listed[]): string =>
     path: `/directory/${p.slug}`,
     tab: "Directory",
     body: html`${title(p.title)}
-<main id="main"><div class="one"><div>${picture(p, `The page of ${p.title}`)}</div><div class="facts"><dl>${fact("On", html`<a href="/directory/sites/${p.host}">${p.site}</a>`)}${fact("Who wrote the words", said(p.words))}${fact("Says it follows", html`<a href="${V}">Agent Page Standard ${p.version ?? ""}</a>`)}${fact("Last seen with its mark", day(p.last_seen))}</dl><div class="do"><p>Title and picture come from the page itself. Being here is no sign of trust.</p><a class="button first" href="${p.url}" rel="ugc nofollow">Visit the page</a><a class="button" href="${p.report}" rel="nofollow">Report it to ${p.host}</a></div></div></div>
-${others.length > 0 && html`<section class="more"><h2>More from ${p.site}</h2><div class="edge min-290"><div>${others.map(small)}</div></div></section>`}</main>`,
+<div><div class="one"><div>${picture(p, `The page of ${p.title}`)}</div><div class="facts"><dl>${fact("On", html`<a href="/directory/sites/${p.host}">${p.site}</a>`)}${fact("Who wrote the words", said(p.words))}${fact("Says it follows", html`<a href="${V}">Agent Page Standard ${p.version ?? ""}</a>`)}${fact("Last seen with its mark", day(p.last_seen))}</dl><div class="do"><p>Title and picture come from the page itself. Being here is no sign of trust.</p><a class="button first" href="${p.url}" rel="ugc nofollow">Visit the page</a><a class="button" href="${p.report}" rel="nofollow">Report it to ${p.host}</a></div></div></div>
+${others.length > 0 && html`<section class="more"><h2>More from ${p.site}</h2><div class="edge min-290"><div>${others.map(small)}</div></div></section>`}</div>`,
   });

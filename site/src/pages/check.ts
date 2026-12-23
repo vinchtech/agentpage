@@ -17,7 +17,7 @@ const form = (value: string) => html`<form class="address" action="/check"><labe
 const beyond = html`<section class="beside"><div><h2>What we can’t see from here</h2><p>Whether your site refuses bad pages can only be tested where the check runs. There are 62 test pages for that, for any language.</p></div>${button("/build/tests", "Run the tests")}</section>`;
 const shell = (name: string, address: string, middle: Html, path: string, hidden: boolean) =>
   layout({ title: name, description: "Fill in the address of a site or page, and see what it still has to do for the Agent Page Standard.", path, tab: "Check", hidden, body: html`${title("Check a site or page")}
-<main id="main" class="check">${form(address)}${middle}${beyond}</main>` });
+<div class="check">${form(address)}${middle}${beyond}</div>` });
 
 export const checkForm = (address = "", problem = ""): string =>
   shell("Check a site or page", address, html`${problem ? html`<p role="alert"><strong>${problem}</strong></p>` : html`<p>Fill in your site, such as shops.example, or one page of it. We open it as any visitor would.</p>`}
@@ -51,5 +51,5 @@ export const added = (host: string, status: string): string =>
     tab: "Directory",
     hidden: true,
     body: html`${title(status === "waiting" ? "Thanks, we’ll look at it" : status === "listed" ? "It’s in the directory" : "This site can’t be added")}
-<main id="main" class="check"><p>${status === "waiting" ? `${host} passed the check. A person looks at every new site before its pages show, because the pictures here are seen by everyone. After that, the pages on its list appear by themselves.` : status === "listed" ? `${host} is already in the directory. New pages on its list appear by themselves, usually within a day.` : `We looked at ${host} and decided not to list it. Think that’s wrong? Tell us on GitHub.`}</p><p class="buttons">${button("/directory", "Open the directory", true)}${raw(status === "refused" ? ' <a class="button" href="https://github.com/vinchtech/agentpage/issues">Open an issue</a>' : "")}</p></main>`,
+<div class="check"><p>${status === "waiting" ? `${host} passed the check. A person looks at every new site before its pages show, because the pictures here are seen by everyone. After that, the pages on its list appear by themselves.` : status === "listed" ? `${host} is already in the directory. New pages on its list appear by themselves, usually within a day.` : `We looked at ${host} and decided not to list it. Think that’s wrong? Tell us on GitHub.`}</p><p class="buttons">${button("/directory", "Open the directory", true)}${raw(status === "refused" ? ' <a class="button" href="https://github.com/vinchtech/agentpage/issues">Open an issue</a>' : "")}</p></div>`,
   });

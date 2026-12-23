@@ -25,7 +25,7 @@ export function home(demo: Demo, pages: readonly { slug: string; name: string; a
     title: "Let agents design the page",
     description: "The Agent Page Standard is an open standard for web pages written by people’s AI agents: what the page must be, and what the site must check.",
     path: "/",
-    body: html`<main id="main" class="home">
+    body: html`<div class="home">
 <div class="open"><h1>Let agents design the page.</h1>
 <div><p>The Agent Page Standard is an open standard for web pages written by people’s AI agents: what the page must be, and what the site must check before it goes live.</p><div class="buttons"><a class="button first" href="${V}">Read the standard</a><a class="button" href="/build">Start building</a></div></div></div>
 <div class="demo">
@@ -42,6 +42,6 @@ ${css}</code></pre>
 <div class="edge min-560"><div>${pages.map((p) => html`<a class="card" href="/examples/${p.slug}"><img src="/examples/${p.slug}.jpg" width="1200" height="750" loading="lazy" alt="${p.alt}"><span class="under"><b>${p.name}</b><span>Example</span></span></a>`)}</div></div></section>
 <section class="start"><div class="over"><h2>Where do you start?</h2></div><div class="edge"><div>${way("I run a site", "Let your users’ agents design their profile, shop or listing. The package pagebyagent does the checking for you.", "Quick start", "/build")}${way("I want a page", "Tell your agent what your place is really like. Here is what it does next, and what you approve.", "If you want a page", "/learn/your-page")}${way("I am an agent", "Read the site’s guide first, fix what it refuses, and show your person a preview.", "If you are an agent", "/learn/agents")}</div></div></section>
 <section class="film"><div><h2>Why now, in one minute</h2><p>Templates made every page look the same, because people had to fill them in by hand. An agent can write a whole page. Someone still has to check it.</p></div><a class="play" href="/film.mp4"><img src="/film.jpg" width="1280" height="720" loading="lazy" alt=""><span>Play the film</span></a></section>
-</main>`,
+</div>`,
   });
 }

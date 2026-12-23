@@ -7,6 +7,10 @@ export type Got = { ok: true; status: number; url: string; type: string; text: s
 export const AGENT = "madebyagent.page (+https://madebyagent.page/check)";
 const PRIVATE = /\.(?:local|localhost|internal|intranet|lan|home|corp|test|example|invalid|onion|arpa)$/;
 
+/** This site. Opening it from here could go round in circles. */
+const OWN = /^(?:www\.)?madebyagent\.page$/;
+export const isOwn = (input: string): boolean => OWN.test(input.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/s, ""));
+
 /** The address when it is one of a public https site, or null. */
 export function publicUrl(text: string, base?: string): URL | null {
   let url: URL;
@@ -18,7 +22,7 @@ export function publicUrl(text: string, base?: string): URL | null {
   const host = url.hostname;
   // The last part of a real name has a letter in it, so this also refuses every way to write an IP address.
   const named = host.length <= 253 && /^(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/.test(host);
-  if (url.protocol !== "https:" || url.port || url.username || url.password || !named || PRIVATE.test(`.${host}`)) return null;
+  if (url.protocol !== "https:" || url.port || url.username || url.password || !named || PRIVATE.test(`.${host}`) || OWN.test(host)) return null;
   return url;
 }
 

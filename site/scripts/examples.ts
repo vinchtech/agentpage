@@ -57,7 +57,9 @@ const STILL = "@media (prefers-reduced-motion:reduce){*{animation:none!important
 export function examplePage({ slug, name, alt, fonts }: Example): string {
   const page = first[slug] ?? second[slug];
   if (!page) throw new Error(`There is no example called ${slug}.`);
-  const css = `${first[slug] ? BASE + FILL : SECOND_SITE}${page.css}${PART}${STILL}`;
+  const css = `${first[slug] ? BASE + FILL : SECOND_SITE}${page.css.replace("#00b8a0", "#00917d")}${PART}${STILL}`;
+  // The film's teal is too light under white letters for P2 of the standard, so this one is darker.
+  if (slug === "taco" && !page.css.includes("#00b8a0")) throw new Error("The teal of Taco Lunes changed.");
   const body = page.body
     .replaceAll("https://rosa.example/book", "#made-up")
     .replace(/<button class="site-(book|report)" type="button">([^<]*)<\/button>/g, '<a class="site-$1" href="#made-up">$2</a>');

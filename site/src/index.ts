@@ -3,7 +3,7 @@
 
 import { canJoin, checkPage, checkSite, EXAMPLES, type Result } from "./check.ts";
 import { add, findListed, list, one, refresh, site } from "./directory.ts";
-import { get, readAddress, type Get } from "./fetch.ts";
+import { get, isOwn, readAddress, type Get } from "./fetch.ts";
 import entries from "./generated/search.json";
 import { HEADERS } from "./headers.ts";
 import { added, checkForm, checkResult, checkText } from "./pages/check.ts";
@@ -26,6 +26,8 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
   const allowed = async () => (await env.CHECKS.limit({ key: request.headers.get("cf-connecting-ip") ?? "" })).success;
   const busy = (address: string) => answer(checkForm(address, "That was a lot of checks. Wait a minute, and try again."), 429, "text/html", { "retry-after": "60" });
 
+  const own = () => answer(checkForm("", "This site has no agent pages of its own to check. The examples are made up."), 400);
+
   if (path === "/directory/add" && request.method === "POST") {
     const form = await request.formData().catch(() => null);
     const address = readAddress(String(form?.get("site") ?? ""));
@@ -42,6 +44,7 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
     if (!input.trim()) return answer(checkForm(), 200, "text/html", cached);
     const made = EXAMPLES[input.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "")];
     if (made) return go(`/check/${made.host}`, 303);
+    if (isOwn(input)) return own();
     const address = readAddress(input);
     if (!address) return answer(checkForm(input.slice(0, 2000), "That isn’t the address of a public site. It should look like shops.example, or https://shops.example/p/anna."), 400);
     const md = path.endsWith(".md");
@@ -55,6 +58,7 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
     const name = path.slice("/check/".length, md ? -3 : undefined).toLowerCase();
     const show = (r: Result, status?: string) => (md ? answer(checkText(r), 200, "text/markdown") : answer(checkResult(r, status)));
     if (Object.hasOwn(EXAMPLES, name)) return show(EXAMPLES[name]!);
+    if (isOwn(name)) return own();
     const address = readAddress(name);
     if (!address || address.hostname !== name) return missing();
     if (!(await allowed())) return busy(name);

@@ -44,7 +44,7 @@ const finish = (text: string): string =>
   text
     .replace(/<li><input checked="" disabled="" type="checkbox"> ?/g, '<li class="done">Done: ')
     .replace(/<li><input disabled="" type="checkbox"> ?/g, "<li>")
-    .replace(/<div class="install"><div class="code"><pre[^>]*><code>(.*?)<\/code><\/pre><\/div><\/div>/, '<div class="code copy"><pre id="install"><code>$1</code></pre><button class="button first" type="button" data-copy="#install" hidden>Copy</button></div>');
+    .replace(/<div class="install"><div class="code"><pre[^>]*><code>(.*?)<\/code><\/pre><\/div><\/div>/, '<div class="code copy"><pre id="install" tabindex="0"><code>$1</code></pre><button class="button first" type="button" data-copy="#install" hidden>Copy</button></div>');
 
 /** Numbers of requirements in running text become links. Not inside tags, links and code. */
 const numbers = (text: string, self = ""): string => {
@@ -79,8 +79,8 @@ page("/examples", layout({
   path: "/examples",
   tab: "Learn",
   body: html`${title("Examples")}
-<main id="main"><div class="intro"><p>Sixteen places that don’t exist, with pages that do. An agent designed them for our films, and every one passed the check of pagebyagent. They aren’t in the directory.</p>${button("/learn", "What is an agent page?")}</div>
-<div class="edge min-400"><div>${examples.map((e) => html`<a class="card" href="/examples/${e.slug}"><img src="/examples/${e.slug}.jpg" width="1200" height="750" loading="lazy" alt="${e.alt}"><span class="under"><b>${e.name}</b><span>Example</span></span></a>`)}</div></div></main>`,
+<div><div class="intro"><p>Sixteen places that don’t exist, with pages that do. An agent designed them for our films, and every one passed the check of pagebyagent. They aren’t in the directory.</p>${button("/learn", "What is an agent page?")}</div>
+<div class="edge min-400"><div>${examples.map((e) => html`<a class="card" href="/examples/${e.slug}"><img src="/examples/${e.slug}.jpg" width="1200" height="750" loading="lazy" alt="${e.alt}"><span class="under"><b>${e.name}</b><span>Example</span></span></a>`)}</div></div></div>`,
 }));
 entries.push({ path: "/examples", title: "Examples", where: "Learn", description: "Sixteen made-up places with real agent pages.", text: examples.map((e) => `${e.name} ${e.alt}`).join(" ") });
 for (const e of examples) write(`/examples/${e.slug}.html`, examplePage(e));
@@ -105,8 +105,8 @@ for (const id of notes.keys()) if (!standard.requirements.some((r) => r.id === i
 
 const count = (n: number) => (n ? `${n} test${n > 1 ? "s" : ""}` : "Check by hand");
 const mustOf = (r: Requirement) => (r.must ? "must" : "should");
-const rule = (r: Requirement) =>
-  html`<article class="rule ${mustOf(r)}${r.tests.length > 0 && " tested"}" id="${r.id}"><a href="${at(r.id)}" aria-label="${r.id}, ${r.title}">${r.id}</a><div><div class="head"><h3>${raw(inline(r.title))}</h3><span>${count(r.tests.length)}</span></div>${raw(numbers(toHtml(r.text), r.id))}</div></article>`.value;
+const rule = (r: Requirement, level: "h2" | "h3") =>
+  html`<article class="rule ${mustOf(r)}${r.tests.length > 0 && " tested"}" id="${r.id}"><a href="${at(r.id)}" aria-label="${r.id}, ${r.title}">${r.id}</a><div><div class="head">${raw(`<${level}>${inline(r.title)}</${level}>`)}<span>${count(r.tests.length)}</span></div>${raw(numbers(toHtml(r.text), r.id))}</div></article>`.value;
 
 const abouts: Record<string, [name: string, description: string, lead: string]> = {
   page: ["The page", "What a page designed by an agent must be: P1 to P7 of the Agent Page Standard.", "What every agent page must be, whoever made it and wherever it is. A page follows the standard when it meets every MUST here."],
@@ -143,7 +143,7 @@ for (const part of standard.parts) {
       body += `<h2 id="${r.id}"><a href="${at(r.id)}">${r.id}</a> ${inline(r.title)}</h2>${numbers(toHtml(r.text), r.id)}`;
     } else {
       current ??= { name: "", rules: "" };
-      current.rules += rule(block.requirement);
+      current.rules += rule(block.requirement, current.name ? "h3" : "h2");
     }
   }
   close();

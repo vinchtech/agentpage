@@ -20,7 +20,7 @@ const marked = new Marked({
     table(token: Tokens.Table) {
       const cell = (c: Tokens.TableCell, tag: string) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag}>`;
       const rows = token.rows.map((r) => `<tr>${r.map((c) => cell(c, "td")).join("")}</tr>`).join("\n");
-      return `<div class="table" tabindex="0"><table><thead><tr>${token.header.map((c) => cell(c, "th")).join("")}</tr></thead><tbody>\n${rows}\n</tbody></table></div>\n`;
+      return `<div class="table" tabindex="0"><table><thead><tr>${token.header.map((c) => cell(c, c.text.trim() ? "th" : "td")).join("")}</tr></thead><tbody>\n${rows}\n</tbody></table></div>\n`;
     },
     // Attributes for a link: [Quick start](/build "button first")
     link({ href, title, tokens }: Tokens.Link) {

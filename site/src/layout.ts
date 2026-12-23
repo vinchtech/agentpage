@@ -47,7 +47,9 @@ ${page.markdown && html`<link rel="alternate" type="text/markdown" href="${page.
 </div>
 <nav class="tabs" aria-label="Main">${TABS.map(([name, href]) => html`<a href="${href}"${page.tab === name && raw(' aria-current="true"')}>${name}</a>`)}</nav>
 </header>
+<main id="main">
 ${page.body}
+</main>
 <footer class="foot">
 <div class="say"><p class="h4">This is a draft. Say what’s wrong with it.</p><p>Version 0.1, 23 December 2026. Version 1.0 needs two independent sites and two independent implementations that pass the tests.</p></div>
 <ul><li><a href="/community">Report a problem</a></li><li><a href="/standard/versions">Changes per version</a></li><li><a href="/privacy">Privacy</a></li></ul>
@@ -75,7 +77,7 @@ export function reading(page: Omit<Page, "body"> & { text: Html; here?: string }
 <nav class="menu" aria-label="${page.tab!}">${menu.map(
       ([name, items]) => html`<p>${name}</p><ul>${items.map(([text, href]) => html`<li><a href="${href}"${same(href, here) && raw(same(href, page.path) ? ' aria-current="page"' : ' aria-current="true"')}>${text}</a></li>`)}</ul>`,
     )}</nav>
-<main id="main">${page.text}</main>
+<div class="text">${page.text}</div>
 ${headings.length > 1 ? html`<nav class="onpage" aria-label="On this page"><p>On this page</p><ul>${headings.map((h) => html`<li><a href="#${h[1]!}">${raw(h[2]!.replace(/<[^>]+>/g, ""))}</a></li>`)}</ul></nav>` : html`<div class="onpage"></div>`}
 </div>`,
   });

@@ -52,7 +52,9 @@ export async function checkSite(get: Get, host: string): Promise<Result> {
   const { findings } = result;
   const got = await get(`https://${host}${WELL_KNOWN}`, { limit: 100_000 });
   if (!opens(got)) {
+    const there = got.ok || got.why === "redirects" || got.why === "large";
     findings.push(
+      !there ? fix("7.3", "We couldn’t reach this site", `We looked at https://${host}${WELL_KNOWN}. ${trouble(got)} Check the address, and that everyone can open the site.`) :
       fix("7.3", "Your file isn’t there", `We looked at https://${host}${WELL_KNOWN}. ${trouble(got)} Serve this file, so others know your site has agent pages.`),
       note("7.3", "We couldn’t look further", "The file says where your guide, your report page and your list of pages are. With it, we check those too."),
     );

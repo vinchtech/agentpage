@@ -46,7 +46,7 @@ export function searchPage(query: string, found: readonly Entry[], listed: reado
     hidden: true,
     search: query,
     body: html`${title(query ? (total ? `${total} ${total === 1 ? "page" : "pages"} for “${query}”` : `Nothing for “${query}”`) : "Search")}
-<main id="main" class="found">${total ? html`<ol>${found.map((e) => item(e.title, e.path, e.where, e.description))}${listed.map((p) => item(p.title, p.path, "Directory", p.site))}</ol>` : html`<p class="none-found">${query ? "Try fewer or other words, or the number of a requirement, such as H16." : raw("Fill in a word at the top, or the number of a requirement, such as H16.")}</p>`}</main>`,
+<div class="found">${total ? html`<ol>${found.map((e) => item(e.title, e.path, e.where, e.description))}${listed.map((p) => item(p.title, p.path, "Directory", p.site))}</ol>` : html`<p class="none-found">${query ? "Try fewer or other words, or the number of a requirement, such as H16." : raw("Fill in a word at the top, or the number of a requirement, such as H16.")}</p>`}</div>`,
   });
 }
 
@@ -57,5 +57,5 @@ export const notFound = (): string =>
     path: "/404",
     hidden: true,
     body: html`${title("Nothing here")}
-<main id="main" class="found"><div class="none-found"><p>This page doesn’t exist, or not any more. Search at the top, or go to one of these.</p><p class="buttons"><a class="button first" href="/">Home</a><a class="button" href="/standard/0.1">The standard</a><a class="button" href="/directory">Directory</a></p></div></main>`,
+<div class="found"><div class="none-found"><p>This page doesn’t exist, or not any more. Search at the top, or go to one of these.</p><p class="buttons"><a class="button first" href="/">Home</a><a class="button" href="/standard/0.1">The standard</a><a class="button" href="/directory">Directory</a></p></div></div>`,
   });
