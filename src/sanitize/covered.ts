@@ -5,12 +5,12 @@
 // is really on top follows from the browser's painting order. Small layers, and layers whose size depends on var() or
 // on their content, are not found.
 import { slotClasses, type PageSpec } from "../spec/index.js";
-import { matchAll, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { filtersAway, matchAll, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 
 /** What this check reads, on top of the properties that hide. */
 export const COVERING_PROPERTIES = [
   "z-index", "pointer-events", "background", "background-color", "background-image", "min-width", "min-height",
-  "min-inline-size", "min-block-size", "writing-mode", "grid-area", "grid-row", "grid-column", "isolation", "filter", "backdrop-filter", "mix-blend-mode", "will-change", "perspective", "clip-path",
+  "min-inline-size", "min-block-size", "writing-mode", "grid-area", "grid-row", "grid-column", "isolation", "filter", "backdrop-filter", "-webkit-backdrop-filter", "mix-blend-mode", "will-change", "perspective", "clip-path",
 ] as const;
 
 export interface CoveredFinding {
@@ -39,6 +39,13 @@ const isPositioned = (word: string | undefined) => word === "absolute" || word =
 function opaque(value: StyleValue | undefined): boolean {
   const words = value?.words.filter((w) => !NOT_A_COLOUR.test(w)) ?? [];
   return words.length > 0 && words.every((w) => /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(w) || (/^[a-z]+$/i.test(w) && !/^(?:transparent|var|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|url)$/i.test(w)));
+}
+
+/** Whether this backdrop-filter leaves nothing to read of what is under it. How see-through it is itself comes after. */
+function smears(value: StyleValue | undefined): boolean {
+  const text = value?.text ?? "";
+  const shares = [...text.matchAll(/opacity\(\s*([\d.]+)(%?)/gi)].map((m) => Number(m[1]) / (m[2] ? 100 : 1));
+  return shares.every((n) => n >= 0.5) && filtersAway(text.replace(/opacity\([^)]*\)/gi, ""));
 }
 
 const pulledUp = (n: Length | undefined): boolean =>
@@ -152,14 +159,26 @@ function coveredBy<TContext>(
     for (let i = e; i >= 0; i = boxes[i]!.parent) if (boxes[i]!.hidden || word(i, "display") === "none" || word(i, "visibility") === "hidden") return false;
     return true;
   };
+  /** Whether what is under it cannot be read any more, by its colour or its backdrop-filter. */
+  const hides = (e: number, slot: number): boolean => {
+    if (MEDIA.has(boxes[e]!.tag) || opaque(get(e, "background")) || opaque(get(e, "background-color"))) return true;
+    if (!smears(get(e, "backdrop-filter")) && !smears(get(e, "-webkit-backdrop-filter"))) return false;
+    // An element around both that is drawn on its own first keeps the filter inside. Without a background there, what the
+    // filter shows is see-through and the text stays sharp.
+    for (let i = boxes[e]!.parent; i > 0; i = boxes[i]!.parent) {
+      if (inside(slot, i) && ["background", "background-color", "background-image"].some((p) => isSet(i, p) && word(i, p) !== "transparent")) return true;
+      if (["filter", "backdrop-filter", "clip-path", "mask", "mask-image", "mix-blend-mode"].some((p) => isSet(i, p)) || (number(i, "opacity")?.value ?? 1) !== 1) return false;
+    }
+    return true;
+  };
   /** It takes the clicks, or nothing shows through it. */
-  const blocks = (e: number): boolean => {
+  const blocks = (e: number, slot: number): boolean => {
     for (let i = e; i >= 0; i = boxes[i]!.parent) {
       const events = word(i, "pointer-events");
       if (events === "none") break;
       if (events || i === 0) return true;
     }
-    if (!MEDIA.has(boxes[e]!.tag) && !opaque(get(e, "background")) && !opaque(get(e, "background-color"))) return false;
+    if (!hides(e, slot)) return false;
     for (let i = e; i >= 0; i = boxes[i]!.parent) {
       const o = number(i, "opacity");
       if (o && (o.unit === "%" ? o.value / 100 : o.value) < 0.5) return false;
@@ -237,7 +256,7 @@ function coveredBy<TContext>(
     let branch = slot;
     while (boxes[branch]!.parent !== parent) branch = boxes[branch]!.parent;
     const at = cell(e);
-    return at !== null && at === cell(branch) && (MEDIA.has(boxes[e]!.tag) || opaque(get(e, "background")) || opaque(get(e, "background-color")));
+    return at !== null && at === cell(branch) && hides(e, slot);
   };
 
   const found = new Map<number, Box>();
@@ -247,7 +266,7 @@ function coveredBy<TContext>(
     const layer = boxes.findIndex(
       (box, e) =>
         e > 0 && box.slot === undefined && looks[e]!.size > 0 && !inside(slot, e) && !inside(e, slot) &&
-        (spreadsOver(e, slot) || pulledOver(e, slot) || sharesCell(e, slot)) && above(e, slot) && shown(e) && blocks(e),
+        (spreadsOver(e, slot) || pulledOver(e, slot) || sharesCell(e, slot)) && above(e, slot) && shown(e) && blocks(e, slot),
     );
     if (layer > 0) found.set(slot - 1, boxes[layer]!);
   }

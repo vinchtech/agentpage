@@ -13,7 +13,7 @@ import { LAYER, pageElements, THEME_STATE, type OutlineElement, type StyleOutlin
 export const TEXT_PROPERTIES: ReadonlySet<string> = new Set([
   "color", "background", "background-color", "background-image", "font", "font-size", "font-weight", "width", "min-width", "max-width", "inline-size", "block-size",
   "grid-template-columns", "grid-template", "white-space", "outline", "outline-style", "outline-width", "text-shadow", "-webkit-text-fill-color", "color-scheme",
-  "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", "mix-blend-mode",
+  "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", "mix-blend-mode", "backdrop-filter", "-webkit-backdrop-filter",
 ]);
 /** What this check reads, on top of the properties of the other checks. */
 export const READING_PROPERTIES = [
@@ -45,6 +45,8 @@ interface Moment {
 
 const WHITE: Colour = { r: 1, g: 1, b: 1, a: 1 };
 const BLACK: Colour = { r: 0, g: 0, b: 0, a: 1 };
+/** A backdrop-filter that gives what is behind it another colour. A blur does not. */
+const REPAINTS = /(?:brightness|contrast|invert|saturate|grayscale|sepia|hue-rotate|url)\(/i;
 const LINK_BLUE = parseColour("#0000ee")!;
 const BUTTON_GREY = parseColour("#efefef")!;
 const MARK_YELLOW = parseColour("#ff0")!;
@@ -270,7 +272,7 @@ function pageReader<TContext>(
         }
         // From here on it may lie over something other than its parent.
         const shift = looks[i]!.get("margin-top")?.value.numbers[0] ?? looks[i]!.get("margin")?.value.numbers[0];
-        if (/^(?:absolute|sticky)$/.test(word(i, "position") ?? "") || looks[i]!.has("mix-blend-mode") || (shift && shift.value < 0)) return null;
+        if (/^(?:absolute|sticky)$/.test(word(i, "position") ?? "") || looks[i]!.has("mix-blend-mode") || REPAINTS.test(looks[i]!.get("backdrop-filter")?.text ?? "") || (shift && shift.value < 0)) return null;
         const see = looks[i]!.get("opacity")?.value.numbers[0];
         if (see && !elements[i]!.behaviour && !animates(i, "opacity") && !onScreens[i]!.has("opacity")) {
           const alpha = see.unit === "%" ? see.value / 100 : see.value;

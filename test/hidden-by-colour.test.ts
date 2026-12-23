@@ -56,7 +56,7 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a protected part hidden by
 
   it("says what did it", async () => {
     const [error] = await errors("h1{color:#222}\nfooter{mix-blend-mode:lighten}");
-    expect(error!.message).toContain("mix-blend-mode: lighten, which gives the text and what is behind it the same colour, in line 2 of the CSS");
+    expect(error!.message).toContain("mix-blend-mode: lighten, which leaves the text unreadable on what is behind it, in line 2 of the CSS");
   });
 
   it("finds it on the part itself without the host's HTML", async () => {

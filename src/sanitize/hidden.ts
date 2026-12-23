@@ -188,7 +188,7 @@ const clipped = (get: (p: string) => StyleValue | undefined): boolean =>
   ["overflow", "overflow-x", "overflow-y"].some((p) => get(p)?.words.some((w) => w === "hidden" || w === "clip"));
 
 /** Whether a filter leaves too little to recognise, counted for the whole of it. */
-function filtersAway(text: string): boolean {
+export function filtersAway(text: string): boolean {
   let seen = 1;
   for (const [, name, n, unit] of text.matchAll(/([a-z-]+)\(\s*([\d.]+)(%|px|r?em)?/gi)) {
     const amount = Number(n) / (unit === "%" ? 100 : 1);

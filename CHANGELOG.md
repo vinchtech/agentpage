@@ -8,6 +8,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 - **A link or button that cannot be read is refused:** `contrast-unreadable`, for text with a contrast below 2 with its background. Until now it only gave a warning. Where a screen size changes the colours it still does.
 - **A protected part cannot be hidden with a mixed colour or a blend mode.** `color: color-mix(in srgb, #fff 99%, #111)` on a white page is refused like `#fff`, and so are `lab()`, `lch()`, `hwb()`, `color()` and `light-dark()` when they give the colour of the background. `mix-blend-mode` on or around the part is refused when it makes the text disappear, such as `lighten` with dark text on white.
+- **Nor with a `backdrop-filter`.** It is refused when it leaves the text of a protected part unreadable, such as `brightness(0)` behind dark text, and so is a layer over the part that blurs or darkens it away. A blur behind readable text is fine. A thin see-through background no longer hides that the text has the colour of what is under it.
 
 ### Better
 
@@ -15,6 +16,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **Contrast in themes.** `[data-theme="dark"]` and `[data-theme="light"]` on the page's root are measured, also in a `:not()`. Pages can use them when `css.attributeSelectorNames` allows it.
 - **Contrast with `color-scheme`.** Such a page was skipped. Now only the browser's own colours are left out, and with `light` those count too.
 - **Contrast with `color-mix()`,** `lab()`, `lch()`, `hwb()` and `color()` is measured. It was skipped.
+- **No contrast message over a `backdrop-filter` that changes colours,** such as white text on glass that `brightness(.2)` makes dark.
 - The message says which CSS rule decided the colour, and which one lost from it.
 
 ### Fixed
@@ -26,7 +28,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 ### When you update
 
 - Pass the colours of what you draw in `baseCss`, or a page may get a message about a part that has its own background.
-- Pages with a `mix-blend-mode` around a protected part are looked at more closely. An element with `isolation: isolate` around it keeps the blending inside, as in the browser.
+- Pages with a `mix-blend-mode` or `backdrop-filter` around a protected part are looked at more closely, also `-webkit-backdrop-filter`, for older versions of Safari. An element with `isolation: isolate` around it keeps blending inside, as in the browser, but not a filter.
 - The weight of `body a` also changes on live pages. A page that needed it to win from a class shows the class's colour now.
 - If you translate the messages yourself: `contrast-unreadable` is new, and `contrast-low` has a `because`.
 
