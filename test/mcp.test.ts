@@ -511,6 +511,33 @@ describe("MCP App viewer", () => {
       return v;
     }
 
+    it("shows the page when the chat passes on only the text of an answer", async () => {
+      const v = await openViewer({}, all);
+      await v.receive({ method: "ui/notifications/tool-input", params: { arguments: { target: "w1" } } });
+      await v.receive({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: JSON.stringify({ status: "ok", preview_id: "prv_1" }) }] } });
+      const call = v.last("tools/call")!;
+      expect(call.params.arguments).toEqual({ target: "w1", preview_id: "prv_1" });
+      await v.receive({ id: call.id, result: { content: [{ type: "text", text: JSON.stringify(page) }] } });
+      expect(v.el("v-state").hidden).toBe(true);
+      expect(v.el("v-stage").hidden).toBe(false);
+    });
+
+    it("says why a page can't be shown", async () => {
+      const answers: [Record<string, unknown>, string][] = [
+        [{ result: { content: [{ type: "text", text: "Too large for the widget." }], isError: true } }, "Too large for the widget."],
+        [{ result: { structuredContent: { status: "not_found" } } }, "not_found"],
+        [{ result: { content: [] } }, "The chat passed on an empty answer."],
+        [{ error: { code: -32000, message: "Not allowed here." } }, "Not allowed here."],
+      ];
+      for (const [answer, reason] of answers) {
+        const v = await openViewer({}, all);
+        await v.receive({ method: "ui/notifications/tool-input", params: { arguments: { target: "w1" } } });
+        await v.receive({ method: "ui/notifications/tool-result", params: { structuredContent: { status: "ok", preview_id: "prv_1" } } });
+        await v.receive({ id: v.last("tools/call")!.id, ...answer });
+        expect(v.el("v-state").textContent).toContain(reason);
+      }
+    });
+
     it("publishes the preview on screen, only after a second click", async () => {
       const v = await openPreview(all);
       v.el("v-approve").click();

@@ -384,6 +384,20 @@ const VIEWER_JS = String.raw`
     }
   }
 
+  // A tool's answer. Some chats pass on only the text copy of it, or answer with a sentence of their own.
+  function answerOf(res) {
+    var sc = res && res.structuredContent;
+    if (sc && typeof sc === "object" && sc.status) return sc;
+    var texts = ((res && Array.isArray(res.content)) ? res.content : []).map(function (c) { return c && typeof c.text === "string" ? c.text : ""; }).filter(Boolean);
+    for (var i = 0; i < texts.length; i++) {
+      try {
+        var parsed = JSON.parse(texts[i]);
+        if (parsed && typeof parsed === "object" && parsed.status) return parsed;
+      } catch (e) {}
+    }
+    return { message: texts.length ? texts.join("\n").slice(0, 500) : "The chat passed on an empty answer." };
+  }
+
   function issuesOf(sc) {
     var out = [];
     ["html_errors", "css_errors"].forEach(function (key) {
@@ -392,6 +406,7 @@ const VIEWER_JS = String.raw`
     if (!out.length && sc.errors) Object.keys(sc.errors).forEach(function (k) { out.push(k + ": " + sc.errors[k]); });
     if (!out.length && sc.message) out.push(String(sc.message));
     if (!out.length && sc.reason) out.push(String(sc.reason));
+    if (!out.length && sc.status && sc.status !== "ok") out.push(String(sc.status));
     return out;
   }
 
@@ -459,7 +474,9 @@ const VIEWER_JS = String.raw`
     panelBusy(true, L.publishing);
     // Long: the chat may ask the person first, and the app may check the page before it goes live.
     request("tools/call", { name: cfg.publishTool, arguments: args }, 300000).then(function (res) {
-      var sc = (res && res.structuredContent) || {};
+      var sc = answerOf(res);
+      // It ran, but the chat did not pass on how it went.
+      if (res && !res.isError && !sc.status) return L.publishUnknown;
       if (!res || res.isError || sc.status !== "ok") return issuesOf(sc).join("\n") || L.publishFailed;
       p.publishedUrl = sc.url || p.url;
       // So the agent knows, without starting a new turn.
@@ -553,21 +570,21 @@ const VIEWER_JS = String.raw`
     args[cfg.targetField || "target"] = target;
     if (previewId) args.preview_id = previewId;
     var viaTool = hostCaps.serverTools
-      ? request("tools/call", { name: cfg.viewTool, arguments: args }).then(function (res) { return res && res.structuredContent; })
+      ? request("tools/call", { name: cfg.viewTool, arguments: args }).then(answerOf)
       : Promise.reject(new Error("no serverTools"));
-    return viaTool.catch(function () {
-      if (!cfg.httpFallbackUrl) throw new Error("no fallback");
+    return viaTool.catch(function (err) {
+      if (!cfg.httpFallbackUrl) throw err;
       var q = Object.keys(args).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(args[k]); }).join("&");
       return fetch(cfg.httpFallbackUrl + (cfg.httpFallbackUrl.indexOf("?") >= 0 ? "&" : "?") + q, { credentials: "omit" }).then(function (r) { return r.json(); });
     }).then(function (p) {
       if (p && p.status === "ok" && typeof p.bodyHtml === "string") render(p);
       else setState(L.error || "Error", p ? issuesOf(p) : [], true);
-    }).catch(function () { setState(L.error || "Error", [], true); });
+    }).catch(function (err) { setState(L.error || "Error", err && err.message ? [String(err.message).slice(0, 500)] : [], true); });
   }
 
   function onToolResult(result) {
-    var sc = (result && result.structuredContent) || {};
-    if (sc.status && sc.status !== "ok") { setState(L.problems || "Problems", issuesOf(sc), true); return; }
+    var sc = answerOf(result);
+    if ((sc.status && sc.status !== "ok") || (result && result.isError)) { setState(L.problems || "Problems", issuesOf(sc), true); return; }
     var target = lastArgs[cfg.targetField || "target"];
     if (typeof sc.bodyHtml === "string") { shownTarget = target || ""; render(sc); return; }
     if (!target) return;
