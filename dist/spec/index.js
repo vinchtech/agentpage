@@ -5,6 +5,11 @@ export function resolveSlotCardinality(slot, ctx) {
         return {};
     return typeof slot.cardinality === "function" ? slot.cardinality(ctx) : slot.cardinality;
 }
+/** The classes the host draws in this slot, as named in `protectedClasses` and `styleHooks`. */
+export function slotClasses(slot) {
+    const named = [...(slot.protectedClasses ?? []), ...(slot.styleHooks ?? [])].flatMap((written) => /^[\w-]+$/.test(written.trim()) ? [written.trim()] : Array.from(written.matchAll(/\.([\w-]+)/g), (m) => m[1]));
+    return [...new Set(named)];
+}
 /** Whether this slot may only stand inside a template slot, for the given page. */
 export function slotNeedsItem(slot, ctx) {
     return typeof slot.needsItem === "function" ? slot.needsItem(ctx) : slot.needsItem === true;
@@ -80,9 +85,8 @@ export function definePageSpec(input) {
         }
         if (def.protected) {
             protectedSlotNames.add(name);
-            for (const cls of def.protectedClasses ?? []) {
-                protectedSlotClasses.add(cls.replace(/^\./, "").toLowerCase());
-            }
+            for (const cls of slotClasses(def))
+                protectedSlotClasses.add(cls.toLowerCase());
         }
     }
     const normalizedAllowedFamilies = input.fonts?.allowedFamilies

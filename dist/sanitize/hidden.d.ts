@@ -14,14 +14,29 @@ export interface OutlineElement {
     behaviour: boolean;
     /** Its width attribute, for an element that is drawn that wide. */
     width?: number;
+    /** How long the text directly inside it is on one line, in em; about, because the font decides. */
+    textLength?: number;
     /** For <pre>: characters in its longest line. */
     longestLine?: number;
     /** Its checked style attribute. */
     style?: string;
     /** Name of the slot, when it is one. */
     slot?: string;
+    /** Something the host draws in a protected part, that visitors have to see or use. See `drawn`. */
+    part?: DrawnPart;
+    /** Drawn by the host, not written by the author. */
+    byHost?: boolean;
     line: number;
     column: number;
+}
+export interface DrawnPart {
+    slot: string;
+    /** Which placement of the slot. */
+    at: number;
+    /** Has text of its own. */
+    text: boolean;
+    /** Something to click or fill in. */
+    control: boolean;
 }
 /** A part of a selector between combinators, without its states. */
 export interface SelectorPart {
@@ -30,6 +45,13 @@ export interface SelectorPart {
     tag?: string;
     ids: string[];
     classes: string[];
+    /** Its :is(), :where() and :not(). */
+    tests?: SelectorTest[];
+}
+/** Whether an element matches one of these selectors, or none of them. */
+export interface SelectorTest {
+    not: boolean;
+    any: SelectorPart[][];
 }
 export interface StyleValue {
     /** px (absolute units and unitless zero), or the unit as written. */
@@ -100,7 +122,18 @@ export interface HiddenFinding {
     reason: string;
     line: number;
     column: number;
+    /** Which element of the outline. */
+    element: number;
+    /** Line of the CSS that does it, when it is one. */
+    cssLine?: number;
 }
+/** Whether a rule is for a protected part or something in it, by the classes the host named. */
+export declare function aimsAtPart<TContext>(rule: StyleRule, spec: PageSpec<TContext>): boolean;
+/** Rules for the classes of a protected part that take it out of sight, also when nothing of it is drawn here. */
+export declare function findPartRules<TContext>(css: StyleOutline, spec: PageSpec<TContext>): {
+    reason: string;
+    line: number;
+}[];
 /** Text visitors cannot see, and protected parts that styles or the elements around them hide. */
 export declare function findHidden<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string) => Map<string, StyleValue>): HiddenFinding[];
 //# sourceMappingURL=hidden.d.ts.map

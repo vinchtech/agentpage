@@ -27,9 +27,9 @@ const GROUPS = {
     visibility: ["visibility"],
     opacity: ["opacity"],
     size: ["font-size"],
-    place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "transform", "translate", "text-indent"],
+    place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "margin-inline", "margin-inline-start", "margin-inline-end", "margin-block", "margin-block-start", "transform", "translate", "text-indent"],
     scale: ["scale", "transform"],
-    box: ["height", "max-height", "width", "max-width", "overflow", "overflow-x", "overflow-y"],
+    box: ["height", "max-height", "width", "max-width", "block-size", "max-block-size", "inline-size", "max-inline-size", "overflow", "overflow-x", "overflow-y"],
     veil: ["filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image"],
 };
 export const HIDING_PROPERTIES = new Set([
@@ -112,7 +112,7 @@ function hides(group, look, strict) {
         case "box":
             if (!clipped(get))
                 return null;
-            return ["height", "max-height", "width", "max-width"].find((p) => {
+            return GROUPS.box.slice(0, 8).find((p) => {
                 const n = first(get(p));
                 return n && (n.value <= 0 || (strict && n.unit === "px" && n.value <= 1));
             }) ?? null;
@@ -128,6 +128,7 @@ function hides(group, look, strict) {
         }
     }
 }
+/** By its names alone, without its `tests`. */
 const partMatches = (p, el) => (p.tag === undefined || p.tag === el.tag) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
 /** For each element, whether the selector matches it. One pass over the page: bit i means "matches the first i+1 parts". */
 export function matchAll(parts, elements) {
@@ -137,6 +138,7 @@ export function matchAll(parts, elements) {
     const before = new Uint32Array(n);
     const out = new Uint8Array(n);
     const done = 1 << (parts.length - 1);
+    const tests = parts.map((p) => p.tests?.map((t) => ({ not: t.not, hits: t.any.map((inner) => matchAll(inner, elements)) })));
     for (let e = 0; e < n; e++) {
         const el = elements[e];
         const up = el.parent < 0 ? 0 : around[el.parent];
@@ -151,7 +153,7 @@ export function matchAll(parts, elements) {
                 if (!(from & (1 << (i - 1))))
                     continue;
             }
-            if (partMatches(p, el))
+            if (partMatches(p, el) && (tests[i]?.every((t) => t.hits.some((hit) => hit[e]) !== t.not) ?? true))
                 bits |= 1 << i;
         }
         own[e] = bits;
@@ -172,8 +174,11 @@ export function pageElements(outline, scopeClass) {
     const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
     const names = new Set(elements.flatMap((el) => [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])]));
     const nothing = new Uint8Array(elements.length);
+    const onlyRoot = Uint8Array.from(elements, (_, e) => (e === 0 ? 1 : 0));
     const memo = new Map();
     const matches = (rule) => {
+        if (rule.host)
+            return onlyRoot;
         if (!rule.parts.every((p) => p.classes.every((c) => names.has(`.${c}`)) && p.ids.every((id) => names.has(`#${id}`))))
             return nothing;
         const key = JSON.stringify(rule.parts);
@@ -186,10 +191,44 @@ export function pageElements(outline, scopeClass) {
     pages.set(outline, new Map([...(pages.get(outline) ?? []), [scopeClass, page]]));
     return page;
 }
+/** Whether a rule is for a protected part or something in it, by the classes the host named. */
+export function aimsAtPart(rule, spec) {
+    let inside = false;
+    for (const part of rule.parts) {
+        if (part.combinator === "+" || part.combinator === "~")
+            inside = false;
+        inside ||= part.classes.some((c) => spec.protectedSlotClasses.has(c.toLowerCase()));
+    }
+    return inside;
+}
+/** States that follow from an element's place in the HTML. */
+const BY_PLACE = /^(?:(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
+/** Rules for the classes of a protected part that take it out of sight, also when nothing of it is drawn here. */
+export function findPartRules(css, spec) {
+    const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && !r.states.some((s) => PASSING.has(s)) && aimsAtPart(r, spec));
+    const always = new Map();
+    const add = (look, rule) => {
+        for (const [prop, value] of rule.declarations)
+            look.set(prop, { value, line: rule.line, specificity: 0 });
+        return look;
+    };
+    for (const rule of rules) {
+        const key = JSON.stringify(rule.parts);
+        if (!rule.state && !rule.screen)
+            always.set(key, add(always.get(key) ?? new Map(), rule));
+    }
+    return rules.flatMap((rule) => {
+        const look = add(new Map(always.get(JSON.stringify(rule.parts))), rule);
+        const prop = WHOLE.map((g) => hides(g, look, true)).find((p) => p && rule.declarations.has(p));
+        return prop ? [{ reason: `${prop}: ${written(look.get(prop).value)}`, line: rule.line }] : [];
+    });
+}
+const WHOLE = ["display", "opacity", "place", "scale", "box", "veil"];
+const written = (value) => [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
 /** Text visitors cannot see, and protected parts that styles or the elements around them hide. */
 export function findHidden(outline, css, spec, scopeClass, inline) {
     const { elements, matches } = pageElements(outline, scopeClass);
-    const protectedAt = elements.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i] : []));
+    const protectedAt = elements.flatMap((el, i) => (el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)) ? [i] : []));
     if (!elements.some((el) => el.text) && protectedAt.length === 0)
         return [];
     // What each element looks like by the rules that always hold.
@@ -238,10 +277,14 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
             return hides(group, then, false) === null;
         });
     };
+    const lines = new Map();
+    const cssLine = (reason) => { const line = lines.get(reason.replace(/, on some screens$/, "")); return line === undefined ? {} : { cssLine: line }; };
     const describe = (e, prop, from) => {
         const { value, line } = from.get(prop);
-        const written = [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
-        return `${prop}: ${written}${line ? ` in line ${line} of the CSS` : ""}`;
+        const reason = `${prop}: ${written(value)}${line ? ` in line ${line} of the CSS` : ""}`;
+        if (line)
+            lines.set(reason, line);
+        return reason;
     };
     /** Why the element itself, as styled, is not visible; null when it is. */
     const own = new Map();
@@ -277,7 +320,6 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
         }
         return null;
     };
-    const WHOLE = ["display", "opacity", "place", "scale", "box", "veil"];
     const hiddenReason = (e, strict) => {
         for (let i = e; i >= 0; i = elements[i].parent) {
             const reason = ownReason(i, strict, WHOLE);
@@ -338,32 +380,42 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
         return null;
     };
     const findings = [];
+    const slotOf = (e) => elements[e].part?.slot ?? elements[e].slot;
+    const placeOf = (e) => elements[e].part?.at ?? -1 - e;
+    const partial = sometimes.filter((r) => r.states.every((s) => BY_PLACE.test(s)) && [...WHOLE, "visibility", "size"].some((g) => GROUPS[g].some((p) => r.declarations.has(p))));
+    /** Hidden on some screens, or by a selector such as :last-child: a problem when that is so everywhere the part stands. */
+    const hiddenSometimes = (e, rule) => {
+        const hit = matches(rule);
+        for (let i = e; i >= 0; i = elements[i].parent) {
+            if (!hit[i])
+                continue;
+            const then = new Map(looks[i]);
+            for (const [p, value] of rule.declarations)
+                if (rule.specificity >= (then.get(p)?.specificity ?? 0))
+                    then.set(p, { value, line: rule.line, specificity: rule.specificity });
+            const prop = [...WHOLE, "visibility", "size"].map((g) => hides(g, then, true)).find((p) => p && rule.declarations.has(p) && then.get(p).value === rule.declarations.get(p));
+            if (prop)
+                return `${describe(i, prop, then)}${rule.screen ? ", on some screens" : ""}`;
+        }
+        return null;
+    };
+    const placements = new Map();
+    for (const e of protectedAt)
+        placements.set(slotOf(e), (placements.get(slotOf(e)) ?? new Set()).add(placeOf(e)));
+    const everywhere = new Map();
+    for (const rule of partial) {
+        const reasons = protectedAt.flatMap((e) => { const reason = hiddenSometimes(e, rule); return reason ? [{ e, reason }] : []; });
+        for (const { e, reason } of reasons) {
+            const places = new Set(reasons.filter((r) => slotOf(r.e) === slotOf(e)).map((r) => placeOf(r.e)));
+            if (places.size === placements.get(slotOf(e)).size && !everywhere.has(e))
+                everywhere.set(e, reason);
+        }
+    }
     for (const e of protectedAt) {
         const el = elements[e];
-        let reason = hiddenReason(e, true);
-        // Hidden on some screens only: a problem when this is the only place it stands.
-        if (!reason && elements.filter((o) => o.slot === el.slot).length === 1) {
-            for (const rule of sometimes) {
-                if (rule.state)
-                    continue;
-                const hit = matches(rule);
-                for (let i = e; i >= 0 && !reason; i = elements[i].parent) {
-                    if (!hit[i])
-                        continue;
-                    const then = new Map(looks[i]);
-                    for (const [p, value] of rule.declarations)
-                        then.set(p, { value, line: rule.line, specificity: 0 });
-                    const prop = [...WHOLE, "visibility"].map((g) => hides(g, then, true)).find((p) => p && rule.declarations.has(p));
-                    if (prop)
-                        reason = `${describe(i, prop, then)}, on some screens`;
-                }
-                if (reason)
-                    break;
-            }
-        }
-        reason ??= hiddenInTime(e);
+        const reason = hiddenReason(e, true) ?? everywhere.get(e) ?? hiddenInTime(e);
         if (reason)
-            findings.push({ kind: "slot", reason, line: el.line, column: el.column });
+            findings.push({ kind: "slot", reason, line: el.line, column: el.column, element: e, ...cssLine(reason) });
     }
     /** The `hidden` attribute, unless a behaviour here or one that names the element may take it off. */
     const byAttribute = (e) => {
@@ -381,7 +433,7 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
             return;
         const reason = byAttribute(e) ? "the hidden attribute" : hiddenReason(e, false);
         if (reason)
-            findings.push({ kind: "text", reason, line: el.line, column: el.column });
+            findings.push({ kind: "text", reason, line: el.line, column: el.column, element: e, ...cssLine(reason) });
     });
     return findings;
 }

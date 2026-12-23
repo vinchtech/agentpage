@@ -19,6 +19,11 @@ export interface SanitizeCssResult {
     /** The rules that can hide something, for the check on hidden text and parts. @internal */
     outline: StyleOutline;
 }
+/**
+ * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
+ * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page.
+ */
+export declare function hostOutline(css: string, isolation: PageSpec["isolation"]): StyleOutline;
 /** What a checked `style` attribute sets, for `findHidden`. */
 export declare function inlineOutline(style: string): Map<string, StyleValue>;
 /** The fixed rules above, for the design guide: what it documents is what is checked. */

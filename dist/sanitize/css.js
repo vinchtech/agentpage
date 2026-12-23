@@ -12,7 +12,7 @@
 //   `body`, `:root` at selector start become `.${rootClass}`). Optional `spareLinkSelectorClass`
 //   protects primary buttons from bare `a` rules via `:where(:not(.button))`.
 // - Protected-slot anti-hiding: rules targeting any `protected: true` slot's tag, `[name="<slot>"]`,
-//   or `protectedClasses` cannot hide, shrink, disable pointer events, or smuggle `var()` on protected
+//   or the classes in `protectedClasses` and `styleHooks` cannot hide, shrink, disable pointer events, or smuggle `var()` on protected
 //   visibility/geometry properties.
 import parse from "css-tree/parser";
 import generate from "css-tree/generator";
@@ -75,6 +75,7 @@ const ALLOWED_PROPERTIES = words(`
   filter backdrop-filter clip-path mask mask-image mask-size mask-position mask-repeat
   font font-family font-size font-weight font-style font-variant font-variant-numeric font-feature-settings
   font-variation-settings font-stretch font-optical-sizing
+  writing-mode text-orientation
   line-height letter-spacing word-spacing text-align text-align-last text-decoration text-decoration-line
   text-decoration-color text-decoration-style text-decoration-thickness text-underline-offset text-transform
   text-indent text-overflow text-wrap text-shadow white-space tab-size
@@ -138,8 +139,8 @@ const ABSOLUTE_UNITS = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in:
  */
 const ROOT_REFUSED_RE = /^(?:position|top|right|bottom|left|inset(?:-.+)?|margin(?:-.+)?|transform|translate|rotate|scale|float|order|isolation|contain|overflow(?:-[xy])?|animation(?:-.+)?|zoom)$/;
 const NO_VAR_PROPERTIES = words(`content quotes position z-index cursor filter backdrop-filter -webkit-backdrop-filter clip-path
-  display visibility pointer-events list-style list-style-type text-overflow`);
-const PROTECTED_NO_VAR_PROPERTIES = words("opacity transform scale width height max-width max-height min-width min-height font-size overflow overflow-x overflow-y");
+  display visibility pointer-events writing-mode list-style list-style-type text-overflow`);
+const PROTECTED_NO_VAR_PROPERTIES = words("opacity transform scale width height max-width max-height min-width min-height inline-size block-size max-inline-size max-block-size font-size overflow overflow-x overflow-y");
 const STRING_PROPERTIES = words("font font-family font-feature-settings font-variation-settings grid grid-template grid-template-areas");
 const CONTENT_KEYWORDS = words("none normal open-quote close-quote no-open-quote no-close-quote");
 const ALLOWED_POSITIONS = words("static relative absolute sticky initial inherit unset revert revert-layer");
@@ -731,7 +732,7 @@ function cleanDeclaration(decl, opts, s) {
                 return false;
             }
         }
-        if ((prop === "width" || prop === "height" || prop === "max-width" || prop === "max-height") && isTinySize(firstToken)) {
+        if (/^(?:max-)?(?:width|height|inline-size|block-size)$/.test(prop) && isTinySize(firstToken)) {
             s.err(decl, "protected-slot-hidden", { reason: `${prop} collapsed to zero` });
             return false;
         }
@@ -1321,9 +1322,9 @@ function styleValue(nodes, into = { numbers: [], words: [], scales: [] }) {
     }
     return into;
 }
-function hidingDeclarations(block) {
+function hidingDeclarations(written) {
     const out = new Map();
-    for (const d of listChildren(block)) {
+    for (const d of written) {
         const prop = String(d.property ?? "");
         if (d.type !== "Declaration" || !(OUTLINE_PROPERTIES.has(prop) || prop.startsWith("--")))
             continue;
@@ -1349,6 +1350,7 @@ function selectorOutline(sel) {
     const states = [];
     let pseudo;
     let specificity = 0;
+    let test;
     for (const n of listChildren(sel)) {
         const part = parts[parts.length - 1];
         const name = String(n.name ?? "");
@@ -1374,6 +1376,10 @@ function selectorOutline(sel) {
             part.classes.push(name);
             specificity += 100;
         }
+        else if (n.type === "PseudoClassSelector" && ["is", "where", "not", "link"].includes(name.toLowerCase()) && (test = selectorTest(n))) {
+            (part.tests ??= []).push(test);
+            specificity += test.specificity;
+        }
         else {
             // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
             if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
@@ -1389,29 +1395,49 @@ function selectorOutline(sel) {
     }
     return { parts, state, dynamic, states, host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
 }
+/** Above every other weight. Only the host's own styles have it: it is taken out of a page's CSS. */
+const IMPORTANT = 1e15;
+/** More alternatives than this in one :is() or :not() are not looked into. */
+const MAX_ALTERNATIVES = 20;
+/** `:is()`, `:where()`, `:not()` and `:link` with names only inside; null when it also depends on a state. */
+function selectorTest(n) {
+    const name = String(n.name ?? "").toLowerCase();
+    if (name === "link")
+        return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], specificity: 100 };
+    const written = listChildren(n).flatMap((arg) => (arg.type === "SelectorList" ? listChildren(arg) : [arg]));
+    if (written.length === 0 || written.length > MAX_ALTERNATIVES)
+        return null;
+    const inner = written.map(selectorOutline);
+    if (!inner.every((s) => s !== null && !s.state && !s.host && !s.pseudo))
+        return null;
+    return { not: name === "not", any: inner.map((s) => s.parts), specificity: name === "where" ? 0 : Math.max(...inner.map((s) => s.specificity)) };
+}
 /** The checked rules that can hide something, with the place they were written. */
 function styleOutline(nodes, out = noOutline(), at = { screen: false, print: false, dark: false }) {
     for (const node of nodes) {
         const block = node.block;
         if (node.type === "Rule") {
-            const declarations = hidingDeclarations(block);
-            if (declarations.size === 0)
-                continue;
-            for (const sel of listChildren(node.prelude)) {
-                const parsed = selectorOutline(sel);
-                if (parsed)
-                    out.rules.push({ ...parsed, ...at, declarations, line: locOf(sel).line });
+            const all = listChildren(block);
+            for (const important of [false, true]) {
+                const declarations = hidingDeclarations(all.filter((d) => Boolean(d.important) === important));
+                if (declarations.size === 0)
+                    continue;
+                for (const sel of listChildren(node.prelude)) {
+                    const parsed = selectorOutline(sel);
+                    if (parsed)
+                        out.rules.push({ ...parsed, ...at, declarations, line: locOf(sel).line, specificity: parsed.specificity + (important ? IMPORTANT : 0) });
+                }
             }
         }
         else if (node.type === "Atrule") {
             const name = String(node.name ?? "").toLowerCase();
             if (name === "keyframes") {
                 const name = String(listChildren(node.prelude)[0]?.name ?? "");
-                const props = new Set(listChildren(block).flatMap((frame) => [...hidingDeclarations(frame.block).keys()]));
+                const props = new Set(listChildren(block).flatMap((frame) => [...hidingDeclarations(listChildren(frame.block)).keys()]));
                 out.keyframes.set(name, props);
                 out.frames.set(name, listChildren(block).map((frame) => ({
                     last: listChildren(frame.prelude).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
-                    declarations: hidingDeclarations(frame.block),
+                    declarations: hidingDeclarations(listChildren(frame.block)),
                 })));
                 continue;
             }
@@ -1437,9 +1463,25 @@ function styleOutline(nodes, out = noOutline(), at = { screen: false, print: fal
     }
     return out;
 }
+/**
+ * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
+ * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page.
+ */
+export function hostOutline(css, isolation) {
+    let ast;
+    try {
+        ast = convertor.toPlainObject(parse(css, { positions: true, parseCustomProperty: true }));
+    }
+    catch {
+        return noOutline();
+    }
+    const out = styleOutline(listChildren(ast));
+    const behind = (r) => isolation === "scoped-css" && r.parts.length === 1 && (/^(?:html|body)$/.test(r.parts[0].tag ?? "") || (r.states.length === 1 && r.states[0] === "root"));
+    return { ...out, rules: out.rules.map((r) => (behind(r) ? { ...r, host: true, state: false, dynamic: false, states: [] } : r)) };
+}
 /** What a checked `style` attribute sets, for `findHidden`. */
 export function inlineOutline(style) {
-    return hidingDeclarations(convertor.toPlainObject(parse(style, { context: "declarationList" })));
+    return hidingDeclarations(listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" }))));
 }
 /** The fixed rules above, for the design guide: what it documents is what is checked. */
 export const CSS_RULES = {

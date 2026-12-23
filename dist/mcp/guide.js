@@ -54,7 +54,7 @@ function buildSlots(spec, ctx) {
             notes.push("How many are required depends on the page; preview reports the exact count.");
         }
         if (def.protected) {
-            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it or only on small screens. Checked: display, visibility, opacity, size, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll.");
+            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it, a rule for every link or element, or only on small screens. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll.");
         }
         if (def.fallback && def.fallback !== "none") {
             notes.push(`Optional: if you leave it out, the host places it ${def.fallback} the page automatically.`);
@@ -297,6 +297,7 @@ export function buildDesignGuide(spec, options = {}) {
         `No var() in ${[...CSS_RULES.noVarProperties].join(", ")}.`,
         `Quoted text only in custom properties, ${[...CSS_RULES.stringProperties].join(", ")}${css.contentStrings ? " and content" : ""}, at most ${l.stringLength} characters.`,
         "!important is taken out, with a warning.",
+        "Vertical text, such as writing-mode: vertical-rl for Japanese: give longer text a height, max-width: 100% and overflow-x: auto, or it grows past the page and is cut off.",
     ];
     const families = options.fontFamilies
         ? [...options.fontFamilies]

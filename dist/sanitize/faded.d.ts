@@ -6,6 +6,12 @@ export interface FadedFinding {
     line: number;
     column: number;
     inHtml?: boolean;
+    /** Which element of the outline, when `inHtml`. */
+    element?: number;
+    /** Line of the CSS that does it. */
+    cssLine: number;
 }
-export declare function findFaded<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string) => Map<string, StyleValue>): FadedFinding[];
+export declare function findFaded<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string) => Map<string, StyleValue>, 
+/** The host's own styles, to know which parts have a background of their own. */
+host?: StyleOutline): FadedFinding[];
 //# sourceMappingURL=faded.d.ts.map

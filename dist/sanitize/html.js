@@ -846,8 +846,12 @@ export function sanitizeHtml(input, spec, options = {}) {
                         entry.link.text += decoded;
                 buf += escText(decoded);
                 const el = outline[openElement()];
-                if (el && decoded.trim())
+                if (el && decoded.trim()) {
                     el.text = true;
+                    const shown = decoded.replace(/\s+/g, " ");
+                    // Chinese, Japanese and Korean characters are as wide as they are high; most others about half.
+                    el.textLength = (el.textLength ?? 0) + (shown.length + (shown.match(/[\u1100-\u11ff\u2e80-\ud7af\uf900-\ufaff\uff00-\uffef]/g)?.length ?? 0)) / 2;
+                }
                 const pre = stack.find((e) => e.tag === "pre" && e.el !== undefined);
                 if (pre) {
                     const [first = "", ...rest] = decoded.split("\n");
