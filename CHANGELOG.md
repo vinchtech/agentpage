@@ -13,7 +13,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **`contentSecurityPolicy(page)`** writes a security header that allows what the page uses and forbids the rest.
 - **Two people, one page.** Publishing a preview is refused when the live page changed after it was made, unless the agent sends `overwrite: true`.
 - **Warnings about pages that are broken or hard to use:** text with too little contrast, tiny text, an outline that is taken away, parts wider than a phone, links to a place that isn't there, unclosed tags and skipped headings.
-- **Newer CSS:** `@layer`, `@starting-style`, animations that follow the scroll, `text-box`, `corner-shape`, `interpolate-size` and more. `@property` gives a message that says why it does nothing in a page like this.
+- **Newer CSS:** `@layer`, `@starting-style`, animations that follow the scroll, `text-box`, `corner-shape`, `interpolate-size` and more. `@property` stays refused, now with a message that says why.
 - `renderPage()` also returns `media`, `links` and `videos`.
 - A quick start that runs as it is, in the README and in `examples/`.
 

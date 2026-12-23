@@ -106,7 +106,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
 
   // At-rules
   "at-rule-not-allowed": "@{name} is not allowed.",
-  "at-rule-property": "@property does nothing here: browsers ignore it inside a page like this. Set the variable on :host, and animate an ordinary property such as opacity or transform.",
+  "at-rule-property": "@property is not allowed: it works for a whole site at once, not for one page. Set the variable on :host, and animate an ordinary property such as opacity or transform.",
   "layer-name": "Give @layer plain names of letters, digits, - and _: @layer base, theme; or @layer base { … }.",
   "at-rule-too-deep": "Nested at-rules may be at most {max} levels deep.",
   "media-query-not-allowed": "This @media query is not allowed ({reason}).",

@@ -106,7 +106,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
 
   // At-rules
   "at-rule-not-allowed": "@{name} is niet toegestaan.",
-  "at-rule-property": "@property doet hier niets: browsers negeren het in een pagina als deze. Zet de variabele op :host en animeer een gewone eigenschap, zoals opacity of transform.",
+  "at-rule-property": "@property is niet toegestaan: het geldt voor een hele site tegelijk, niet voor één pagina. Zet de variabele op :host en animeer een gewone eigenschap, zoals opacity of transform.",
   "layer-name": "Geef @layer gewone namen van letters, cijfers, - en _: @layer basis, thema; of @layer basis { … }.",
   "at-rule-too-deep": "Geneste @-regels mogen maximaal {max} niveaus diep zijn.",
   "media-query-not-allowed": "Deze @media-query is niet toegestaan ({reason}).",

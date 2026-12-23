@@ -4,7 +4,7 @@
 export const STARTER_PAGES = {
   workshop: {
     title: "Pottery workshop",
-    head: { title: "Pottery workshop: make your own bowl", description: "Shape, glaze and fire your own bowl in a small group. No experience needed.", image: "media:clay", imageAlt: "Hands shaping a clay bowl", lang: "en" },
+    head: { title: "Pottery workshop: make your own bowl", description: "Shape, glaze and fire your own bowl in a small group. No experience needed.", image: "media:clay", imageAlt: "Clay on a wheel", lang: "en" },
     fonts: ["Fraunces", "Inter Tight"],
     html: `<header class="hero">
   <p class="kicker">Open every Saturday</p>
@@ -50,7 +50,7 @@ summary { cursor: pointer; font-weight: 600; }`,
   },
   "walking-club": {
     title: "Walking club",
-    head: { title: "Walking club", description: "Walks through the hills, for anyone who likes company on the way.", image: "media:hills", imageAlt: "Rolling hills", lang: "en" },
+    head: { title: "Walking club", description: "Walks through the hills, for anyone who likes company on the way.", image: "media:hills", imageAlt: "Hills", lang: "en" },
     fonts: [],
     html: `<h1>Sunday walks</h1>
 <p>We meet at nine, walk about <strong data-b-count-up>12 km</strong>, and end with coffee.</p>

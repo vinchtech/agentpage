@@ -11,14 +11,14 @@ import { definePageSpec } from "pagebyagent/spec";
 import { STARTER_PAGES } from "./samples.mjs";
 
 const MEDIA = {
-  clay: "Hands shaping a clay bowl",
-  glaze: "Glazed cups in a row",
-  kiln: "A kiln with its door open",
-  hills: "Rolling hills",
-  before: "A bowl before glazing",
-  after: "The same bowl after glazing",
-  sprite: "Frames of a turning cup, for a sprite animation",
-  panorama: "A wide view of the studio",
+  clay: "Clay on a wheel",
+  glaze: "Bowls being glazed",
+  kiln: "Shelves next to the kiln",
+  hills: "Hills",
+  before: "Before, to compare with after",
+  after: "After, to compare with before",
+  sprite: "Frames of an arrow turning round, for a sprite animation",
+  panorama: "A wide view",
 };
 const MEDIA_NAMES = new Set(Object.keys(MEDIA));
 const FONTS = ["Fraunces", "Inter Tight"].filter((f) => CURATED_FONT_FAMILIES.has(f.toLowerCase()));

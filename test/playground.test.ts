@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { BEHAVIOUR_NAMES } from "../src/behaviours/manifest.js";
+import type { PageHead } from "../src/edits/index.js";
 import { renderPage } from "../src/render/index.js";
 // @ts-expect-error plain JavaScript, not typed
 import { createSpec } from "../playground/host.mjs";
 // @ts-expect-error plain JavaScript, not typed
 import { BEHAVIOUR_SAMPLES, BROKEN_DRAFT, STARTER_PAGES } from "../playground/samples.mjs";
 
-type Draft = { html: string; css?: string };
+type Draft = { html: string; css?: string; head?: PageHead };
 const media = "http://localhost:4400/media";
 const spec = createSpec({ media, hasIcon: () => true });
-const check = (d: Draft) => renderPage(spec, { html: d.html.replaceAll("{media}", media), css: d.css ?? "" }, { skipCardinalityChecks: false });
+const check = (d: Draft) => renderPage(spec, { html: d.html.replaceAll("{media}", media), css: d.css ?? "", head: d.head }, { skipCardinalityChecks: false });
 
 describe("playground content", () => {
   it("has a working sample for every behaviour", async () => {
