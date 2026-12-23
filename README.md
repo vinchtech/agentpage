@@ -137,7 +137,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 To turn it on:
 
 1. Add `scenes: true` to `definePageSpec()`, or `scenes: { files: { validateSrc } }` to also take models (.glb), environment maps and other files. Images, audio and video follow your `media` rules.
-2. Run `agentpage copy-assets --out=public --three`. It adds `js/agentpage-scene.js` and `js/scene/`: three.js with its addons, about 7 MB in some 490 files. A visitor only loads the modules a scene imports, and only when they get near it.
+2. Run `agentpage copy-assets --out=public --three`. It adds `js/agentpage-scene.js` and `js/scene/`: three.js with its addons, about 7 MB in about 500 files. A visitor only loads the modules a scene imports, and only when they get near it.
 3. If you write script tags yourself instead of with `behaviourScripts()`, load `agentpage-scene.js` when `usedBundles` has `scene`.
 4. For the preview in the chat, set `viewer.sceneBaseUrl` to the public address of `js/scene/` and add `agentpage-scene.js` to `behaviourScripts`.
 
