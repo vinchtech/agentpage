@@ -1,5 +1,6 @@
 import { renderSvgIcon } from "../assets/icons.js";
 import { escAttr, ITEM_HREF, sanitizeCss, sanitizeHtml, toPortableHtml, } from "../sanitize/index.js";
+import { sceneCss } from "../scene/styles.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 const CUSTOM_PROP_NAME_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
 const UNSAFE_THEME_VALUE_RE = /<\/style|javascript\s*:|vbscript\s*:|expression\s*\(|-moz-binding|behavior\s*:/i;
@@ -156,7 +157,8 @@ export async function renderPage(spec, input, options = {}) {
         ? sanitizeCss(`:host{${themeDecl}}`, spec, { context: ctx, scopeClass, formatter: options.formatter }).css
         : "";
     const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
-    const fullCss = [options.baseCss ?? "", themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
+    const sceneRules = h.scenes.length > 0 ? sceneCss(spec.behaviourPrefix) : "";
+    const fullCss = [options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
     if (options.renderFallback) {
         const at = (side) => omittedFallbackSlots.filter((s) => s.fallback === side).map((s) => options.renderFallback(s.name, ctx));
         bodyChunks.unshift(...at("above"));
@@ -171,6 +173,7 @@ export async function renderPage(spec, input, options = {}) {
     let html;
     if (spec.isolation === "shadow-dom") {
         const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleTag(options.baseCss)}</style>` : "";
+        const sceneStyleTag = sceneRules ? `<style data-ap-scene>${sceneRules}</style>` : "";
         const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleTag(themeRule)}</style>` : "";
         const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleTag(fontCss)}</style>` : "";
         const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
@@ -180,7 +183,7 @@ export async function renderPage(spec, input, options = {}) {
         html =
             fontStyleTag +
                 `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
-                `<template shadowrootmode="open">${baseStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
+                `<template shadowrootmode="open">${baseStyleTag}${sceneStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
                 `</div>`;
     }
     else {
@@ -195,6 +198,7 @@ export async function renderPage(spec, input, options = {}) {
         omittedFallbackSlots,
         usedBehaviours: h.usedBehaviours,
         usedBundles,
+        scenes: h.scenes,
         usedFonts,
         usedIcons: h.icons,
         text: h.text,

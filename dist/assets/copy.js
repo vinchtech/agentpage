@@ -1,6 +1,6 @@
 // Programmatic asset copier used by the `agentpage copy-assets` CLI and consumer build scripts.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BEHAVIOUR_BUNDLES } from "../behaviours/manifest.js";
 import { CURATED_FONTS, lookupCuratedFont, buildFontFaceCss } from "./fonts.js";
@@ -25,6 +25,7 @@ export function copyAssets(opts) {
     const nodeModules = resolve(opts.nodeModulesDir ?? join(process.cwd(), "node_modules"));
     const result = {
         copiedBundles: [],
+        copiedSceneFiles: 0,
         copiedFonts: 0,
         builtIconSets: {},
         missing: [],
@@ -44,6 +45,32 @@ export function copyAssets(opts) {
             }
             writeIfChanged(join(jsOut, file), readFileSync(src));
             result.copiedBundles.push(file);
+        }
+    }
+    if (opts.three) {
+        const dist = resolve(defaultBundlesDir(), "..");
+        const from = join(dist, "scene");
+        const to = join(out, "js", "scene");
+        const runtime = join(dist, "bundles", "agentpage-scene.js");
+        if (!existsSync(join(from, "frame.html")) || !existsSync(runtime))
+            result.missing.push(from);
+        else {
+            mkdirSync(to, { recursive: true });
+            writeIfChanged(join(out, "js", "agentpage-scene.js"), readFileSync(runtime));
+            result.copiedBundles.push("agentpage-scene.js");
+            const files = (readdirSync(from, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => relative(from, join(e.parentPath, e.name)));
+            for (const file of files) {
+                mkdirSync(dirname(join(to, file)), { recursive: true });
+                writeIfChanged(join(to, file), readFileSync(join(from, file)));
+            }
+            result.copiedSceneFiles = files.length;
+            // Modules an older three.js had.
+            const current = new Set(files);
+            for (const e of readdirSync(to, { recursive: true, withFileTypes: true })) {
+                const file = relative(to, join(e.parentPath, e.name));
+                if (e.isFile() && /^(?:m|f)[\\/]/.test(file) && !current.has(file))
+                    rmSync(join(to, file));
+            }
         }
     }
     // 2. Copy curated @fontsource* woff2 files + generate CSS.

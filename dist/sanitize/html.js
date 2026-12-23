@@ -7,10 +7,13 @@
 //   survive in the output.
 // - No JavaScript: `<script>`, `<style>`, `<template>`, `<form>`, `<input>`, `on*`, `hx-*`,
 //   `data-hx-*`, `javascript:`, `vbscript:`, and `data:` links are always dropped and reported.
+// - A page may hold three.js code in `<ap-scene>` when its spec turns scenes on. It is written as an attribute value,
+//   which no browser runs; the scene runtime runs it in a sandboxed frame (`src/scene/frame`).
 // - Interactivity comes solely from allowlisted behaviour attributes (`data-b-*`, or the
 //   spec's own prefix). Dynamic platform data and live forms come solely from allowlisted slots.
 import { detectUsedBundles, resolveBehaviourName, suggestBehaviour, } from "../behaviours/manifest.js";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
+import { checkScene } from "../scene/check.js";
 import { resolveSlotCardinality, slotNeedsItem } from "../spec/index.js";
 import { sanitizeInlineStyle } from "./css.js";
 import { parseVideoUrl } from "./video.js";
@@ -113,7 +116,8 @@ export const escText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 export const escAttr = (s) => escText(s).replace(/"/g, "&quot;");
 const isLetter = (c) => !!c && /[A-Za-z]/.test(c);
 const isSpace = (c) => c === " " || c === "\n" || c === "\t" || c === "\r" || c === "\f";
-function tokenize(s) {
+/** `codeTag` holds code, kept as written on its start token. */
+function tokenize(s, codeTag) {
     const out = [];
     const n = s.length;
     let i = 0;
@@ -200,10 +204,13 @@ function tokenize(s) {
             }
             attrs.push([attr, decodeEntities(value)]);
         }
-        out.push({ t: "start", name, attrs, selfClosing, pos });
-        if (RAW_TEXT_ELEMENTS.has(name) && !selfClosing && name !== "title") {
+        const start = { t: "start", name, attrs, selfClosing, pos };
+        out.push(start);
+        if ((name === codeTag || RAW_TEXT_ELEMENTS.has(name)) && !selfClosing && name !== "title") {
             const m = new RegExp(`</${name}[\\s/>]`, "i").exec(s.slice(i));
             const close = m ? i + m.index : n;
+            if (name === codeTag)
+                start.raw = { text: s.slice(i, close), pos: i, closed: m !== null };
             out.push({ t: "end", name, pos: close });
             const gt = m ? s.indexOf(">", close) : -1;
             i = gt < 0 ? n : gt + 1;
@@ -372,6 +379,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             videos: [],
             media: [],
             usedBehaviours: [],
+            scenes: [],
             usedFonts: [],
             usedBundles: [],
             h1Count: 0,
@@ -397,6 +405,7 @@ export function sanitizeHtml(input, spec, options = {}) {
     const mediaSet = new Set();
     const usedBehaviours = new Set();
     const usedFonts = new Set();
+    const scenes = [];
     let behaviourCount = 0;
     let imageCount = 0;
     let audioCount = 0;
@@ -502,6 +511,10 @@ export function sanitizeHtml(input, spec, options = {}) {
             return null;
         }
         const rest = attr.slice(behaviourAttrStart.length);
+        if (rest === "three") {
+            pushErr(pos, spec.scenes ? "scene-tag" : "scene-not-enabled", { tag: spec.sceneTag, found: attr });
+            return null;
+        }
         if (spec.allowedChildAttrs.has(rest)) {
             if (rest === "track" && !TRACK_VALUE_RE.test(rawVal)) {
                 pushErr(pos, "behaviour-value-invalid", { attr });
@@ -592,7 +605,104 @@ export function sanitizeHtml(input, spec, options = {}) {
         }
         buf += `</${entry.outTag}>`;
     };
-    const tokens = tokenize(raw);
+    /** An image, model or other file, checked by the host's rule for it and counted once against that rule's maximum. */
+    const sceneFile = (written, isFile) => {
+        const audio = spec.media.audio;
+        const video = spec.media.video;
+        const rules = [
+            { test: /\.(?:mp3|ogg|wav|m4a)(?:[?#]|$)/i, rule: audio, count: () => ++audioCount, kind: "audio" },
+            { test: /\.(?:mp4|webm|mov)(?:[?#]|$)/i, rule: video?.validateSrc ? { validateSrc: video.validateSrc, max: video.maxUploaded } : undefined, count: () => ++videoUploadCount, kind: "video" },
+            { test: /\.(?:png|jpe?g|webp|avif|gif|svg)(?:[?#]|$)/i, rule: spec.media.images, count: () => ++imageCount, kind: "image" },
+            { test: /./, rule: spec.scenes?.files, count: () => ++sceneFileCount, kind: "scene file" },
+        ];
+        let reason;
+        // The rule for its kind goes first and gives the reason; an address without an extension may be any of them.
+        for (const { test, rule, count, kind } of rules.sort((a, b) => Number(b.test.test(written)) - Number(a.test.test(written)))) {
+            if (!rule)
+                continue;
+            const res = rule.validateSrc(written, ctx);
+            if (!res.ok) {
+                reason ??= res.reason ?? "not one of this site's files";
+                continue;
+            }
+            if (!mediaSet.has(res.resolvedSrc) && rule.max !== undefined && count() > rule.max)
+                return { reason: `too many ${kind} files, at most ${rule.max}` };
+            mediaSet.add(res.resolvedSrc);
+            return { url: res.resolvedSrc };
+        }
+        return isFile && reason ? { reason } : null;
+    };
+    let sceneFileCount = 0;
+    /** `<ap-scene>`: its checked code goes into an attribute, for the runtime to run in a sandboxed frame. */
+    const writeScene = (tok) => {
+        const tag = tok.name;
+        if (!spec.scenes)
+            return pushErr(tok.pos, "scene-not-enabled", { tag, found: `<${tag}>` });
+        if (inSvg())
+            return pushErr(tok.pos, "html-inside-svg", { tag });
+        if (openTemplate)
+            return pushErr(tok.pos, "scene-in-template", { tag });
+        if (!tok.raw?.closed)
+            return pushErr(tok.pos, "scene-unclosed", { tag });
+        if (scenes.length >= spec.scenes.max)
+            return pushErr(tok.pos, "scene-too-many", { max: spec.scenes.max });
+        if (++elementCount > spec.html.maxElements)
+            return pushErr(tok.pos, "html-too-many-elements", { max: spec.html.maxElements });
+        let label = "";
+        let poster = "";
+        let track;
+        let id;
+        let cls = "";
+        for (const [attr, value] of tok.attrs) {
+            if (attr === "label")
+                label = transformText(value.trim().slice(0, 200));
+            else if (attr === "class")
+                cls = cleanClasses(value, (bad) => pushWarn(tok.pos, "attr-class-invalid", { value: bad }));
+            else if (attr === "id" || attr === "track") {
+                if (!idOk(value))
+                    pushErr(tok.pos, "attr-id-invalid", { value });
+                else if (attr === "id")
+                    id = value;
+                else
+                    track = value;
+            }
+            else if (attr === "poster") {
+                const res = spec.media.images.validateSrc(value, ctx);
+                if (!res.ok)
+                    pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason ?? "invalid image source" });
+                else if (spec.media.images.max !== undefined && !mediaSet.has(res.resolvedSrc) && ++imageCount > spec.media.images.max)
+                    pushErr(tok.pos, "attr-media-limit", { kind: "image", max: spec.media.images.max });
+                else
+                    mediaSet.add((poster = res.resolvedSrc));
+            }
+            else if (/^on[a-z]+$/.test(attr))
+                pushErr(tok.pos, "attr-event-handler", { attr, tag });
+            else
+                pushErr(tok.pos, "attr-not-allowed", { attr, tag });
+        }
+        if (!label)
+            pushErr(tok.pos, "scene-label", { tag });
+        const { text: code, pos: codePos } = tok.raw;
+        if (!code.trim())
+            return pushErr(tok.pos, "scene-empty", { tag });
+        if (code.length > spec.scenes.maxCode)
+            return pushErr(tok.pos, "scene-too-long", { max: spec.scenes.maxCode });
+        const checked = checkScene(code, { resolveFile: sceneFile, transformText, maxFiles: spec.scenes.maxFiles });
+        for (const e of checked.errors)
+            pushErr(codePos + e.at, e.code, e.params);
+        for (const w of checked.warnings)
+            pushWarn(codePos + w.at, w.code, w.params);
+        if (checked.errors.length || !label)
+            return;
+        textChunks.push(` ${label} `, ...checked.texts.map((t) => ` ${t} `));
+        const { line, column } = locAt(tok.pos);
+        scenes.push({ code, label, ...(id ? { id } : {}), modules: checked.modules, files: checked.files.map(([, url]) => url), line, column });
+        const payload = { code: checked.code, modules: checked.modules, files: checked.files, colors: checked.colors, label, ...(track ? { track } : {}) };
+        buf +=
+            `<div${id ? ` id="${escAttr(id)}"` : ""}${cls ? ` class="${escAttr(cls)}"` : ""} role="img" aria-label="${escAttr(label)}" data-${spec.behaviourPrefix}-three="${escAttr(JSON.stringify(payload))}">` +
+                `${poster ? `<img src="${escAttr(poster)}" alt="${escAttr(label)}" loading="lazy" data-scene-poster>` : ""}</div>`;
+    };
+    const tokens = tokenize(raw, spec.sceneTag);
     // `<x-slot …>` or `<x-icon …>` without its end tag stands for itself, like <img>: it must not swallow the rest of the page.
     // A template slot is left alone: it ends with the element around it.
     const endsAhead = new Map();
@@ -722,6 +832,12 @@ export function sanitizeHtml(input, spec, options = {}) {
                 }
             }
             if (!tok.selfClosing && !VOID_ELEMENTS.has(tag))
+                skipStack.push(tag);
+            continue;
+        }
+        if (tag === spec.sceneTag) {
+            writeScene(tok);
+            if (!tok.selfClosing)
                 skipStack.push(tag);
             continue;
         }
@@ -875,6 +991,12 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
         }
         else {
+            if (spec.scenes && (tag === "script" || tag === "canvas")) {
+                pushErr(tok.pos, "scene-tag", { tag: spec.sceneTag, found: `<${tag}>` });
+                if (!tok.selfClosing)
+                    skipStack.push(tag);
+                continue;
+            }
             if (!HTML_ELEMENTS.has(tag)) {
                 pushErr(tok.pos, SVG_ELEMENTS.has(tag) ? "svg-outside-svg" : "element-not-allowed", { tag });
                 if (!tok.selfClosing && !ANY_VOID_ELEMENTS.has(tag))
@@ -1305,7 +1427,7 @@ export function sanitizeHtml(input, spec, options = {}) {
     }
     // The page's text, for moderation and search: cut at maxText, never a reason to refuse the page (maxBytes is).
     const text = textChunks.join("").replace(/\s+/g, " ").trim().slice(0, spec.html.maxText);
-    const usedBundles = Array.from(detectUsedBundles(usedBehaviours));
+    const usedBundles = [...detectUsedBundles(usedBehaviours), ...(scenes.length ? ["scene"] : [])];
     const html = parts
         .filter((p) => p.kind === "html")
         .map((p) => p.html)
@@ -1321,6 +1443,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         videos,
         media: Array.from(mediaSet),
         usedBehaviours: Array.from(usedBehaviours),
+        scenes,
         usedFonts: Array.from(usedFonts),
         usedBundles,
         h1Count,

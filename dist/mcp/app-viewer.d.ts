@@ -15,6 +15,12 @@ export interface ViewerCspOptions {
     connectDomains?: readonly string[];
     /** Origins allowed in iframes (default: YouTube nocookie + Vimeo players). */
     frameDomains?: readonly string[];
+    /**
+     * For pages with 3D scenes: public address of the `js/scene/` folder, such as `https://your-app.example/js/scene/`.
+     * Its origin may be framed, and the scenes' files fetched from `resourceDomains`. Without it, or in a chat app that
+     * allows no frames, a scene shows its poster or label.
+     */
+    sceneBaseUrl?: string;
 }
 /** Resource `_meta` (CSP + display) for the viewer resource. */
 export declare function previewViewerResourceMeta(options?: ViewerCspOptions & {

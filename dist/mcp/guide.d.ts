@@ -29,6 +29,7 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
         images?: string;
         audio?: string;
         video?: string;
+        sceneFiles?: string;
     };
     /** Font catalogue to list when the spec uses a resolver instead of a fixed family set. */
     fontFamilies?: readonly string[];
@@ -74,6 +75,21 @@ export interface GuideBehaviour {
     childAttributes: string[];
     /** Attributes the behaviour writes itself while it runs: for CSS selectors, not for the HTML. */
     stateAttributes?: string[];
+}
+export interface GuideScenes {
+    syntax: string;
+    three: string;
+    max: number;
+    maxCodeChars: number;
+    attributes: Record<string, string>;
+    code: string[];
+    page: Record<string, string>;
+    fromThePage: string[];
+    limits: string[];
+    files?: string;
+    /** Addon modules by folder: import them as three/addons/<folder>/<name>.js. */
+    addons: Record<string, string>;
+    example: string;
 }
 export interface DesignGuide {
     version: 1;
@@ -156,6 +172,8 @@ export interface DesignGuide {
         sets?: readonly DesignGuideIconSet[];
         notes: string;
     };
+    /** 3D scenes with three.js, when the page may have them. */
+    scenes?: GuideScenes;
     edits?: {
         description: string;
         maxEditsPerField: number;

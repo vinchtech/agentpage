@@ -62,6 +62,10 @@ export function definePageSpec(input) {
     }
     const slotTag = (input.slotTag ?? "ap-slot").toLowerCase();
     const iconTag = (input.iconTag ?? "ap-icon").toLowerCase();
+    const sceneTag = (input.sceneTag ?? "ap-scene").toLowerCase();
+    const sceneInput = input.scenes === true ? {} : input.scenes || null;
+    if (sceneInput)
+        allowedChildAttrs.add("scene-send");
     const slots = input.slots ?? {};
     const slotTagToName = new Map();
     const protectedSlotNames = new Set();
@@ -97,6 +101,8 @@ export function definePageSpec(input) {
         allowedLabelAttrs,
         slotTag,
         iconTag,
+        sceneTag,
+        scenes: sceneInput && { max: sceneInput.max ?? 3, maxCode: sceneInput.maxCode ?? 60_000, maxFiles: sceneInput.maxFiles ?? 40, files: sceneInput.files },
         slots,
         slotTagToName,
         protectedSlotNames,

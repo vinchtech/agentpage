@@ -1,0 +1,1 @@
+{"version":3,"file":"modules.d.ts","sourceRoot":"","sources":["../../src/scene/modules.ts"],"names":[],"mappings":"AACA,eAAO,MAAM,aAAa,YAAY,CAAC;AACvC,qEAAqE;AACrE,eAAO,MAAM,aAAa,EAAE,QAAQ,CAAC,MAAM,CAAC,MAAM,EAAE,MAAM,CAAC,CA+d1D,CAAC;AACF,0FAA0F;AAC1F,eAAO,MAAM,WAAW,EAAE,SAAS,MAAM,EAAuL,CAAC"}

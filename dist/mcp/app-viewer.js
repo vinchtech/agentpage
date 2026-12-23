@@ -36,15 +36,24 @@ function cleanOrigins(list) {
     }
     return [...out];
 }
+/** The origins the viewer may use, for its own policy and the chat app's alike. */
+function viewerOrigins(options) {
+    const scene = options.sceneBaseUrl ? [options.sceneBaseUrl] : [];
+    return {
+        resource: cleanOrigins(options.resourceDomains),
+        connect: cleanOrigins([...(options.connectDomains ?? []), ...(options.httpFallbackUrl ? [options.httpFallbackUrl] : []), ...(scene.length ? (options.resourceDomains ?? []) : [])]),
+        frames: cleanOrigins([...(options.frameDomains ?? VIDEO_PLAYER_ORIGINS), ...scene]),
+    };
+}
 /** Resource `_meta` (CSP + display) for the viewer resource. */
 export function previewViewerResourceMeta(options = {}) {
-    const frameDomains = cleanOrigins(options.frameDomains ?? VIDEO_PLAYER_ORIGINS);
+    const { resource, connect, frames: frameDomains } = viewerOrigins(options);
     return {
         ui: {
             prefersBorder: options.prefersBorder ?? false,
             csp: {
-                resourceDomains: cleanOrigins(options.resourceDomains),
-                connectDomains: cleanOrigins(options.connectDomains),
+                resourceDomains: resource,
+                connectDomains: connect,
                 ...(frameDomains.length ? { frameDomains } : {}),
             },
             // For "Copy link". Without it the viewer shows the link to copy by hand.
@@ -524,9 +533,7 @@ const VIEWER_JS = String.raw `
 export function buildPreviewViewerHtml(options = {}) {
     const labels = { ...DEFAULT_LABELS, ...options.labels };
     const title = options.title ?? "Design preview";
-    const resource = cleanOrigins(options.resourceDomains);
-    const connect = cleanOrigins([...(options.connectDomains ?? []), ...(options.httpFallbackUrl ? [options.httpFallbackUrl] : [])]);
-    const frames = cleanOrigins(options.frameDomains ?? VIDEO_PLAYER_ORIGINS);
+    const { resource, connect, frames } = viewerOrigins(options);
     const src = (list) => (list.length ? ` ${list.join(" ")}` : "");
     const csp = [
         "default-src 'none'",
@@ -599,7 +606,7 @@ export function buildPreviewViewerHtml(options = {}) {
   <section id="v-state" class="v-state" role="status" aria-live="polite">${escText(labels.loading)}</section>
   <div id="v-stage" class="v-stage" hidden></div>
 </main>
-<script>window.__AP_VIEWER__=${safeInlineJson(config)};</script>
+<script>window.__AP_VIEWER__=${safeInlineJson(config)};${options.sceneBaseUrl ? `window.__agentpageScene=${safeInlineJson(options.sceneBaseUrl.replace(/\/*$/, "/"))};` : ""}</script>
 ${scripts}
 <script>${safeInlineScript(VIEWER_JS)}</script>
 </body>

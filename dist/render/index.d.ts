@@ -1,7 +1,7 @@
-import type { BehaviourBundle } from "../behaviours/manifest.js";
+import type { PageBundle } from "../behaviours/manifest.js";
 import { type IconMap } from "../assets/icons.js";
 import type { Issue, IssueFormatter } from "../i18n/index.js";
-import { type DesignPart, type IconUse, type SlotUse, type TocEntry } from "../sanitize/index.js";
+import { type DesignPart, type IconUse, type SceneUse, type SlotUse, type TocEntry } from "../sanitize/index.js";
 import type { PageSpec, SlotFallback } from "../spec/index.js";
 export interface RenderPageInput {
     html: string | null | undefined;
@@ -65,7 +65,9 @@ export interface RenderPageResult {
     omittedFallbackSlots: OmittedFallbackSlot[];
     usedBehaviours: string[];
     /** Bundles the page needs: those of its behaviours, and `core` when it links to a part of itself inside a shadow root. */
-    usedBundles: BehaviourBundle[];
+    usedBundles: PageBundle[];
+    /** The page's 3D scenes with their code, for a host that reviews pages before they go live. */
+    scenes: SceneUse[];
     usedFonts: string[];
     usedIcons: IconUse[];
     text: string;
@@ -100,5 +102,5 @@ export declare function renderPage<TContext = Record<string, unknown>>(spec: Pag
  * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
  * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
  */
-export declare function behaviourScripts(bundles: readonly BehaviourBundle[], basePath?: string): string;
+export declare function behaviourScripts(bundles: readonly PageBundle[], basePath?: string): string;
 //# sourceMappingURL=index.d.ts.map

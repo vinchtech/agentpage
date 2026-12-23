@@ -48,6 +48,7 @@ export const CAPS = Object.freeze(Object.assign(Object.create(null), {
     dialogue: 6,
     keys: 4,
     weather: 1,
+    three: 8,
 }));
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** Prototype-safe parser for `flag; key: value` option strings. */

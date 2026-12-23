@@ -6,6 +6,7 @@ import { z } from "zod";
 import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES } from "../behaviours/manifest.js";
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS } from "../sanitize/index.js";
+import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
 import { resolveSlotCardinality } from "../spec/index.js";
 import { resolveToolNames } from "./names.js";
 function slotSyntax(spec, name, def) {
@@ -112,10 +113,89 @@ function buildBehaviours(spec, styleHooks) {
     return {
         prefix,
         syntax: `data-${prefix}-<name>="option; key: value" on the container, with data-${prefix}-<child> attributes on its parts.`,
-        note: "Behaviours are the only scripting: no <script>, no on* handlers. Content stays visible without them, they respect prefers-reduced-motion, and only the bundles a page uses are loaded.",
+        note: `${spec.scenes ? `Outside <${spec.sceneTag}>, behaviours` : "Behaviours"} are the only scripting: no <script>, no on* handlers. Content stays visible without them, they respect prefers-reduced-motion, and only the bundles a page uses are loaded.`,
         bundles,
         custom,
         ...(styleHooks?.length ? { styleHooks } : {}),
+    };
+}
+function buildScenes(spec, filesNote) {
+    const s = spec.scenes;
+    if (!s)
+        return undefined;
+    const p = spec.behaviourPrefix;
+    const addons = {};
+    for (const id of Object.keys(SCENE_MODULES)) {
+        const m = /^three\/addons\/([^/]+)\/([^/]+)\.js$/.exec(id);
+        // The folders pages use; the rest can be imported too.
+        if (m && /^(?:controls|curves|effects|environments|geometries|lights|lines|loaders|materials|math|modifiers|objects|postprocessing|renderers|shaders|utils)$/.test(m[1])) {
+            addons[m[1]] = addons[m[1]] ? `${addons[m[1]]}, ${m[2]}` : m[2];
+        }
+    }
+    return {
+        syntax: `<${spec.sceneTag} class="…" label="what the scene shows">three.js code</${spec.sceneTag}>`,
+        three: THREE_VERSION,
+        max: s.max,
+        maxCodeChars: s.maxCode,
+        attributes: {
+            label: "Required. Says what the scene shows, for people who cannot see it.",
+            "class, id": "For your CSS. The scene fills its box, which is 16:9 across the full width until you size it. To put it behind content: position: absolute; inset: 0.",
+            poster: "Image shown until the scene draws, and where it cannot run.",
+            track: "id of the element whose scrolling sets page.scroll, such as a tall section with the scene sticky inside it. Default: the scene itself.",
+        },
+        code: [
+            'Plain three.js in a module: import * as THREE from "three", { OrbitControls } from "three/addons/controls/OrbitControls.js", or "three/webgpu" and "three/tsl". await works at the top level.',
+            "The scene is a document of its own: size the renderer to innerWidth and innerHeight, handle resize, and add renderer.domElement to document.body.",
+            "For a see-through background: new THREE.WebGLRenderer({ alpha: true, antialias: true }) and no scene.background. Limit the pixel ratio: renderer.setPixelRatio(Math.min(devicePixelRatio, 2)).",
+            "Files load with the normal loaders. Write each full address as one plain string (no setPath, no joining), so it can be checked and handed to the scene. A model must be one file: .glb, not .gltf with parts.",
+            `Come along, from any path: ${SCENE_FILES.join(", ")}. So DRACOLoader, KTX2Loader and FontLoader work.`,
+        ],
+        page: {
+            "page.scroll": "0 to 1: how far the visitor scrolled past the tracked element.",
+            "page.pointer": "{ x, y } from -1 to 1 over the scene, y up, as Raycaster takes it. Goes on outside the scene.",
+            "page.reducedMotion": "true: draw a still image instead of moving.",
+            'page.color("--name")': "One of the page's CSS colours as #rrggbb, or null.",
+            'page.on("scroll" | "pointer" | "message" | "colors" | "motion", fn)': "Called when that changes; message gives the text a button sent.",
+            'page.state = "open"': "Sets data-scene-state on the scene (a-z, 0-9 and -), for your CSS.",
+        },
+        fromThePage: [
+            `<button type="button" data-${p}-scene-send="red">Red</button> sends "red" to every scene; "my-id: red" to the scene with id="my-id".`,
+            'data-scene-status on the scene is loading, ready or failed; use it in CSS, as [data-scene-status="ready"].',
+        ],
+        limits: [
+            "No network, no access to the page's HTML, no links or pop-ups, nothing kept between visits, no full screen or VR, no physics engines.",
+            "Put headings, prices and links in the HTML, over or next to the scene: search engines and screen readers do not see what a scene draws.",
+            "Do not trap the visitor: set controls.enableZoom = false, and on touch screens keep room to scroll beside a scene that can be dragged.",
+            "Keep it light for phones: few draw calls, small textures, shadows only where they matter.",
+        ],
+        ...(s.files || filesNote ? { files: filesNote ?? "Models and other files are checked by the host's own rule." } : { files: "Images follow the media rules. This site takes no model files: build shapes in code." }),
+        addons,
+        example: [
+            `<${spec.sceneTag} class="hero-scene" label="A slowly turning blue knot">`,
+            'import * as THREE from "three";',
+            "const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });",
+            "renderer.setPixelRatio(Math.min(devicePixelRatio, 2));",
+            "document.body.append(renderer.domElement);",
+            "const scene = new THREE.Scene();",
+            "const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);",
+            "camera.position.z = 5;",
+            'const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(1, 0.32, 160, 24), new THREE.MeshStandardMaterial({ color: "#3b6cf6", roughness: 0.35 }));',
+            "scene.add(knot, new THREE.HemisphereLight(0xffffff, 0x8899aa, 3));",
+            "const draw = () => renderer.render(scene, camera);",
+            "function resize() {",
+            "  camera.aspect = innerWidth / innerHeight;",
+            "  camera.updateProjectionMatrix();",
+            "  renderer.setSize(innerWidth, innerHeight);",
+            "  draw();",
+            "}",
+            'addEventListener("resize", resize);',
+            "resize();",
+            "if (!page.reducedMotion) renderer.setAnimationLoop((t) => {",
+            "  knot.rotation.y = t / 3000;",
+            "  draw();",
+            "});",
+            `</${spec.sceneTag}>`,
+        ].join("\n"),
     };
 }
 function linkDescription(spec) {
@@ -149,6 +229,7 @@ export function buildDesignGuide(spec, options = {}) {
             : "No style attributes: put all styling in the CSS.",
         "No on* event handlers and no javascript: URLs. ids and classes are free, except names the host reserves.",
         `Icons: <${spec.iconTag} name="set:icon"></${spec.iconTag}> renders an inline SVG icon.`,
+        ...(spec.scenes ? [`3D: <${spec.sceneTag}> runs three.js code; see scenes. Its code counts towards the maximum size.`] : []),
     ];
     const refused = [
         "position: fixed",
@@ -262,6 +343,7 @@ export function buildDesignGuide(spec, options = {}) {
             ...(iconSets ? { sets: iconSets } : {}),
             notes: "1em square in the current text colour; add label when the icon means something on its own.",
         },
+        ...(spec.scenes ? { scenes: buildScenes(spec, options.mediaNotes?.sceneFiles) } : {}),
         ...(options.includeEdits === false
             ? {}
             : {
@@ -360,6 +442,10 @@ export function designGuideToMarkdown(guide) {
         lines.push("", ...guide.icons.sets.map((s) => `- \`${s.prefix}\`${s.name ? ` ${s.name}` : ""}${s.license ? ` (${s.license})` : ""}`));
     }
     lines.push("");
+    if (guide.scenes) {
+        const s = guide.scenes;
+        lines.push("## 3D scenes", "", `\`${s.syntax}\` runs three.js ${s.three}. At most ${s.max} per page, ${s.maxCodeChars} characters of code each. ${s.files ?? ""}`, "", ...Object.entries(s.attributes).map(([k, v]) => `- \`${k}\`: ${v}`), "", "The code:", ...s.code.map((c) => `- ${c}`), "", "What the code gets of the page:", ...Object.entries(s.page).map(([k, v]) => `- \`${k}\`: ${v}`), "", "From the page:", ...s.fromThePage.map((c) => `- ${c}`), "", "Limits:", ...s.limits.map((c) => `- ${c}`), "", "Addons, as three/addons/<folder>/<name>.js:", ...Object.entries(s.addons).map(([k, v]) => `- ${k}: ${v}`), "", "```html", s.example, "```", "");
+    }
     if (guide.edits) {
         lines.push("## Edits", "", `${guide.edits.description} Max ${guide.edits.maxEditsPerField} edits per field.`, "```json", JSON.stringify(guide.edits.example, null, 2), "```", "");
     }

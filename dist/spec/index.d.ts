@@ -156,6 +156,21 @@ export interface IconsConfig {
     hasIcon?: (set: string, name: string) => boolean;
     maxIcons?: number;
 }
+/**
+ * 3D scenes: `<ap-scene>` holds real three.js code of the author's. It never runs in the page: a sandboxed frame without
+ * an origin, cookies or network runs it, and gets only the files the rules here and in `media` accept. Needs the files
+ * of `agentpage copy-assets --three` on the site.
+ */
+export interface ScenesConfig<TContext = Record<string, unknown>> {
+    /** Scenes per page (default 3). Each one keeps the visitor's graphics card busy. */
+    max?: number;
+    /** Characters of code per scene (default 60000). The page's `html.maxBytes` counts it too. */
+    maxCode?: number;
+    /** Files per scene (default 40). */
+    maxFiles?: number;
+    /** Rule for models, environment maps and other data files (.glb, .hdr, .json). Images, audio and video follow `media`. */
+    files?: MediaAssetRule<TContext>;
+}
 export interface CustomBehaviourDef {
     name: string;
     childAttrs?: readonly string[];
@@ -230,11 +245,14 @@ export interface PageSpecInput<TContext = Record<string, unknown>> {
     customBehaviours?: readonly CustomBehaviourDef[];
     slotTag?: string;
     iconTag?: string;
+    sceneTag?: string;
     slots?: Record<string, SlotDef<TContext>>;
     links: LinkPolicyConfig<TContext>;
     media: MediaConfig<TContext>;
     fonts?: FontsConfig;
     icons?: IconsConfig;
+    /** 3D scenes with three.js (default: none). `true` for the defaults. */
+    scenes?: boolean | ScenesConfig<TContext>;
     css?: CssConfig<TContext>;
     html?: HtmlConfig;
 }
@@ -251,6 +269,9 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
     readonly allowedLabelAttrs: ReadonlySet<string>;
     readonly slotTag: string;
     readonly iconTag: string;
+    readonly sceneTag: string;
+    /** Null when the page may not have 3D scenes. */
+    readonly scenes: (Required<Omit<ScenesConfig<TContext>, "files">> & Pick<ScenesConfig<TContext>, "files">) | null;
     readonly slots: Readonly<Record<string, SlotDef<TContext>>>;
     readonly slotTagToName: ReadonlyMap<string, string>;
     readonly protectedSlotNames: ReadonlySet<string>;

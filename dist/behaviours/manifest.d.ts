@@ -1,5 +1,7 @@
 export declare const BEHAVIOUR_BUNDLES: readonly ["core", "media", "motion", "showcase"];
 export type BehaviourBundle = (typeof BEHAVIOUR_BUNDLES)[number];
+/** A browser bundle a page may need: one of the behaviour bundles, or `scene` for 3D scenes. */
+export type PageBundle = BehaviourBundle | "scene";
 export interface BehaviourDefinition {
     readonly name: string;
     readonly bundle: BehaviourBundle;

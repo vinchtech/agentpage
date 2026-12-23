@@ -4,6 +4,8 @@ export interface CopyAssetsOptions {
     out: string;
     /** Behaviour bundles to copy: `"all"` or list of bundle names. */
     behaviours?: "all" | readonly BehaviourBundle[];
+    /** Copy what 3D scenes need (`scenes` in the page spec) to `js/`: the scene runtime, and three.js with its addons in `js/scene/`. */
+    three?: boolean;
     /** Curated fonts to copy from `@fontsource*`: `"all"` or list of family/slug names. */
     fonts?: "all" | readonly string[];
     /** Iconify sets to chunk from `@iconify-json/<set>`. */
@@ -20,6 +22,8 @@ export interface CopyAssetsOptions {
 }
 export interface CopyAssetsResult {
     copiedBundles: string[];
+    /** Files in `js/scene/`, when asked for. */
+    copiedSceneFiles: number;
     copiedFonts: number;
     fontCssPath?: string;
     builtIconSets: Record<string, {

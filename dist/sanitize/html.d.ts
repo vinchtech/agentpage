@@ -1,4 +1,4 @@
-import { type BehaviourBundle } from "../behaviours/manifest.js";
+import { type PageBundle } from "../behaviours/manifest.js";
 import { type Issue, type IssueFormatter } from "../i18n/index.js";
 import { type PageSpec } from "../spec/index.js";
 import { type VideoEmbed } from "./video.js";
@@ -22,6 +22,19 @@ export interface SlotUse {
     template?: DesignPart[];
     /** For a template slot: its own behaviour attributes, checked and escaped (` data-b-carousel="loop"`), to write on the host's list element. */
     behaviours?: string;
+    line: number;
+    column: number;
+}
+/** A 3D scene of the page (`<ap-scene>`). */
+export interface SceneUse {
+    /** The author's code as written, for a host that wants to read or review it. */
+    code: string;
+    label: string;
+    id?: string;
+    /** three.js modules it imports. */
+    modules: string[];
+    /** Addresses of the files it loads. */
+    files: string[];
     line: number;
     column: number;
 }
@@ -64,9 +77,10 @@ export interface SanitizeHtmlResult {
     videos: VideoEmbed[];
     media: string[];
     usedBehaviours: string[];
+    scenes: SceneUse[];
     /** Font families named in inline `style` attributes. */
     usedFonts: string[];
-    usedBundles: BehaviourBundle[];
+    usedBundles: PageBundle[];
     h1Count: number;
     text: string;
     toc: TocEntry[];
