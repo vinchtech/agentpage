@@ -12,7 +12,7 @@ Checked on 23 December 2026 with pagebyagent 0.7.0. `test/standard.test.ts` runs
 | 7.2 | Store `draft.disclosure` with the draft and pass it to `renderPage`. The tools already ask the agent for it |
 | 7.3 | Serve `buildAgentPagesManifest()` at `/.well-known/agent-pages.json` |
 | 7.4 | Ask whether a page may be listed, and keep that list |
-| P2 | Wording and contrast: pagebyagent only checks that images have an `alt` |
+| P2 | Wording, and what [the check on readable pages](#limits-of-the-check-on-readable-pages) cannot see. pagebyagent warns about the rest |
 | H18 | Send a Content Security Policy |
 | H22, H23, H24, H26 | Reporting, who may edit, private previews, and going back to earlier versions |
 
@@ -20,9 +20,18 @@ Checked on 23 December 2026 with pagebyagent 0.7.0. `test/standard.test.ts` runs
 
 pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. It does not draw the page, so it does not see:
 
-- text in the colour of its background, or under another element;
+- text under another element;
 - a protected part under a small layer, or under a layer whose size or place comes from its content, `var()` or `calc()`. Large layers, blocks pulled up over a part, and shared grid cells are refused;
 - sizes set with `var()` or `calc()`;
 - text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
 
-These checks run on preview and publish (`skipCardinalityChecks: false`), so pages that are already live keep rendering.
+## Limits of the check on readable pages
+
+On preview and publish, pagebyagent also warns about broken HTML, dead links, placeholder text, links and buttons without a name, skipped headings, low contrast, tiny text, a focus outline that is taken away, and content that is wider than a phone. These are warnings, so they never refuse a page. It reports only what is certain, so it does not see:
+
+- contrast over an image or gradient, on a page that sets no background of its own, or with `color-mix()` or `color-scheme`;
+- colours that only a hover, another state or a screen size sets. Dark mode with `prefers-color-scheme: dark` is checked;
+- sizes and widths from `clamp()` or `calc()`, and long words or lines that make a box too wide;
+- anything inside the slots that the host draws.
+
+All these checks run on preview and publish (`skipCardinalityChecks: false`), so pages that are already live keep rendering.

@@ -156,6 +156,28 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "protected-slot-covered": "{layer} lies over a protected slot{where}. Put it behind the content with z-index: -1, make it smaller, or give the slot's container position: relative and a higher z-index. A see-through decoration may stay on top with pointer-events: none.",
   "protected-slot-disabled": "Cannot disable pointer interaction on protected slot.",
   "protected-slot-var": "var() is not allowed in \"{prop}\" on a protected slot.",
+
+  // Broken or unfinished HTML
+  "html-broken-tag": "{what}, so what follows is read as part of it.",
+  "html-end-unmatched": "</{tag}> closes nothing: there is no open <{tag}> here. Remove it, or add the start tag.",
+  "html-unclosed": "<{tag}> is not closed before {by}. Add </{tag}> where it should end.",
+  "html-block-in-p": "A <p> cannot hold a <{tag}>: the browser ends the paragraph first, so its styles stop here. Use a <div> instead of the <p>.",
+  "html-nested": "<{tag}> cannot stand inside <{outer}>: browsers move it out or cannot tell which one was clicked. Put them next to each other.",
+  "html-table-part": "<{tag}> only works inside a <table>; browsers leave the tag out here.",
+  "html-moved-from-table": "{found} stands directly in <{parent}>, so the browser moves it above the table. Put it in a <td>.",
+  "attr-twice": "<{tag}> has two {attr} attributes; browsers use only the first. Put both values in one.",
+  "id-twice": "The id \"{id}\" is already used in line {line}. Give each element its own id.",
+  "link-dead": "This link goes nowhere (href=\"#\"). Give it an address, or an #id on this page.",
+  "link-anchor-missing": "Nothing on the page has the id \"{id}\", so this link does nothing.",
+  "text-placeholder": "\"{text}\" looks like placeholder text. Replace it with the real text.",
+
+  // Readable and usable for everyone
+  "name-missing": "<{tag}> has no name, so a screen reader cannot say what it does. Add text, an aria-label, or an alt or label on the picture in it.",
+  "heading-skipped": "<{tag}> follows <{before}> in line {line} and skips a level. Use <{use}> and set its size in the CSS.",
+  "contrast-low": "The text in {element} is hard to read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.",
+  "text-tiny": "The text in {element} is {size}px. Make it at least 12px.",
+  "focus-invisible": "Line {line} of the CSS takes the outline away, so people who use a keyboard cannot see that {element} has the focus. Add a :focus-visible rule with a clear outline.",
+  "wider-than-phone": "{element} does not fit on a phone: {what}. What sticks out is cut off or makes the page scroll sideways. {fix}",
 };
 
 export const enFormatter = createDictionaryFormatter(EN_MESSAGES);

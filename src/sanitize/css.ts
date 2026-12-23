@@ -24,6 +24,7 @@ import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
 import { COVERING_PROPERTIES } from "./covered.js";
 import { HIDING_PROPERTIES, type SelectorPart, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { READING_PROPERTIES, TEXT_PROPERTIES } from "./legibility.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
 
@@ -1326,8 +1327,8 @@ function cleanNodeList<TContext>(nodes: PlainNode[], depth: number, s: Sanitizer
   return out;
 }
 
-/** What `findHidden` and `findCovered` look at. */
-const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES]);
+/** What `findHidden`, `findCovered` and `findHardToRead` look at. */
+const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...READING_PROPERTIES]);
 /** Pseudo-classes that follow from the HTML alone. */
 const STRUCTURAL_RE = /^(?:not|is|where|empty|(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
 
@@ -1357,19 +1358,25 @@ function hidingDeclarations(block: PlainNode | undefined): Map<string, StyleValu
   const out = new Map<string, StyleValue>();
   for (const d of listChildren(block)) {
     const prop = String(d.property ?? "");
-    if (d.type !== "Declaration" || !OUTLINE_PROPERTIES.has(prop)) continue;
+    if (d.type !== "Declaration" || !(OUTLINE_PROPERTIES.has(prop) || prop.startsWith("--"))) continue;
     const value = styleValue(listChildren(d.value as PlainNode | undefined));
+    if (prop.startsWith("--") || TEXT_PROPERTIES.has(prop)) value.text = generate(convertor.fromPlainObject(structuredClone(d.value) as CssNodePlain) as CssNode).trim();
     // The first length in `font` is its size; the names after it say nothing here.
-    if (prop === "font") out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [] });
-    else out.set(prop, value);
+    if (prop === "font") {
+      const weight = /(?:^|\s)(bold|[1-9]00)\s/.exec(value.text ?? "")?.[1];
+      out.set("font-weight", { numbers: [], words: [], scales: [], text: weight ?? "normal" });
+      out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [], ...(value.text?.includes("(") ? { text: "calc()" } : {}) });
+    } else out.set(prop, value);
   }
   return out;
 }
 
-function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "pseudo" | "specificity"> | null {
+function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "states" | "host" | "pseudo" | "specificity"> | null {
   const parts: SelectorPart[] = [{ combinator: " ", ids: [], classes: [] }];
   let state = false;
   let dynamic = false;
+  let host = false;
+  const states: string[] = [];
   let pseudo: StyleRule["pseudo"];
   let specificity = 0;
   for (const n of listChildren(sel)) {
@@ -1396,16 +1403,18 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
       // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
       if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
         state = true;
+        states.push(n.type === "PseudoClassSelector" ? name.toLowerCase() : "[");
         if (n.type !== "PseudoClassSelector" || !STRUCTURAL_RE.test(name.toLowerCase())) dynamic = true;
       }
+      else host = true;
       specificity += 100;
     }
   }
-  return { parts, state, dynamic, ...(pseudo ? { pseudo } : {}), specificity };
+  return { parts, state, dynamic, states, host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
 }
 
 /** The checked rules that can hide something, with the place they were written. */
-function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline(), at = { screen: false, print: false }): StyleOutline {
+function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline(), at = { screen: false, print: false, dark: false }): StyleOutline {
   for (const node of nodes) {
     const block = node.block as PlainNode | undefined;
     if (node.type === "Rule") {
@@ -1422,8 +1431,10 @@ function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline
         out.keyframes.set(String(listChildren(node.prelude as PlainNode)[0]?.name ?? ""), props);
         continue;
       }
-      const print = name === "media" && /^\s*(?:only\s+)?print\b[^,]*$/i.test(generate(convertor.fromPlainObject(structuredClone(node.prelude) as CssNodePlain) as CssNode));
-      styleOutline(listChildren(block), out, { screen: at.screen || name === "media" || name === "container", print: at.print || print });
+      const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(node.prelude) as CssNodePlain) as CssNode) : "";
+      const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
+      const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
+      styleOutline(listChildren(block), out, { screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
     }
   }
   return out;

@@ -27,6 +27,7 @@ import {
 import { inlineOutline } from "../sanitize/css.js";
 import { findCovered } from "../sanitize/covered.js";
 import { findHidden } from "../sanitize/hidden.js";
+import { findHardToRead } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
@@ -253,6 +254,10 @@ export async function renderPage<TContext = Record<string, unknown>>(
     h.errors.push(...formatIssues(covered, options.formatter));
     h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
     h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
+    // The host's own base styles count too: they may already keep images within the page.
+    const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline.rules;
+    const reading = findHardToRead(h.outline, { ...css, rules: [...base, ...css.rules] }, spec, scopeClass, inlineOutline);
+    h.warnings.push(...formatIssues(reading.map(({ code, params, line, column }) => createIssue(code, line, column, enMessage(code, params), params)), options.formatter));
   }
 
   const loaded = options.loadIcons && !options.renderIcon && h.icons.length > 0 ? await options.loadIcons(h.icons) : undefined;
@@ -298,6 +303,13 @@ export async function renderPage<TContext = Record<string, unknown>>(
         bodyChunks.push(slotHtml);
       }
     }
+  }
+
+  // Only now, because a slot may draw the place that a link goes to.
+  if (options.skipCardinalityChecks === false && (h.slots.length === 0 || options.resolveSlots)) {
+    const drawn = bodyChunks.join("");
+    const missing = h.missingAnchors.filter(({ id }, i, all) => all.findIndex((a) => a.id === id) === i && !drawn.includes(` id="${escAttr(id)}"`));
+    h.warnings.push(...formatIssues(missing.slice(0, 5).map(({ id, line, column }) => createIssue("link-anchor-missing", line, column, enMessage("link-anchor-missing", { id }), { id })), options.formatter));
   }
 
   const omittedFallbackSlots: OmittedFallbackSlot[] = [];

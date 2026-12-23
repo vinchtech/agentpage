@@ -73,7 +73,8 @@ export const carousel: BehaviourFn = (el, raw, ctx) => {
       go(idx - 1);
     }
   };
-  el.setAttribute("tabindex", "0");
+  // The part that scrolls takes the focus; its keys reach the carousel too.
+  track.setAttribute("tabindex", "0");
   el.addEventListener("keydown", onKey);
   el.append(prev, next, dotsWrap);
   go(0);

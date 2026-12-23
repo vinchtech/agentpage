@@ -19,6 +19,10 @@ export interface OutlineElement {
   hidden: boolean;
   /** Carries a behaviour attribute, so the runtime may show it. */
   behaviour: boolean;
+  /** Its width attribute, for an element that is drawn that wide. */
+  width?: number;
+  /** For <pre>: characters in its longest line. */
+  longestLine?: number;
   /** Its checked style attribute. */
   style?: string;
   /** Name of the slot, when it is one. */
@@ -42,6 +46,8 @@ export interface StyleValue {
   words: string[];
   /** Arguments of the scale functions in it. */
   scales: number[];
+  /** As written, for the properties that need more than its numbers and words. */
+  text?: string;
 }
 
 /** One selector of a rule with the declarations that can hide something. */
@@ -51,6 +57,12 @@ export interface StyleRule {
   state: boolean;
   /** That state can come and go, such as :hover. False for one that follows from the HTML, such as :first-child. */
   dynamic: boolean;
+  /** The states it asks for: pseudo-class names, and "[" for an attribute test. */
+  states: readonly string[];
+  /** Only :host, the element around the page's root. */
+  host: boolean;
+  /** Only when the visitor asked for dark colours; such a rule also has `screen`. */
+  dark: boolean;
   /** Styles this part of the element instead of the element itself. */
   pseudo?: "before" | "after";
   /** Inside @media or @container: holds on some screens. */
@@ -162,6 +174,34 @@ export function matchAll(parts: readonly SelectorPart[], elements: readonly Outl
   return out;
 }
 
+/** The page's elements behind its root, which goes first: a rule for the root applies to everything. */
+export interface PageElements {
+  elements: readonly OutlineElement[];
+  matches: (rule: StyleRule) => Uint8Array;
+}
+const pages = new WeakMap<readonly OutlineElement[], Map<string, PageElements>>();
+
+/** Shared by the checks of one page, because matching all its selectors is most of their work. */
+export function pageElements(outline: readonly OutlineElement[], scopeClass: string): PageElements {
+  const known = pages.get(outline)?.get(scopeClass);
+  if (known) return known;
+  const root: OutlineElement = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
+  const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
+  const names = new Set(elements.flatMap((el) => [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])]));
+  const nothing = new Uint8Array(elements.length);
+  const memo = new Map<string, Uint8Array>();
+  const matches = (rule: StyleRule): Uint8Array => {
+    if (!rule.parts.every((p) => p.classes.every((c) => names.has(`.${c}`)) && p.ids.every((id) => names.has(`#${id}`)))) return nothing;
+    const key = JSON.stringify(rule.parts);
+    let m = memo.get(key);
+    if (!m) memo.set(key, (m = matchAll(rule.parts, elements)));
+    return m;
+  };
+  const page = { elements, matches };
+  pages.set(outline, new Map([...(pages.get(outline) ?? []), [scopeClass, page]]));
+  return page;
+}
+
 export interface HiddenFinding {
   /** `text`: a warning. `slot`: a protected part, an error. */
   kind: "text" | "slot";
@@ -178,21 +218,12 @@ export function findHidden<TContext>(
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
 ): HiddenFinding[] {
-  // The page's root goes first: a rule for it applies to everything.
-  const root: OutlineElement = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
-  const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
+  const { elements, matches } = pageElements(outline, scopeClass);
   const protectedAt = elements.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i] : []));
   if (!elements.some((el) => el.text) && protectedAt.length === 0) return [];
 
   // What each element looks like by the rules that always hold.
   const looks: Look[] = elements.map(() => new Map());
-  const memo = new Map<string, Uint8Array>();
-  const matches = (rule: StyleRule): Uint8Array => {
-    const key = JSON.stringify(rule.parts);
-    let m = memo.get(key);
-    if (!m) memo.set(key, (m = matchAll(rule.parts, elements)));
-    return m;
-  };
   const sometimes: StyleRule[] = [];
   for (const rule of css.rules) {
     if (rule.print || rule.pseudo) continue;

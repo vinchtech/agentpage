@@ -52,6 +52,9 @@ describe("media, motion, and showcase behaviours (24)", () => {
 
     // Carousel
     expect(shadow.querySelectorAll(".ap-b-dot")).toHaveLength(3);
+    // Only what scrolls can hold the focus, or a keyboard cannot scroll it.
+    expect(shadow.querySelector(".ap-b-track")!.getAttribute("tabindex")).toBe("0");
+    expect(shadow.querySelector("#car")!.hasAttribute("tabindex")).toBe(false);
     shadow.querySelector<HTMLButtonElement>(".ap-b-next")!.click();
     expect(shadow.querySelector("#car")!.getAttribute("data-slide-index")).toBe("1");
 

@@ -24,6 +24,7 @@ import { type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, type
 import { parseDisclosure } from "../standard/index.js";
 import { sanitizeInlineStyle } from "./css.js";
 import { linkMismatch, withoutTrickCharacters } from "./deceptive.js";
+import { checkStructure } from "./structure.js";
 import type { OutlineElement } from "./hidden.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
@@ -112,10 +113,14 @@ export interface SanitizeHtmlResult {
   toc: TocEntry[];
   /** The page's elements in order, for the check on hidden text and parts. @internal */
   outline: OutlineElement[];
+  /** Links to a place that nothing in the HTML has; a slot may still draw it. Empty with `skipCardinalityChecks`. */
+  missingAnchors: { id: string; line: number; column: number }[];
 }
 
 const MAX_ERRORS = 50;
 const MAX_WARNINGS = 30;
+/** Elements that are as wide as their width attribute says, unless the CSS changes that. */
+const WIDTH_FROM_ATTR = new Set(["img", "video", "iframe", "svg"]);
 const MAX_ICONS_DEFAULT = 300;
 const MAX_EXTERNAL_LINKS_DEFAULT = 10;
 const MAX_TRACK_LEN = 16_000;
@@ -240,8 +245,8 @@ type Tok =
 const isLetter = (c: string | undefined): boolean => !!c && /[A-Za-z]/.test(c);
 const isSpace = (c: string | undefined): boolean => c === " " || c === "\n" || c === "\t" || c === "\r" || c === "\f";
 
-/** `codeTag` holds code, kept as written on its start token. */
-function tokenize(s: string, codeTag: string): Tok[] {
+/** `codeTag` holds code, kept as written on its start token. `broken` gets what never ends and so swallows what follows. */
+function tokenize(s: string, codeTag: string, broken: { pos: number; what: string }[]): Tok[] {
   const out: Tok[] = [];
   const n = s.length;
   let i = 0;
@@ -260,6 +265,7 @@ function tokenize(s: string, codeTag: string): Tok[] {
     }
     if (s.startsWith("<!--", i)) {
       const j = s.indexOf("-->", i + 4);
+      if (j < 0) broken.push({ pos: i, what: "The comment <!-- has no -->" });
       i = j < 0 ? n : j + 3;
       continue;
     }
@@ -285,14 +291,18 @@ function tokenize(s: string, codeTag: string): Tok[] {
     i = end;
     const attrs: [string, string][] = [];
     let selfClosing = false;
+    let ended = false;
+    let quoteOpen = false;
     while (i < n) {
       while (i < n && (isSpace(s[i]) || (s[i] === "/" && s[i + 1] !== ">"))) i++;
       if (i >= n) break;
       if (s[i] === ">") {
+        ended = true;
         i++;
         break;
       }
       if (s[i] === "/" && s[i + 1] === ">") {
+        ended = true;
         selfClosing = true;
         i += 2;
         break;
@@ -300,6 +310,7 @@ function tokenize(s: string, codeTag: string): Tok[] {
       let j = i + 1;
       while (j < n && !isSpace(s[j]) && s[j] !== "/" && s[j] !== ">" && s[j] !== "=") j++;
       const attr = s.slice(i, j).toLowerCase();
+      if (/["'<]/.test(attr)) quoteOpen = true;
       i = j;
       while (i < n && isSpace(s[i])) i++;
       let value = "";
@@ -320,6 +331,8 @@ function tokenize(s: string, codeTag: string): Tok[] {
       }
       attrs.push([attr, decodeEntities(value)]);
     }
+    if (quoteOpen) broken.push({ pos, what: `A quote or > is missing in <${name}>` });
+    else if (!ended) broken.push({ pos, what: `<${name}> has no >, or a quote in it is not closed` });
     const start: Extract<Tok, { t: "start" }> = { t: "start", name, attrs, selfClosing, pos };
     out.push(start);
     if ((name === codeTag || RAW_TEXT_ELEMENTS.has(name)) && !selfClosing && name !== "title") {
@@ -507,6 +520,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       text: "",
       toc: [],
       outline: [],
+      missingAnchors: [],
     };
   }
 
@@ -556,7 +570,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     return index;
   };
 
-  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; link?: { host: string; pos: number; text: string }; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; preLine?: number; link?: { host: string; pos: number; text: string }; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
   const stack: StackEntry[] = [];
   const inSvg = () => stack.some((e) => e.svg);
 
@@ -841,7 +855,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       `${poster ? `<img src="${escAttr(poster)}" alt="${escAttr(label)}" loading="lazy" data-scene-poster>` : ""}</div>`;
   };
 
-  const tokens = tokenize(raw, spec.sceneTag);
+  const brokenTags: { pos: number; what: string }[] = [];
+  const tokens = tokenize(raw, spec.sceneTag, brokenTags);
 
   // `<x-slot …>` or `<x-icon …>` without its end tag stands for itself, like <img>: it must not swallow the rest of the page.
   // A template slot is left alone: it ends with the element around it.
@@ -857,6 +872,23 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       if (tok.name !== spec.iconTag && name !== undefined && spec.slots[name]?.template) continue;
       tok.selfClosing = true;
       pushWarn(tok.pos, "slot-unclosed", { tag: tok.name });
+    }
+  }
+
+  // For the author, so not each time the page is served.
+  const missingAnchors: SanitizeHtmlResult["missingAnchors"] = [];
+  if (!options.skipCardinalityChecks) {
+    for (const { pos, what } of brokenTags) pushWarn(pos, "html-broken-tag", { what });
+    const { findings, ids, anchors } = checkStructure(tokens, {
+      isHostTag: (tag) => tag === spec.iconTag || tag === spec.slotTag || tag === spec.sceneTag || spec.slotTagToName.has(tag),
+      iconTag: spec.iconTag,
+      behaviourAttrStart,
+      lineOf: (pos) => locAt(pos).line,
+    });
+    for (const { pos, code, params } of findings) pushWarn(pos, code, params);
+    for (const { id, pos } of anchors) {
+      if (ids.has(id) || spec.links.requiredAnchors?.some((a) => a.href === `#${id}`) || spec.links.resolve?.(`#${id}`, ctx)) continue;
+      missingAnchors.push({ id, ...locAt(pos) });
     }
   }
 
@@ -915,6 +947,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         buf += escText(decoded);
         const el = outline[openElement()];
         if (el && decoded.trim()) el.text = true;
+        const pre = stack.find((e) => e.tag === "pre" && e.el !== undefined);
+        if (pre) {
+          const [first = "", ...rest] = decoded.split("\n");
+          const lines = [(pre.preLine ?? 0) + first.length, ...rest.map((l) => l.length)];
+          pre.preLine = lines[lines.length - 1]!;
+          outline[pre.el!]!.longestLine = Math.max(outline[pre.el!]!.longestLine ?? 0, ...lines);
+        }
       }
       continue;
     }
@@ -1523,6 +1562,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       id: idForHeading,
       classes: (tok.attrs.find(([k]) => k === "class")?.[1] ?? "").split(/\s+/).filter(Boolean),
       hidden: outAttrs.includes("hidden"),
+      ...(WIDTH_FROM_ATTR.has(tag) && Number(tok.attrs.find(([k]) => k === "width")?.[1]) > 0 ? { width: Number(tok.attrs.find(([k]) => k === "width")![1]) } : {}),
       behaviour: outAttrs.some((a) => a.startsWith(behaviourAttrStart)),
       ...(inlineStyle ? { style: inlineStyle } : {}),
     });
@@ -1614,5 +1654,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     text,
     toc,
     outline,
+    missingAnchors,
   };
 }

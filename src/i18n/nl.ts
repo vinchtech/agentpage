@@ -156,6 +156,28 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "protected-slot-covered": "{layer} ligt over een beschermd slot. Zet het achter de inhoud met z-index: -1, maak het kleiner, of geef de container van het slot position: relative en een hogere z-index. Een doorzichtige versiering mag erboven blijven met pointer-events: none.",
   "protected-slot-disabled": "Interactie op een beschermd slot mag niet worden uitgeschakeld.",
   "protected-slot-var": "var() is niet toegestaan in \"{prop}\" op een beschermd slot.",
+
+  // Kapotte of onaffe HTML
+  "html-broken-tag": "Kapotte tag: {what}. Wat erna komt, wordt daardoor als deel ervan gelezen.",
+  "html-end-unmatched": "</{tag}> sluit niets: er staat hier geen <{tag}> open. Haal het weg of voeg de begintag toe.",
+  "html-unclosed": "<{tag}> wordt niet afgesloten ({by}). Zet </{tag}> waar het element moet eindigen.",
+  "html-block-in-p": "In een <p> past geen <{tag}>: de browser sluit eerst de alinea, dus de stijlen ervan stoppen hier. Gebruik een <div> in plaats van de <p>.",
+  "html-nested": "<{tag}> mag niet in <{outer}> staan: browsers halen het eruit of weten niet waarop is geklikt. Zet ze naast elkaar.",
+  "html-table-part": "<{tag}> werkt alleen in een <table>; browsers laten de tag hier weg.",
+  "html-moved-from-table": "{found} staat direct in <{parent}>, dus de browser zet het boven de tabel. Zet het in een <td>.",
+  "attr-twice": "<{tag}> heeft twee keer het attribuut {attr}; browsers gebruiken alleen het eerste. Zet beide waarden in één attribuut.",
+  "id-twice": "Het id \"{id}\" wordt al gebruikt in regel {line}. Geef elk element een eigen id.",
+  "link-dead": "Deze link gaat nergens heen (href=\"#\"). Geef een adres op, of een #id op deze pagina.",
+  "link-anchor-missing": "Niets op de pagina heeft het id \"{id}\", dus deze link doet niets.",
+  "text-placeholder": "\"{text}\" lijkt opvultekst. Vervang het door de echte tekst.",
+
+  // Leesbaar en bruikbaar voor iedereen
+  "name-missing": "<{tag}> heeft geen naam, dus een schermlezer kan niet zeggen wat het doet. Voeg tekst of een aria-label toe, of een alt of label bij de afbeelding erin.",
+  "heading-skipped": "<{tag}> volgt op <{before}> in regel {line} en slaat een niveau over. Gebruik <{use}> en bepaal de grootte in de CSS.",
+  "contrast-low": "De tekst in {element} is slecht leesbaar: {text} op {background} heeft een contrast van {ratio}, en {needed} is nodig. {use} is genoeg.",
+  "text-tiny": "De tekst in {element} is {size}px. Maak die minstens 12px.",
+  "focus-invisible": "Regel {line} van de CSS haalt de outline weg, dus wie een toetsenbord gebruikt, ziet niet dat {element} de focus heeft. Voeg een :focus-visible-regel met een duidelijke outline toe.",
+  "wider-than-phone": "{element} past niet op een telefoon: {what}. Wat uitsteekt, valt weg of laat de pagina opzij schuiven. {fix}",
 };
 
 /** Issue formatter translating standard pagebyagent issue codes into Dutch. */
