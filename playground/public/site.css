@@ -1,4 +1,4 @@
-/* Deliberately plain: grey, system fonts, no brand. Pages made with agentpage bring their own looks. */
+/* Deliberately plain: grey, system fonts, no brand. Pages made with pagebyagent bring their own looks. */
 :root { color-scheme: light dark; --bg: light-dark(#f5f5f5, #161616); --surface: light-dark(#fff, #202020); --text: light-dark(#1c1c1c, #ededed); --muted: light-dark(#5c5c5c, #a8a8a8); --line: light-dark(#d6d6d6, #3c3c3c); --bad: light-dark(#a11c1c, #ff9b9b); --warn: light-dark(#7a5200, #f0c36a); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

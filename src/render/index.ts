@@ -1,4 +1,4 @@
-// SSR renderer for AgentPage.
+// SSR renderer for pagebyagent.
 // Re-sanitizes HTML and CSS by default (defense in depth), resolves all slots in a single
 // batched call, wraps HTMX-interactive slots inside `<div class="ap-slot-live" data-slot-live="true">`,
 // tracks `placedSlots` + `omittedFallbackSlots`, and emits either a Declarative Shadow DOM host
@@ -60,7 +60,7 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
   resolveSlots?: (uses: readonly SlotUse[], ctx: TContext, tools: SlotTools) => Promise<SlotResolutionMap> | SlotResolutionMap;
   /** Trusted HTML for a slot with `fallback` that the author left out; it goes above or below the page, inside its root. */
   renderFallback?: (slotName: string, ctx: TContext) => string;
-  /** Load the page's icons, templates included, once before it renders: `createIconLoader()` from `agentpage/assets`. */
+  /** Load the page's icons, templates included, once before it renders: `createIconLoader()` from `pagebyagent/assets`. */
   loadIcons?: (icons: readonly IconUse[]) => Promise<IconMap> | IconMap;
   /** Render an allowlisted icon use to safe SVG HTML yourself, instead of `loadIcons`. */
   renderIcon?: (icon: IconUse) => string;
@@ -372,7 +372,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
 
 /**
  * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
- * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
+ * `basePath` is where the host serves `pagebyagent copy-assets` output's `js/` folder. None for no bundles.
  */
 export function behaviourScripts(bundles: readonly PageBundle[], basePath = "/js"): string {
   if (!bundles.length) return "";

@@ -1,4 +1,4 @@
-// Runs the Agent Page Standard's own test cases (standard/tests/cases.json) against agentpage.
+// Runs the Agent Page Standard's own test cases (standard/tests/cases.json) against pagebyagent.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderPage } from "../src/render/index.js";

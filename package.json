@@ -1,12 +1,31 @@
 {
-  "name": "agentpage",
-  "version": "0.6.0",
-  "description": "Spec-first sanitizer, renderer, surgical edits, behaviours runtime, MCP design tools, and assets CLI for AI/MCP-authored custom HTML + CSS pages.",
+  "name": "pagebyagent",
+  "version": "0.7.0",
+  "description": "Lets AI agents design web pages for your users, safely: checks the HTML and CSS, renders it isolated from your site, and gives agents the MCP tools to preview and publish.",
+  "keywords": [
+    "ai",
+    "agents",
+    "mcp",
+    "mcp-apps",
+    "html",
+    "css",
+    "sanitizer",
+    "shadow-dom",
+    "custom-pages",
+    "agent-page"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vinchtech/agentpage.git"
+  },
+  "homepage": "https://github.com/vinchtech/agentpage#readme",
+  "bugs": "https://github.com/vinchtech/agentpage/issues",
   "type": "module",
   "sideEffects": false,
   "bin": {
-    "agentpage": "./dist/assets/cli.js"
+    "pagebyagent": "dist/assets/cli.js",
+    "agentpage": "dist/assets/cli.js"
   },
   "exports": {
     ".": {
@@ -87,7 +106,8 @@
     "test": "vitest run",
     "playground": "pnpm build && node playground/server.mjs",
     "prepare": "npm run build",
-    "release": "bash scripts/release.sh"
+    "release": "bash scripts/release.sh",
+    "prepublishOnly": "pnpm typecheck && pnpm build && pnpm test"
   },
   "dependencies": {
     "acorn": "^8.19.2",

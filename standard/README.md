@@ -219,7 +219,7 @@ A host that claims to follow this standard MUST publish `/.well-known/agent-page
   "mcp": "https://shops.example/mcp",
   "report": "https://shops.example/report",
   "pages": "https://shops.example/agent-pages.xml",
-  "implementation": "agentpage"
+  "implementation": "pagebyagent"
 }
 ```
 
@@ -266,7 +266,7 @@ For images, audio and video made with AI, use C2PA or IPTC metadata in the files
 
 ## 10. Testing
 
-[tests/cases.json](tests/cases.json) holds pages that a host must accept or refuse, for any programming language. The file explains how to run them. Each case names the requirement it tests. How [agentpage](agentpage.md) does is in its own report.
+[tests/cases.json](tests/cases.json) holds pages that a host must accept or refuse, for any programming language. The file explains how to run them. Each case names the requirement it tests. How [pagebyagent](agentpage.md) does is in its own report.
 
 Requirements without a case need a person or a browser to check.
 

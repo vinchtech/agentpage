@@ -1,5 +1,5 @@
-// Curated 52-font manifest (variable + static latin woff2) shared across AgentPage consumers.
-// Generated from @fontsource* metadata; apps may pass all or a subset to `agentpage copy-assets`.
+// Curated 52-font manifest (variable + static latin woff2) shared across pagebyagent consumers.
+// Generated from @fontsource* metadata; apps may pass all or a subset to `pagebyagent copy-assets`.
 
 export interface CuratedFontFace {
   readonly style: "normal" | "italic";

@@ -1,4 +1,4 @@
-// Core behaviour runtime for AgentPage.
+// Core behaviour runtime for pagebyagent.
 // Features:
 // - Mounts `data-b-*` attributes on every `[data-agentpage]` element, and those of the page's own prefix when that
 //   element names one with `data-agentpage-prefix="shop"`.

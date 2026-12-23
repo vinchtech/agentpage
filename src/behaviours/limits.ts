@@ -1,4 +1,4 @@
-// Shared DoS limits for AgentPage behaviours (zero imports so lazy bundles stay tiny).
+// Shared DoS limits for pagebyagent behaviours (zero imports so lazy bundles stay tiny).
 export const LIMITS = Object.freeze({
   carouselMaxSlides: 40,
   tabsMaxPanels: 24,

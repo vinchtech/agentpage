@@ -83,7 +83,7 @@ function start(el: HTMLElement, scene: ScenePayload, ctx: BehaviourContext): voi
   const fail = (reason: string) => {
     if (signal.aborted) return;
     end();
-    console.warn(`[agentpage] The scene "${scene.label}" was stopped: ${reason}`);
+    console.warn(`[pagebyagent] The scene "${scene.label}" was stopped: ${reason}`);
     el.setAttribute("data-scene-status", "failed");
     el.setAttribute("role", "img");
     el.setAttribute("aria-label", scene.label);
@@ -94,7 +94,7 @@ function start(el: HTMLElement, scene: ScenePayload, ctx: BehaviourContext): voi
     el.append(p);
   };
   ctx.addCleanup(end);
-  if (!url) return fail("the scene files are not on this site (agentpage copy-assets --three)");
+  if (!url) return fail("the scene files are not on this site (pagebyagent copy-assets --three)");
 
   // ---------- What the scene hears of the page ----------
   const root = ctx.root as ParentNode;
@@ -164,7 +164,7 @@ function start(el: HTMLElement, scene: ScenePayload, ctx: BehaviourContext): voi
     } else if (msg.t === "error") {
       const text = `${String(msg.message).slice(0, 500)}${msg.line ? ` (line ${Number(msg.line)} of the scene)` : ""}`;
       if (msg.fatal) fail(text);
-      else console.warn(`[agentpage] The scene "${scene.label}": ${text}`);
+      else console.warn(`[pagebyagent] The scene "${scene.label}": ${text}`);
     }
   };
   // Code stuck in a loop: browsers that give the frame a process of its own keep the page itself going meanwhile.

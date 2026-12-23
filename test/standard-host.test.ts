@@ -19,7 +19,7 @@ describe("marks", () => {
   it("writes the page mark and the site file", () => {
     expect(agentPageMeta()).toBe('<meta name="agent-page" content="0.1">');
     const input = { name: "Shops", guide: "https://a.example/guide", report: "https://a.example/report" };
-    expect(buildAgentPagesManifest(input)).toEqual({ standard: "0.1", ...input, implementation: "agentpage" });
+    expect(buildAgentPagesManifest(input)).toEqual({ standard: "0.1", ...input, implementation: "pagebyagent" });
     for (const bad of [{ guide: "/guide" }, { report: "http://a.example/r" }, { mcp: "" }, { name: " " }]) {
       expect(() => buildAgentPagesManifest({ ...input, ...bad })).toThrow(TypeError);
     }

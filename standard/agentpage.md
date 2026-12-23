@@ -1,8 +1,8 @@
-# agentpage and the Agent Page Standard 0.1
+# pagebyagent and the Agent Page Standard 0.1
 
-Checked on 23 December 2026 with agentpage 0.6.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 23 December 2026 with pagebyagent 0.7.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
-**All 62 cases pass in both modes.** That covers what a library can check. A site that uses agentpage follows the standard only when it also does its own part, below.
+**All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
 
 ## What the host does itself
 
@@ -12,13 +12,13 @@ Checked on 23 December 2026 with agentpage 0.6.0. `test/standard.test.ts` runs t
 | 7.2 | Store `draft.disclosure` with the draft and pass it to `renderPage`. The tools already ask the agent for it |
 | 7.3 | Serve `buildAgentPagesManifest()` at `/.well-known/agent-pages.json` |
 | 7.4 | Ask whether a page may be listed, and keep that list |
-| P2 | Wording and contrast: agentpage only checks that images have an `alt` |
+| P2 | Wording and contrast: pagebyagent only checks that images have an `alt` |
 | H18 | Send a Content Security Policy |
 | H22, H23, H24, H26 | Reporting, who may edit, private previews, and going back to earlier versions |
 
 ## Limits of the check on hidden content
 
-agentpage works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. It does not draw the page, so it does not see:
+pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. It does not draw the page, so it does not see:
 
 - text in the colour of its background, or under another element;
 - sizes set with `var()` or `calc()`;

@@ -1,4 +1,4 @@
-// Single source of truth for AgentPage's 35 canonical behaviours across 4 lazy-loaded bundles.
+// Single source of truth for pagebyagent's 35 canonical behaviours across 4 lazy-loaded bundles.
 // Shared by spec validation, HTML sanitization, SSR bundle detection, the Phase 2 client runtime,
 // and the Phase 3 auto-generated MCP design guide.
 

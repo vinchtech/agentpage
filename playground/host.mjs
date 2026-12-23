@@ -1,13 +1,13 @@
-// A made-up app that uses agentpage the way a real one does: its own spec, storage and slots, and nothing else.
+// A made-up app that uses pagebyagent the way a real one does: its own spec, storage and slots, and nothing else.
 // Everything is kept in memory, so a restart puts the starter pages back.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CURATED_FONT_FAMILIES, buildFontFaceCss, createIconCheck, createIconLoader } from "agentpage/assets";
-import { BASE_CSS } from "agentpage/behaviours";
-import { createDesignMcpApp } from "agentpage/mcp";
-import { renderPage, renderTemplate } from "agentpage/render";
-import { definePageSpec } from "agentpage/spec";
+import { CURATED_FONT_FAMILIES, buildFontFaceCss, createIconCheck, createIconLoader } from "pagebyagent/assets";
+import { BASE_CSS } from "pagebyagent/behaviours";
+import { createDesignMcpApp } from "pagebyagent/mcp";
+import { renderPage, renderTemplate } from "pagebyagent/render";
+import { definePageSpec } from "pagebyagent/spec";
 import { STARTER_PAGES } from "./samples.mjs";
 
 const MEDIA_NAMES = new Set(["clay", "glaze", "kiln", "hills", "before", "after", "sprite", "panorama"]);

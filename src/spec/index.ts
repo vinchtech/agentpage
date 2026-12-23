@@ -1,4 +1,4 @@
-// Declarative specification contract for AgentPage.
+// Declarative specification contract for pagebyagent.
 // Every sanitizer, renderer, behaviour bundle loader, and MCP design guide reads from one
 // `PageSpec` created by `definePageSpec()`, keeping documented === allowed permanently.
 import type { z } from "zod";
@@ -177,7 +177,7 @@ export interface IconsConfig {
 /**
  * 3D scenes: `<ap-scene>` holds real three.js code of the author's. It never runs in the page: a sandboxed frame without
  * an origin, cookies or network runs it, and gets only the files the rules here and in `media` accept. Needs the files
- * of `agentpage copy-assets --three` on the site.
+ * of `pagebyagent copy-assets --three` on the site.
  */
 export interface ScenesConfig<TContext = Record<string, unknown>> {
   /** Scenes per page (default 3). Each one keeps the visitor's graphics card busy. */

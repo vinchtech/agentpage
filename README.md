@@ -1,8 +1,8 @@
-# agentpage
+# pagebyagent
 
 **Let your users' AI agents design real pages inside your product, without you trusting or reviewing their HTML.**
 
-agentpage is a library for developers who build products where users have a page: a profile, a listing, a landing page, a blog. Users now have agents that write excellent HTML and CSS. agentpage is how you accept that work safely.
+pagebyagent is a library for developers who build products where users have a page: a profile, a listing, a landing page, a blog. Users now have agents that write excellent HTML and CSS. pagebyagent is how you accept that work safely.
 
 ## The problem
 
@@ -11,7 +11,7 @@ You have two options today, and both are bad:
 - **Fixed templates or blocks.** Safe, but every page looks the same and the agent's design ability is wasted.
 - **Raw HTML from the agent.** Full freedom, but you inherit XSS, phishing pages, content hidden from moderation, broken layouts and broken SEO.
 
-## What agentpage does
+## What pagebyagent does
 
 It gives you a third option: free-form design inside a contract you define.
 
@@ -23,7 +23,7 @@ It gives you a third option: free-form design inside a contract you define.
 
 ## The standard
 
-The [Agent Page Standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. agentpage is one implementation of it; [this report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) says what it covers and what your app still has to do.
+The [Agent Page Standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. pagebyagent is one implementation of it; [this report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) says what it covers and what your app still has to do.
 
 ## Who it is for
 
@@ -33,7 +33,7 @@ Developers building a product that:
 - exposes it to users' agents over MCP (or any API), and
 - cannot afford to review each page by hand.
 
-If you only need to clean a comment box, use a general sanitizer. agentpage is for pages that agents design.
+If you only need to clean a comment box, use a general sanitizer. pagebyagent is for pages that agents design.
 
 ## How it differs
 
@@ -45,7 +45,7 @@ If you only need to clean a comment box, use a general sanitizer. agentpage is f
 
 ## Used in
 
-agentpage was extracted from a real product where users' agents publish custom pages, and is now being rolled out across the author's other apps that accept agent-designed pages (listings, profiles, landing pages, pop-ups). Each app supplies its own spec and storage adapter and shares the sanitizer, renderer, edit protocol and MCP tools. It is early: the API is still moving, so pin a version.
+pagebyagent was extracted from a real product where users' agents publish custom pages, and is now being rolled out across the author's other apps that accept agent-designed pages (listings, profiles, landing pages, pop-ups). Each app supplies its own spec and storage adapter and shares the sanitizer, renderer, edit protocol and MCP tools. It is early: the API is still moving, so pin a version.
 
 ## How it fits together
 
@@ -61,31 +61,31 @@ The agent calls the guide, previews a draft, reads the diagnostics, edits, and p
 
 ## What belongs here, and what stays in your app
 
-agentpage knows how to check, draw and edit a page. It knows nothing about any app that uses it: no app's names, prices, contact forms, old attribute names or link rules. Before adding something, ask whether an app you have never heard of would use it. If not, it goes in your app, through what the spec already offers:
+pagebyagent knows how to check, draw and edit a page. It knows nothing about any app that uses it: no app's names, prices, contact forms, old attribute names or link rules. Before adding something, ask whether an app you have never heard of would use it. If not, it goes in your app, through what the spec already offers:
 
 - **Your own live parts:** `slots`, filled in by your `resolveSlots`.
 - **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse); say what it does in `links.description`, so the agent reads it in the guide.
 - **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser.
 - **Your own names:** `behaviourPrefix`, `slotTag`, `iconTag` and a `tag` per slot.
-- **Pages written before you used agentpage:** rewrite them once when you move over.
+- **Pages written before you used pagebyagent:** rewrite them once when you move over.
 
 ## Modules
 
 Core:
 
-- `agentpage/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
-- `agentpage/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
-- `agentpage/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
-- `agentpage/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
-- `agentpage/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
-- `agentpage/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
+- `pagebyagent/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
+- `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
+- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
+- `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
+- `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
+- `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
 
 Optional:
 
-- `agentpage/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
+- `pagebyagent/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
 - `scenes` in the spec: 3D scenes in real three.js code, sandboxed. See [3D scenes](#3d-scenes).
-- `agentpage/assets`: curated font and icon manifests, `copyAssets()` and the `agentpage copy-assets` CLI.
-- `agentpage/i18n/nl`: Dutch diagnostics (English is built in).
+- `pagebyagent/assets`: curated font and icon manifests, `copyAssets()` and the `pagebyagent copy-assets` CLI.
+- `pagebyagent/i18n/nl`: Dutch diagnostics (English is built in).
 
 Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
 
@@ -100,7 +100,7 @@ const app = createDesignMcpApp(spec, adapter, {
     deployId, // changes with every deploy, because chat apps keep the viewer
     title: "Your app",
     resourceDomains: ["https://your-app.example"], // where images and fonts come from
-    behaviourScripts: () => readBundles(), // contents of the js/ files from `agentpage copy-assets`
+    behaviourScripts: () => readBundles(), // contents of the js/ files from `pagebyagent copy-assets`
   },
 });
 app.register(mcpServer, getCaller);
@@ -122,7 +122,7 @@ Approve publishes that exact preview after a second click, through your publish 
 
 ### Icons
 
-Run `agentpage copy-assets --icons=lucide --icon-names=icon-names.json`, then:
+Run `pagebyagent copy-assets --icons=lucide --icon-names=icon-names.json`, then:
 
 - `icons.hasIcon: createIconCheck(names)` in the spec refuses icons that don't exist, with a reason. `names` is that JSON file.
 - `loadIcons: createIconLoader(fetchAsset)` in the render options loads the icons a page uses. `resolveSlots` gets the matching `renderIcon` as `(uses, ctx, { renderIcon })`, for `renderTemplate()`.
@@ -142,7 +142,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 To turn it on:
 
 1. Add `scenes: true` to `definePageSpec()`, or `scenes: { files: { validateSrc } }` to also take models (.glb), environment maps and other files. Images, audio and video follow your `media` rules.
-2. Run `agentpage copy-assets --out=public --three`. It adds `js/agentpage-scene.js` and `js/scene/`: three.js with its addons, about 7 MB in about 500 files. A visitor only loads the modules a scene imports, and only when they get near it.
+2. Run `pagebyagent copy-assets --out=public --three`. It adds `js/agentpage-scene.js` and `js/scene/`: three.js with its addons, about 7 MB in about 500 files. A visitor only loads the modules a scene imports, and only when they get near it.
 3. If you write script tags yourself instead of with `behaviourScripts()`, load `agentpage-scene.js` when `usedBundles` has `scene`.
 4. For the preview in the chat, set `viewer.sceneBaseUrl` to the public address of `js/scene/` and add `agentpage-scene.js` to `behaviourScripts`.
 
@@ -163,17 +163,26 @@ After updating `three`, run `pnpm build:scene` and commit `src/scene/modules.ts`
 
 ## Install
 
-agentpage is installed from GitHub, not from the npm registry. The `release` branch holds the built package, so installing needs no build step:
-
 ```bash
-npm install github:vinchtech/agentpage#release
+npm install pagebyagent
 ```
 
-Your lockfile pins the exact commit. To pick up a newer release, run `npm update agentpage` (or `pnpm update agentpage`).
+Before 0.7.0 this package was called `agentpage` and was installed from GitHub. To move an app over:
+
+1. Run `npm uninstall agentpage`, then `npm install pagebyagent`.
+2. Change `agentpage` to `pagebyagent` in your imports, and in scripts that run `agentpage copy-assets` (the old command still works).
+
+The names in the browser stay as they are: `data-agentpage`, `window.__agentpage` and the `agentpage-*.js` files.
+
+The `release` branch also holds the built package, for installing from GitHub: `npm install github:vinchtech/agentpage#release`.
 
 ## Releasing
 
-After committing a change on `main`, run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch. Then, in each app that uses agentpage, run `npm update agentpage` (or `pnpm update agentpage`), check it, and commit the lockfile. Apps on other machines do the same there; they need nothing from this checkout.
+After committing a change on `main` with a new version in `package.json`:
+
+1. Run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch.
+2. Run `npm publish`. It tests and builds again, and puts the package on npm.
+3. In each app that uses it, run `npm update pagebyagent` (or `pnpm update pagebyagent`), check it, and commit the lockfile.
 
 ## Development
 
@@ -186,7 +195,7 @@ pnpm playground
 
 ### Playground
 
-`pnpm playground` builds agentpage and starts a made-up site at `http://localhost:4400` that uses it as an app would. It has no brand, keeps everything in memory, and is not part of the released package.
+`pnpm playground` builds pagebyagent and starts a made-up site at `http://localhost:4400` that uses it as an app would. It has no brand, keeps everything in memory, and is not part of the released package.
 
 - **Pages** and **Editor**: change a page's HTML and CSS and see the result and the diagnostics as you type.
 - **Mock chat**: the `ui://` viewer in a chat column, with switches for full screen, acting on the page (approve, ask for changes), limited height, narrow and dark.

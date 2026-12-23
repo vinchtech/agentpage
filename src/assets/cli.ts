@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CLI: agentpage copy-assets --out=<dir> [--behaviours=all|core,media] [--three] [--fonts=all|inter,dm-sans] [--icons=all|lucide,tabler] [--icon-names=<file.json>] [--font-base-path=/fonts] [--node-modules=<dir>]
+// CLI: pagebyagent copy-assets --out=<dir> [--behaviours=all|core,media] [--three] [--fonts=all|inter,dm-sans] [--icons=all|lucide,tabler] [--icon-names=<file.json>] [--font-base-path=/fonts] [--node-modules=<dir>]
 import { BEHAVIOUR_BUNDLES, type BehaviourBundle } from "../behaviours/manifest.js";
 import { copyAssets } from "./copy.js";
 import { CURATED_ICON_SETS } from "./icons.js";
@@ -17,7 +17,7 @@ function parseArgs(argv: string[]): Record<string, string> {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command !== "copy-assets") {
-  console.error("Usage: agentpage copy-assets --out=<dir> [--behaviours=all|core,media,motion,showcase] [--three] [--fonts=all|inter,dm-sans] [--icons=all|lucide,tabler] [--icon-names=<file.json>] [--font-base-path=/fonts] [--node-modules=<dir>]");
+  console.error("Usage: pagebyagent copy-assets --out=<dir> [--behaviours=all|core,media,motion,showcase] [--three] [--fonts=all|inter,dm-sans] [--icons=all|lucide,tabler] [--icon-names=<file.json>] [--font-base-path=/fonts] [--node-modules=<dir>]");
   process.exit(1);
 }
 

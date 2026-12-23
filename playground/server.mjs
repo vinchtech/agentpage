@@ -1,4 +1,4 @@
-// The playground: a neutral site around agentpage. `pnpm playground` builds agentpage and starts this.
+// The playground: a neutral site around pagebyagent. `pnpm playground` builds pagebyagent and starts this.
 // PORT (default 4400), HOST (default 127.0.0.1) and PUBLIC_URL (the address you open it at) can be set.
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -6,11 +6,11 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidation } from "@modelcontextprotocol/node";
 import { McpServer } from "@modelcontextprotocol/server";
-import { copyAssets } from "agentpage/assets";
-import { BEHAVIOUR_BUNDLES, BEHAVIOUR_CATALOG } from "agentpage/behaviours/manifest";
-import { behaviourScripts } from "agentpage/render";
-import { AGENT_PAGES_PATH, agentPageMeta, buildAgentPagesManifest } from "agentpage/standard";
-import { formatIssues } from "agentpage";
+import { copyAssets } from "pagebyagent/assets";
+import { BEHAVIOUR_BUNDLES, BEHAVIOUR_CATALOG } from "pagebyagent/behaviours/manifest";
+import { behaviourScripts } from "pagebyagent/render";
+import { AGENT_PAGES_PATH, agentPageMeta, buildAgentPagesManifest } from "pagebyagent/standard";
+import { formatIssues } from "pagebyagent";
 import { createHost } from "./host.mjs";
 import { mediaFile } from "./media.mjs";
 import { modelFile } from "./model.mjs";
@@ -49,7 +49,7 @@ function layout({ title, path = "", body, head = "", foot = true }) {
 <body>
 <header class="top"><strong><a href="/">Example Host</a></strong><nav>${nav}</nav></header>
 ${body}
-${foot ? `<footer class="foot">A made-up site for trying agentpage. Nothing here is saved. <a href="/report">Report a page</a></footer>` : ""}
+${foot ? `<footer class="foot">A made-up site for trying pagebyagent. Nothing here is saved. <a href="/report">Report a page</a></footer>` : ""}
 </body></html>`;
 }
 
@@ -152,7 +152,7 @@ async function guidePage() {
 }
 
 function mcpServer() {
-  const server = new McpServer({ name: "example-host", version: "1.0.0" }, { instructions: "A made-up site for trying agentpage. Read the design guide first, then preview, then publish." });
+  const server = new McpServer({ name: "example-host", version: "1.0.0" }, { instructions: "A made-up site for trying pagebyagent. Read the design guide first, then preview, then publish." });
   host.register(server, () => caller, (err, name) => console.error(name, err));
   return server;
 }

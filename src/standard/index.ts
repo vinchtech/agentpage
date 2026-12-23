@@ -64,6 +64,6 @@ export function buildAgentPagesManifest(input: AgentPagesManifestInput): AgentPa
     report: address("report"),
     ...(input.mcp !== undefined ? { mcp: address("mcp") } : {}),
     ...(input.pages !== undefined ? { pages: address("pages") } : {}),
-    implementation: "agentpage",
+    implementation: "pagebyagent",
   };
 }
