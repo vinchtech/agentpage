@@ -77,7 +77,7 @@ export function examplePage({ slug, name, alt, fonts }: Example): string {
 <meta name="robots" content="noindex">
 <meta property="og:image" content="https://madebyagent.page/examples/${slug}.jpg">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<style>${raw(faces)}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#c6c6c6;color:#000;font:16px/1.4 Arial,Helvetica,sans-serif}nav{display:flex;flex-wrap:wrap;gap:0 24px;align-items:center;justify-content:space-between;padding:6px 20px;border-bottom:1px solid #000}nav a{color:inherit;font-weight:700;padding:8px 0;text-underline-offset:3px}nav:target{background:#000;color:#fff}:focus-visible{outline:4px solid;outline-offset:-4px}main{flex:1;min-height:420px;position:relative}main>div{position:absolute;inset:0}</style>
+<style>${raw(faces)}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#c6c6c6;color:#000;font:16px/1.4 Arial,Helvetica,sans-serif}nav{display:flex;flex-wrap:wrap;gap:0 24px;align-items:center;justify-content:space-between;padding:6px 20px;border-bottom:1px solid #000}nav a{color:inherit;font-weight:700;padding:8px 0;text-underline-offset:3px}nav:target{background:#000;color:#fff}:focus-visible{outline:4px solid;outline-offset:-4px}@media(prefers-color-scheme:dark){nav{background:#2a2a2a;color:#dedede;border-color:#dedede}nav:target{background:#dedede;color:#000}}main{flex:1;min-height:420px;position:relative}main>div{position:absolute;inset:0}</style>
 </head>
 <body>
 <nav id="made-up" aria-label="About this example"><span>This place is made up. The page is real.</span><a href="/examples">All examples</a></nav>

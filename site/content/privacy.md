@@ -8,6 +8,8 @@ This site has no accounts, no cookies, no ads and no visitor statistics.
 
 The site runs at Cloudflare. To send you a page, and to stop attacks, Cloudflare handles your IP address and what your browser sends along. We don’t keep a list of visitors.
 
+If you switch between dark and light mode, your browser remembers it. We don’t get to see it.
+
 Your IP address is also used to count checks, so one visitor can’t start hundreds of them. That count is gone after a minute.
 
 ## When you search

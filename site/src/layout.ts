@@ -32,6 +32,7 @@ ${page.hidden ? html`<meta name="robots" content="noindex">` : html`<link rel="c
 <meta property="og:image" content="${SITE}/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/style.css">
 ${page.markdown && html`<link rel="alternate" type="text/markdown" href="${page.markdown}">`}
 <script src="/site.js" defer></script>
@@ -44,6 +45,7 @@ ${page.markdown && html`<link rel="alternate" type="text/markdown" href="${page.
 <form class="search" action="/search" role="search"><label for="q">Search</label><input id="q" type="search" name="q" value="${page.search ?? ""}"></form>
 <a class="cell" href="/standard/versions">Version 0.1, draft</a>
 <a class="cell" href="${REPO}">GitHub</a>
+<button class="cell theme" type="button"><span class="to-dark">Dark mode</span><span class="to-light">Light mode</span></button>
 </div>
 <nav class="tabs" aria-label="Main">${TABS.map(([name, href]) => html`<a href="${href}"${page.tab === name && raw(' aria-current="true"')}>${name}</a>`)}</nav>
 </header>

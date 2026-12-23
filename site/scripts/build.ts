@@ -291,7 +291,7 @@ write("/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="ht
 // ---------- Files
 
 cpSync(`${root}assets`, out, { recursive: true });
-for (const file of ["style.css", "site.js"]) cpSync(`${root}src/${file}`, `${out}/${file}`);
+for (const file of ["style.css", "site.js", "theme.js"]) cpSync(`${root}src/${file}`, `${out}/${file}`);
 mkdirSync(`${out}/fonts`);
 for (const file of fontFiles) cpSync(`${root}../film/fonts/${file}`, `${out}/fonts/${file}`);
 cpSync(`${root}../film/fonts/LICENSES.txt`, `${out}/fonts/LICENSES.txt`);
