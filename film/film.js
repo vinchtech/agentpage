@@ -1,5 +1,6 @@
 // The film. `show(t)` draws the picture at t seconds and depends on nothing else, so it plays live and renders frame by frame.
-import { createForm, clamp, lerp, FIELDS } from "./form.js";
+import { createForm, FIELDS } from "./form.js";
+import { back, between, clamp, go, io, keepBreaks, lerp, mix, out3, out5, play, show_ } from "./lib/stage.js";
 import { BASE, PAGES, SOURCE } from "./pages.js";
 import { T, BEAT, LENGTH, POP, popAt, CUT, cutAt, CAPTIONS, typing, typedAt } from "./timeline.js";
 
@@ -13,19 +14,6 @@ const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), bar = $("#bar"), bland = $("#bland"), chat = $("#chat"), desk = $("#desk"), ask = $("#ask"), gallery = $("#gallery"), cursor = $("#cursor"), end = $("#end");
 stage.style.setProperty("--w", `${W}px`);
 stage.style.setProperty("--h", `${H}px`);
-
-const out3 = (k) => 1 - (1 - clamp(k)) ** 3;
-const out5 = (k) => 1 - (1 - clamp(k)) ** 5;
-const io = (k) => { k = clamp(k); return k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; };
-const back = (k) => { k = clamp(k); return 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2; };
-const go = (t, at, d) => clamp((t - at) / d);
-const between = (t, a, b) => t >= a && t < b;
-const show_ = (el, on) => { el.style.visibility = on ? "visible" : "hidden"; };
-const mix = (a, b, k) => {
-  const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-  const [x, y] = [p(a), p(b)];
-  return `rgb(${x.map((v, i) => Math.round(lerp(v, y[i], k))).join(",")})`;
-};
 
 const form = createForm(world, tall);
 const box = (id) => form.boxes.get(id);
@@ -167,19 +155,6 @@ const lines = CAPTIONS.map(([at, words], i) => {
   return { at, until: CAPTIONS[i + 1]?.[0] ?? LENGTH + 1, el, full: (at >= T.butNow && at < T.chat) || at === T.pages, words };
 });
 const pad = tall ? 64 : 60;
-/** Fixes the line breaks, so the words stay put while the letters get wider. */
-function keepBreaks(el) {
-  const words = el.textContent.split(" "), node = el.firstChild, range = document.createRange();
-  let at = 0, top = null, out = "";
-  for (const w of words) {
-    range.setStart(node, at); range.setEnd(node, at + w.length);
-    const y = range.getBoundingClientRect().top;
-    out += top === null ? w : Math.abs(y - top) > 20 ? `\n${w}` : ` ${w}`;
-    top = y; at += w.length + 1;
-  }
-  el.textContent = out;
-  el.style.whiteSpace = "pre";
-}
 function sizeLines() {
   for (const l of lines) {
     if (!l.words) continue;
@@ -407,38 +382,6 @@ async function start() {
   if (tall) chat.firstElementChild.style.minHeight = "5.4em";
   chatSize.h = chat.offsetHeight;
   chat.style.top = `${(VIEW - chatSize.h) / 2}px`;
-
-  if (params.has("render")) {
-    document.documentElement.className = "render";
-    show(0);
-    window.show = show;
-    window.ready = true;
-    return;
-  }
-  const sound = $("#sound"), play = $("#play"), seek = $("#seek");
-  // Loaded whole, so moving through the film also works on a server that can't send part of a file.
-  sound.src = URL.createObjectURL(await (await fetch("sound.m4a")).blob());
-  const place = () => {
-    const room = innerHeight - $("#controls").offsetHeight, s = Math.min(innerWidth / W, room / H);
-    stage.style.transform = `translate(${(innerWidth - W * s) / 2}px,${(room - H * s) / 2}px) scale(${s})`;
-  };
-  addEventListener("resize", place);
-  place();
-  const toggle = () => (sound.paused ? sound.play() : sound.pause());
-  play.onclick = stage.onclick = toggle;
-  sound.onplay = () => (play.textContent = "Pause");
-  sound.onpause = () => (play.textContent = "Play");
-  seek.oninput = () => { sound.currentTime = +seek.value; };
-  // The sound's own clock moves in jumps, so the picture runs on the screen's clock and is pulled back when they differ.
-  let t = 0, before = performance.now();
-  const frame = (now) => {
-    t = sound.paused ? sound.currentTime : t + (now - before) / 1000;
-    if (Math.abs(t - sound.currentTime) > 0.06) t = sound.currentTime;
-    before = now;
-    if (document.activeElement !== seek || !sound.paused) seek.value = t;
-    show(t);
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
+  await play({ show, size: [W, H] });
 }
 start();

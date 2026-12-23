@@ -1,4 +1,4 @@
-// Renders the film to MP4: node render.mjs [--tall] [--fps=60] [--workers=6] [--at=1,2.5 (stills only)] [--out=folder]
+// Renders the film to MP4: node render.mjs [--film=directory] [--tall] [--fps=60] [--workers=6] [--at=1,2.5 (stills only)] [--out=folder]
 // Needs ffmpeg, and Playwright's Chromium (`npm i --no-save playwright && npx playwright install chromium-headless-shell`).
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -6,12 +6,13 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LENGTH } from "./timeline.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}`))?.split("=")[1];
 const tall = process.argv.includes("--tall");
 const fps = Number(arg("fps") ?? 60);
+const film = arg("film") ? `${arg("film")}/` : "";
+const { LENGTH } = await import(`./${film}timeline.js`);
 const out = arg("out") ?? join(here, "out");
 const { chromium } = createRequire(join(process.env.PLAYWRIGHT_DIR ?? here, "x.js"))("playwright");
 mkdirSync(out, { recursive: true });
@@ -28,19 +29,19 @@ const [width, height] = tall ? [1080, 1920] : [1920, 1080];
 async function open() {
   const page = await browser.newPage({ viewport: { width, height } });
   page.on("pageerror", (e) => { console.error(e); process.exit(1); });
-  await page.goto(`http://127.0.0.1:${server.address().port}/?render${tall ? "&tall" : ""}`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/${film}?render${tall ? "&tall" : ""}`);
   await page.waitForFunction("window.ready");
   return page;
 }
 const shot = async (page, t, options) => { await page.evaluate((x) => window.show(x), t); return page.screenshot(options); };
-const name = tall ? "agent-pages-tall" : "agent-pages-wide";
+const name = `${film ? arg("film") : "agent-pages"}-${tall ? "tall" : "wide"}`;
 
 if (arg("at")) {
   const page = await open();
   for (const t of arg("at").split(",")) writeFileSync(join(out, `${tall ? "tall" : "wide"}-${t.padStart(5, "0")}.png`), await shot(page, Number(t), { type: "png" }));
 } else {
   const total = Math.round(LENGTH * fps);
-  const ffmpeg = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-", "-i", join(here, "sound.m4a"),
+  const ffmpeg = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-", "-i", join(here, film, "sound.m4a"),
     "-vf", "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
     "-c:a", "copy", "-t", String(LENGTH), "-movflags", "+faststart", join(out, `${name}.mp4`)], { stdio: ["pipe", "inherit", "inherit"] });
   const pages = await Promise.all(Array.from({ length: Number(arg("workers") ?? 6) }, open));
