@@ -1,0 +1,297 @@
+// Makes every page that is the same for everyone into public/, and the search index the Worker reads. The Worker
+// (src/index.ts) makes the rest: check, directory and search results.
+
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { SOURCE } from "../../film/pages.js";
+import { html, raw } from "../src/html.ts";
+import { button, h2, layout, reading, requirement as at, title } from "../src/layout.ts";
+import { MENUS, SITE, TABS, V, type Tab } from "../src/menu.ts";
+import { home } from "../src/pages/home.ts";
+import type { Entry } from "../src/pages/search.ts";
+import { examplePage, examples, fontFiles } from "./examples.ts";
+import { forReaders, inline, toHtml, toText } from "./markdown.ts";
+import * as standard from "./standard.ts";
+import type { Case, Requirement } from "./standard.ts";
+
+const root = `${import.meta.dirname}/../`;
+const out = `${root}public`;
+rmSync(out, { recursive: true, force: true });
+
+const entries: Entry[] = [];
+const paths: string[] = [];
+const write = (path: string, content: string) => {
+  mkdirSync(dirname(out + path), { recursive: true });
+  writeFileSync(out + path, content);
+};
+const fileOf = (path: string) => (path === "/" ? "/index" : path);
+const page = (path: string, content: string) => {
+  paths.push(path);
+  write(`${fileOf(path)}.html`, content);
+};
+
+/** A page to read, with its Markdown version and its place in the search. */
+function read(path: string, tab: Tab | undefined, name: string, description: string, markdown: string, extra: { here?: string; html?: string; where?: string } = {}) {
+  const text = extra.html ?? toHtml(markdown);
+  const md = `${path}.md`;
+  write(md, `# ${name}\n\n${forReaders(markdown, SITE)}`);
+  page(path, reading({ title: name, description, path, ...(tab ? { tab } : {}), markdown: md, text: raw(finish(text)), ...(extra.here ? { here: extra.here } : {}) }));
+  entries.push({ path, title: name, where: extra.where ?? tab ?? "", description, text: toText(text).slice(0, 6000) });
+}
+
+/** Small things that Markdown can't say. */
+const finish = (text: string): string =>
+  text
+    .replace(/<li><input checked="" disabled="" type="checkbox"> ?/g, '<li class="done">Done: ')
+    .replace(/<li><input disabled="" type="checkbox"> ?/g, "<li>")
+    .replace(/<div class="install"><div class="code"><pre[^>]*><code>(.*?)<\/code><\/pre><\/div><\/div>/, '<div class="code copy"><pre id="install"><code>$1</code></pre><button class="button first" type="button" data-copy="#install" hidden>Copy</button></div>');
+
+/** Numbers of requirements in running text become links. Not inside tags, links and code. */
+const numbers = (text: string, self = ""): string => {
+  const known = new Set(standard.requirements.map((r) => r.id));
+  let off = 0;
+  return text.split(/(<[^>]+>)/).map((piece) => {
+    if (piece.startsWith("<")) {
+      if (/^<(a|code|pre|h\d)\b/.test(piece)) off++;
+      if (/^<\/(a|code|pre|h\d)>/.test(piece)) off--;
+      return piece;
+    }
+    return off ? piece : piece.replace(/\b([PHAI]\d+|7\.\d)\b/g, (id) => (known.has(id) && id !== self ? `<a href="${at(id)}">${id}</a>` : id));
+  }).join("");
+};
+
+const own = (path: string) => {
+  const markdown = readFileSync(`${root}content/${path}.md`, "utf8");
+  const [, name, description] = /^# (.+)\n<!-- (.+) -->\n/.exec(markdown) ?? [];
+  if (!name || !description) throw new Error(`content/${path}.md needs a title and a description.`);
+  return { name, description, markdown: markdown.split("\n").slice(2).join("\n").trim() };
+};
+
+// ---------- Home and examples
+
+const problem = SOURCE.problem as { line: number; message: string };
+const pictured = ["swim", "honey", "synth", "garden", "herring", "taco"].map((s) => examples.find((e) => e.slug === s)!);
+page("/", home({ html: SOURCE.html, fixed: SOURCE.fixed, css: SOURCE.css, problem }, pictured));
+
+page("/examples", layout({
+  title: "Examples",
+  description: "Sixteen made-up places with real agent pages. Open them, and see what an agent can design when it doesn’t get a template.",
+  path: "/examples",
+  tab: "Learn",
+  body: html`${title("Examples")}
+<main id="main"><div class="intro"><p>Sixteen places that don’t exist, with pages that do. An agent designed them for our films, and every one passed the check of pagebyagent. They aren’t in the directory.</p>${button("/learn", "What is an agent page?")}</div>
+<div class="edge min-400"><div>${examples.map((e) => html`<a class="card" href="/examples/${e.slug}"><img src="/examples/${e.slug}.jpg" width="1200" height="750" loading="lazy" alt="${e.alt}"><span class="under"><b>${e.name}</b><span>Example</span></span></a>`)}</div></div></main>`,
+}));
+entries.push({ path: "/examples", title: "Examples", where: "Learn", description: "Sixteen made-up places with real agent pages.", text: examples.map((e) => `${e.name} ${e.alt}`).join(" ") });
+for (const e of examples) write(`/examples/${e.slug}.html`, examplePage(e));
+
+// ---------- Pages from content/
+
+for (const [folder, tab] of [["learn", "Learn"], ["build", "Build"], ["community", "Community"]] as const) {
+  for (const file of readdirSync(`${root}content/${folder}`)) {
+    const name = file.replace(/\.md$/, "");
+    const p = own(`${folder}/${name}`);
+    read(name === "index" ? `/${folder}` : `/${folder}/${name}`, tab, p.name, p.description, p.markdown);
+  }
+}
+const privacy = own("privacy");
+read("/privacy", undefined, privacy.name, privacy.description, privacy.markdown, { where: "This site" });
+
+// ---------- The standard
+
+const notes = new Map(readFileSync(`${root}content/requirements.md`, "utf8").split(/^## /m).slice(1).map((s) => [s.slice(0, s.indexOf("\n")).trim(), s.slice(s.indexOf("\n")).trim()]));
+for (const r of standard.requirements) if (!notes.has(r.id)) throw new Error(`content/requirements.md says nothing about ${r.id}.`);
+for (const id of notes.keys()) if (!standard.requirements.some((r) => r.id === id)) throw new Error(`content/requirements.md is about ${id}, which the standard doesn't have.`);
+
+const count = (n: number) => (n ? `${n} test${n > 1 ? "s" : ""}` : "Check by hand");
+const mustOf = (r: Requirement) => (r.must ? "must" : "should");
+const rule = (r: Requirement) =>
+  html`<article class="rule ${mustOf(r)}${r.tests.length > 0 && " tested"}" id="${r.id}"><a href="${at(r.id)}" aria-label="${r.id}, ${r.title}">${r.id}</a><div><div class="head"><h3>${raw(inline(r.title))}</h3><span>${count(r.tests.length)}</span></div>${raw(numbers(toHtml(r.text), r.id))}</div></article>`.value;
+
+const abouts: Record<string, [name: string, description: string, lead: string]> = {
+  page: ["The page", "What a page designed by an agent must be: P1 to P7 of the Agent Page Standard.", "What every agent page must be, whoever made it and wherever it is. A page follows the standard when it meets every MUST here."],
+  host: ["The host", "What a site that publishes agent pages must do: H1 to H26 of the Agent Page Standard.", "The host is the site that checks, stores and serves the page. It follows the standard when it meets every MUST here and in the parts on talking and marks, and passes the tests."],
+  agent: ["The agent", "How an agent must behave when it designs a page for a person: A1 to A7 of the Agent Page Standard.", "How an agent behaves when it designs a page for its person. An agent follows the standard when it meets every MUST here."],
+  talk: ["How they talk", "The five operations between an agent and a site, and what every answer looks like: I1 to I3.", ""],
+  marks: ["Marks and lists", "The tag on each page, the label for the words, the file for the site, and the list for directories: 7.1 to 7.4.", "How others can tell that a page is an agent page, who wrote its words, and which pages may be listed."],
+};
+
+for (const part of standard.parts) {
+  const [name, description, lead] = abouts[part.name]!;
+  const groups: { name: string; rules: string }[] = [];
+  let body = lead ? `<div class="lead"><p>${lead}</p></div>` : "";
+  let current: { name: string; rules: string } | undefined;
+  const close = () => {
+    if (!current) return;
+    groups.push(current);
+    body += html`<section class="rules">${current.name && h2(current.name)}<div>${raw(current.rules)}</div></section>`.value;
+    current = undefined;
+  };
+  if (part.name === "host") {
+    const pick = (id: string, label: string, on = false) => html`<label><input type="radio" name="show" id="show-${id}"${on && raw(" checked")}>${label}</label>`;
+    body += html`<fieldset class="choose"><legend>Show</legend>${pick("all", "All", true)}${pick("must", "Every MUST")}${pick("should", "Only SHOULD")}${pick("tests", "With tests")}</fieldset>`.value;
+  }
+  for (const block of part.blocks) {
+    if (block.kind === "group") {
+      close();
+      current = { name: block.name, rules: "" };
+    } else if (block.kind === "text") {
+      close();
+      body += numbers(toHtml(block.text));
+    } else if (part.name === "marks") {
+      const r = block.requirement;
+      body += `<h2 id="${r.id}"><a href="${at(r.id)}">${r.id}</a> ${inline(r.title)}</h2>${numbers(toHtml(r.text), r.id)}`;
+    } else {
+      current ??= { name: "", rules: "" };
+      current.rules += rule(block.requirement);
+    }
+  }
+  close();
+  const markdown = [lead, ...part.blocks.map((b) => (b.kind === "text" ? b.text : b.kind === "group" ? `## ${b.name}` : `**${b.requirement.id}. ${b.requirement.title}.** ${b.requirement.text}`))].filter(Boolean).join("\n\n");
+  read(`${V}/${part.name}`, "Standard", name, description, markdown, { html: body });
+}
+
+const EXPECT = { accept: "Accept", refuse: "Refuse", report: "Refuse or warn" } as const;
+const NAMES: Record<string, string> = {
+  "protected-missing": "The part is left out",
+  "protected-display": "Hidden with display",
+  "protected-opacity": "Made invisible",
+  "protected-variable": "Hidden through a variable",
+  "protected-clicks": "Can’t be clicked",
+  "protected-hidden-element": "Inside a hidden element",
+  "protected-closed-fold": "Inside a closed fold",
+};
+const readable = (id: string) => NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, " ").replace(/\b(css|svg|url|html|src)\b/gi, (w) => (w === "src" ? w : w.toUpperCase()));
+const short = (text: string) => (text.length > 700 ? `${text.slice(0, 160)} … (${text.length.toLocaleString("en")} characters in all)` : text);
+const testCard = (c: Case, tag = "h3") =>
+  `<article class="case" id="${c.id}"><div class="head"><${tag}>${readable(c.id)}</${tag}><span class="${c.expect}">${EXPECT[c.expect]}</span></div>${html`<pre tabindex="0"><code>${short(c.html)}</code></pre>${c.css && html`<pre tabindex="0"><code>${short(c.css)}</code></pre>`}`.value}</article>`;
+const placeholder = "`{{contact}}` is where the site puts its protected part.";
+
+standard.requirements.forEach((r, i) => {
+  const [before, after] = [standard.requirements[i - 1], standard.requirements[i + 1]];
+  const name = `${r.id}. ${r.title.replace(/[`*]/g, "")}`;
+  const say = r.tests.length === 1 ? "There is one test for this." : `There are ${r.tests.length} tests for this.`;
+  const needsNote = r.tests.some((c) => (c.html + (c.css ?? "")).includes("{{contact"));
+  const none = "There is no test page for this. Somebody has to look at it.";
+  const nav = `<nav class="buttons apart" aria-label="Before and after">${before ? button(at(before.id), `${before.id}. ${before.title.replace(/[`*]/g, "")}`) : "<span></span>"}${after ? button(at(after.id), `${after.id}. ${after.title.replace(/[`*]/g, "")}`) : ""}</nav>`;
+  const body = [
+    `<div class="box">${numbers(toHtml(r.text), r.id)}</div>`,
+    h2("What it means"), toHtml(notes.get(r.id)!),
+    h2("Tests"), toHtml(r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none),
+    r.tests.length ? `<div class="grid">${r.tests.map((c) => testCard(c)).join("")}</div>` : "",
+    nav,
+  ].join("\n");
+  const markdown = [r.text, "## What it means", notes.get(r.id)!, "## Tests", r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none, ...r.tests.map((c) => `### ${readable(c.id)} (${EXPECT[c.expect].toLowerCase()})\n\n\`\`\`html\n${short(c.html)}\n\`\`\`${c.css ? `\n\n\`\`\`css\n${short(c.css)}\n\`\`\`` : ""}`)].join("\n\n");
+  const first = toText(toHtml(r.text)).replace(/\s+/g, " ");
+  read(at(r.id), "Standard", name, first.length > 155 ? `${first.slice(0, 152).replace(/\s+\S*$/, "")}…` : first, markdown, { html: body, here: `${V}/${r.part}` });
+});
+
+/** The standard counts its sections; here each one is a page. */
+const sections = (text: string) =>
+  text.replace(/\bsections? \d(?:(?:, | and )\d)*/g, (all) => all.replace(/\d/g, (n) => {
+    const part = ["page", "host", "agent", "talk", "marks"][Number(n) - 3];
+    return part ? `<a href="${V}/${part}">${n}</a>` : n;
+  }));
+const V1 = "The Agent Page Standard 0.1 says what a page made by an agent, the site that publishes it, and the agent itself must do.";
+const table = standard.parts.map((p) => {
+  const ids = p.blocks.flatMap((b) => (b.kind === "requirement" ? [b.requirement.id] : []));
+  return `| [${abouts[p.name]![0]}](${V}/${p.name}) | ${ids[0]} to ${ids.at(-1)} |`;
+}).join("\n");
+const overview = `${standard.overview}\n\n## All in one file\n\nThe whole standard as one Markdown file, for you or your agent: [whole.md](${V}/whole.md).`.replace("\n\n## Terms", `\n\n## The parts\n\n|  |  |\n| --- | --- |\n${table}\n\n## Terms`);
+read(V, "Standard", "Agent Page Standard", V1, overview, { html: sections(numbers(toHtml(overview))) });
+write(`${V}/whole.md`, forReaders(standard.whole, SITE));
+for (const [name, text] of Object.entries(standard.files)) write(`${V}/${name}`, text);
+
+{
+  const byRule = standard.requirements.filter((r) => r.tests.length);
+  const n = standard.tests.cases.length;
+  const intro = `<!-- .lead -->\n${n} small pages that a site must accept or refuse. They are the same for every language.\n\n${standard.tests.about.map((a) => `- ${a.replace(/(\{\{[\w-]+\}\})/g, "`$1`").replace(/^(expect|absent)\b/, "`$1`").replace(/`expect` (accept): (.+) refuse: (.+) report: (.+)/, "`expect` is `accept`: $2 `refuse`: $3 `report`: $4")}`).join("\n")}\n\n<!-- .buttons -->\n[Get cases.json](${V}/cases.json "button first") [How to run them](/build/tests "button")`;
+  const body = toHtml(intro) + byRule.map((r) => `<h2 id="${r.id}"><a href="${at(r.id)}">${r.id}</a> ${inline(r.title)}</h2><div class="grid">${r.tests.map((c) => testCard(c)).join("")}</div>`).join("\n");
+  const markdown = `${intro}\n\n| Test | Requirement | The site must |\n| --- | --- | --- |\n${byRule.flatMap((r) => r.tests.map((c) => `| ${c.id} | [${r.id}](${at(r.id)}) | ${EXPECT[c.expect].toLowerCase()} |`)).join("\n")}`;
+  read(`${V}/tests`, "Standard", "Tests", `${n} test pages that a site must accept or refuse, for any programming language.`, markdown, { html: body });
+}
+{
+  const markdown = `The answers of the tools, and the file that says a site has agent pages, as JSON Schema.\n\n## Manifest\n\nFor \`/.well-known/agent-pages.json\`, from [7.3](${at("7.3")}). As a file: [manifest.schema.json](${V}/manifest.schema.json).\n\n\`\`\`json manifest.schema.json\n${standard.files["manifest.schema.json"].trim()}\n\`\`\`\n\n## Result\n\nFor the answers of the tools, from [I1](${at("I1")}). As a file: [result.schema.json](${V}/result.schema.json).\n\n\`\`\`json result.schema.json\n${standard.files["result.schema.json"].trim()}\n\`\`\``;
+  read(`${V}/schemas`, "Standard", "Schemas", "JSON Schemas for agent-pages.json and for the answers of the design tools.", markdown);
+}
+const without = (text: string) => text.replace(/^# .+\n+/, "");
+read(`${V}/pagebyagent`, "Standard", "How pagebyagent does", "What the package pagebyagent covers of the Agent Page Standard 0.1, what a site still does itself, and what the check can’t see.", without(standard.report), { html: numbers(toHtml(without(standard.report))) });
+read("/standard/versions", "Standard", "Versions", "What changed in each version of the Agent Page Standard, and what version 1.0 still needs.", standard.versions);
+read("/standard/admin", "Standard", "Admin MCP Standard", "What an admin MCP server must do, and what an app must offer, so the person who runs an app can run it through their agent.", without(standard.admin), { html: toHtml(without(standard.admin)) });
+
+// ---------- For machines
+
+for (const [path, where, description] of [["/directory", "Directory", "Agent pages whose owners asked to be listed."], ["/check", "Check", "Fill in an address and see what a site still has to do for the standard."]] as const)
+  entries.push({ path, title: where === "Check" ? "Check a site or page" : "Directory", where, description, text: "" });
+
+const listOf = (tab: Tab) => entries.filter((e) => e.where === tab && !/\/([A-Z]\d+|7\.\d)$/.test(e.path)).map((e) => `- [${e.title}](${SITE}${e.path}${/^\/(directory|check|examples)$/.test(e.path) ? "" : ".md"}): ${e.description}`).join("\n");
+write("/llms.txt", `# madebyagent.page
+
+> The home of the Agent Page Standard: an open standard for web pages written by people's AI agents. It says what such a page must be, what the site that publishes it must check, and how the agent must behave.
+
+Are you designing a page for your person? Read ${SITE}/learn/agents.md first, then the guide of the site you design for. That guide decides what is allowed there.
+
+Every page on this site is also Markdown: add .md to its address. A requirement has its own address, such as ${SITE}${at("H16")}.md. Search with ${SITE}/search?q=words.
+
+## The standard
+
+- [The whole standard in one file](${SITE}${V}/whole.md)
+${listOf("Standard")}
+- [Tests as data](${SITE}${V}/cases.json)
+- [Schema of agent-pages.json](${SITE}${V}/manifest.schema.json)
+- [Schema of the tools' answers](${SITE}${V}/result.schema.json)
+
+## Learn
+
+${listOf("Learn")}
+
+## Build
+
+${listOf("Build")}
+
+## Directory and check
+
+- [The directory as data](${SITE}/directory.json): every listed page, with its site and who wrote the words
+- Check a site: ${SITE}/check/shops.example.md, with the site you mean in place of shops.example. It gives what to fix, with the requirement each point comes from.
+
+## Community
+
+${listOf("Community")}
+`);
+write("/robots.txt", `User-agent: *\nDisallow: /check/\nDisallow: /search\n\nSitemap: ${SITE}/sitemap.xml\n`);
+write("/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...paths, "/directory", "/check"].map((p) => `<url><loc>${SITE}${p}</loc></url>`).join("\n")}\n</urlset>\n`);
+
+// ---------- Files
+
+cpSync(`${root}assets`, out, { recursive: true });
+for (const file of ["style.css", "site.js"]) cpSync(`${root}src/${file}`, `${out}/${file}`);
+mkdirSync(`${out}/fonts`);
+for (const file of fontFiles) cpSync(`${root}../film/fonts/${file}`, `${out}/fonts/${file}`);
+cpSync(`${root}../film/fonts/LICENSES.txt`, `${out}/fonts/LICENSES.txt`);
+const { HEADERS, EXAMPLE_POLICY } = await import("../src/headers.ts");
+write("/_headers", `/*\n${Object.entries(HEADERS).map(([k, v]) => `  ${k}: ${v}`).join("\n")}\n/examples/*\n  ! content-security-policy\n  content-security-policy: ${EXAMPLE_POLICY}\n/*.md\n  content-type: text/markdown; charset=utf-8\n  access-control-allow-origin: *\n${V}/*.json\n  access-control-allow-origin: *\n/fonts/*\n  cache-control: public, max-age=31536000, immutable\n`);
+
+mkdirSync(`${root}src/generated`, { recursive: true });
+writeFileSync(`${root}src/generated/search.json`, JSON.stringify(entries));
+
+// ---------- Every menu item and every link must lead somewhere
+
+const made = new Set(readdirSync(out, { recursive: true, encoding: "utf8" }).map((f) => `/${f}`));
+const live = [/^\/directory/, /^\/check/, /^\/search/, /^\/standard$/];
+const exists = (path: string) => path === "/" || made.has(`${path}.html`) || (made.has(path) && /\.\w+$/.test(path)) || live.some((l) => l.test(path));
+for (const [name, path] of [...TABS, ...Object.values(MENUS).flatMap((groups) => groups!.flatMap(([, items]) => items))]) if (!exists(path)) throw new Error(`The menu item “${name}” leads nowhere: ${path}`);
+const ids = new Map<string, Set<string>>();
+const idsOf = (file: string) => ids.get(file) ?? ids.set(file, new Set([...readFileSync(out + file, "utf8").matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!))).get(file)!;
+const dead: string[] = [];
+for (const file of made) {
+  if (!file.endsWith(".html")) continue;
+  for (const [, href] of readFileSync(out + file, "utf8").matchAll(/ (?:href|src)="([^"]*)"/g)) {
+    if (/^(https:|data:)/.test(href!)) continue;
+    const [path, hash] = href!.split("#") as [string, string?];
+    const target = path ? path.split("?")[0]! : file.replace(/\.html$/, "").replace(/^\/index$/, "/");
+    if (!exists(target)) dead.push(`${file}: ${href}`);
+    else if (hash && made.has(`${fileOf(target)}.html`) && !idsOf(`${fileOf(target)}.html`).has(hash)) dead.push(`${file}: ${href}`);
+  }
+}
+if (dead.length) throw new Error(`Links that lead nowhere:\n${[...new Set(dead)].join("\n")}`);
+console.log(`${paths.length} pages, ${examples.length} examples, ${entries.length} in the search.`);

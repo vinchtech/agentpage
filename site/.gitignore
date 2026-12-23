@@ -1,0 +1,7 @@
+node_modules/
+public/
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
+.env*
