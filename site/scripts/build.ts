@@ -3,7 +3,11 @@
 
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { dish } from "../../film/directory/art.js";
+import { CAPTIONS as DIRECTORY_CAPTIONS } from "../../film/directory/timeline.js";
 import { SOURCE } from "../../film/pages.js";
+import { CAPTIONS as FORMS_CAPTIONS } from "../../film/timeline.js";
+import { FILMS, player } from "../src/films.ts";
 import { html, raw } from "../src/html.ts";
 import { button, h2, layout, reading, requirement as at, title } from "../src/layout.ts";
 import { MENUS, SITE, TABS, V, type Tab } from "../src/menu.ts";
@@ -70,8 +74,31 @@ const own = (path: string) => {
 // ---------- Home and examples
 
 const problem = SOURCE.problem as { line: number; message: string };
-const pictured = ["swim", "honey", "synth", "garden", "herring", "taco"].map((s) => examples.find((e) => e.slug === s)!);
-page("/", home({ html: SOURCE.html, fixed: SOURCE.fixed, css: SOURCE.css, problem }, pictured));
+// What these four filled in, as in the second film.
+const places = ([
+  ["rosa", "Pizzakade 12, Amsterdam", [["Margherita", 9], ["Diavola", 12], ["Bufala", 14]], "pizza", "slice"],
+  ["sushi", "Stiltegracht 3, Amsterdam", [["Nigiri", 8], ["Maki", 7], ["Omakase", 65]], "sushi", "roll"],
+  ["steak", "Vuurplein 1, Amsterdam", [["Ribeye", 38], ["T-bone", 72], ["Fries", 5]], "steak", "fries"],
+  ["soup", "Lepelstraat 40, Amsterdam", [["Soup", 6], ["Soup, large", 8], ["More soup", 4]], "soup", "soup"],
+] as const).map(([slug, address, menu, ...pics]) => ({ ...examples.find((e) => e.slug === slug)!, address, menu, pictures: pics.map((p) => dish(p)) }));
+page("/", home({ html: SOURCE.html, fixed: SOURCE.fixed, css: SOURCE.css, problem }, places));
+
+// Every word of the films, for who can't hear or see them, and for the search. A caption can be half a sentence.
+const said = (captions: readonly (readonly unknown[])[]) => captions.map((c) => String(c[1])).filter(Boolean).join(" ");
+const films = [
+  { ...FILMS.directory, said: said(DIRECTORY_CAPTIONS) },
+  { ...FILMS.forms, said: said(FORMS_CAPTIONS) },
+];
+const filmsAbout = "What agent pages replace, and why it can happen now. Two short films, with everything that is said in them.";
+page("/films", layout({
+  title: "Films",
+  description: filmsAbout,
+  path: "/films",
+  tab: "Learn",
+  body: html`${title("Films")}
+<div class="films">${films.map((f) => html`<section id="${f.slug}"><div class="over"><div><h2>${f.name}</h2><p>${f.about}</p></div></div>${player(f)}<div class="said"><h3>What is said</h3><p>${f.said}</p></div></section>`)}</div>`,
+}));
+entries.push({ path: "/films", title: "Films", where: "Learn", description: filmsAbout, text: films.map((f) => `${f.name}. ${f.about} ${f.said}`).join(" ") });
 
 page("/examples", layout({
   title: "Examples",
@@ -224,10 +251,10 @@ read("/standard/admin", "Standard", "Admin MCP Standard", "What an admin MCP ser
 for (const [path, where, description] of [["/directory", "Directory", "Agent pages whose owners asked to be listed."], ["/check", "Check", "Fill in an address and see what a site still has to do for the standard."]] as const)
   entries.push({ path, title: where === "Check" ? "Check a site or page" : "Directory", where, description, text: "" });
 
-const listOf = (tab: Tab) => entries.filter((e) => e.where === tab && !/\/([A-Z]\d+|7\.\d)$/.test(e.path)).map((e) => `- [${e.title}](${SITE}${e.path}${/^\/(directory|check|examples)$/.test(e.path) ? "" : ".md"}): ${e.description}`).join("\n");
+const listOf = (tab: Tab) => entries.filter((e) => e.where === tab && !/\/([A-Z]\d+|7\.\d)$/.test(e.path)).map((e) => `- [${e.title}](${SITE}${e.path}${/^\/(directory|check|examples|films)$/.test(e.path) ? "" : ".md"}): ${e.description}`).join("\n");
 write("/llms.txt", `# madebyagent.page
 
-> The home of the Agent Page Standard: an open standard for web pages written by people's AI agents. It says what such a page must be, what the site that publishes it must check, and how the agent must behave.
+> An agent page is a person's page on someone else's site (a profile, a shop, a listing) that their AI agent designed from scratch, instead of the site's template. This is the home of the Agent Page Standard, which says what such a page must be, what the site must check before it goes live, and how the agent must behave.
 
 Are you designing a page for your person? Read ${SITE}/learn/agents.md first, then the guide of the site you design for. That guide decides what is allowed there.
 
@@ -272,7 +299,7 @@ const { HEADERS, EXAMPLE_POLICY } = await import("../src/headers.ts");
 write("/_headers", `/*\n${Object.entries(HEADERS).map(([k, v]) => `  ${k}: ${v}`).join("\n")}\n/examples/*\n  ! content-security-policy\n  content-security-policy: ${EXAMPLE_POLICY}\n/*.md\n  content-type: text/markdown; charset=utf-8\n  access-control-allow-origin: *\n${V}/*.json\n  access-control-allow-origin: *\n/fonts/*\n  cache-control: public, max-age=31536000, immutable\n`);
 
 mkdirSync(`${root}src/generated`, { recursive: true });
-writeFileSync(`${root}src/generated/film.json`, JSON.stringify({ size: statSync(`${root}assets/film.mp4`).size }));
+writeFileSync(`${root}src/generated/films.json`, JSON.stringify(Object.fromEntries(Object.keys(FILMS).map((f) => [`/films/${f}.mp4`, statSync(`${root}assets/films/${f}.mp4`).size]))));
 writeFileSync(`${root}src/generated/search.json`, JSON.stringify(entries));
 
 // ---------- Every menu item and every link must lead somewhere

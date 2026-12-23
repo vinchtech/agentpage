@@ -13,7 +13,7 @@ const whole = () => {
   });
   return new Response(body, { headers: { "content-type": "video/mp4", etag: '"a"' } });
 };
-const ask = (range?: string, more: Record<string, string> = {}) => ranged(new Request("https://madebyagent.page/film.mp4", { headers: { ...(range ? { range } : {}), ...more } }), whole(), 1000);
+const ask = (range?: string, more: Record<string, string> = {}) => ranged(new Request("https://madebyagent.page/films/forms.mp4", { headers: { ...(range ? { range } : {}), ...more } }), whole(), 1000);
 
 test.each([
   ["bytes=0-1", 0, 1],

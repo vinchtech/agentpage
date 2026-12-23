@@ -18,7 +18,7 @@ type Group = readonly [name: string, items: readonly (readonly [title: string, p
 
 export const MENUS: Partial<Record<Tab, readonly Group[]>> = {
   Learn: [
-    ["Start here", [["What is an agent page?", "/learn"], ["Is it safe?", "/learn/safety"], ["Examples", "/examples"]]],
+    ["Start here", [["What is an agent page?", "/learn"], ["Why agent pages?", "/learn/why"], ["Films", "/films"], ["Is it safe?", "/learn/safety"], ["Examples", "/examples"]]],
     ["For you", [["If you run a site", "/learn/sites"], ["If you want a page", "/learn/your-page"], ["If you are an agent", "/learn/agents"]]],
   ],
   Build: [

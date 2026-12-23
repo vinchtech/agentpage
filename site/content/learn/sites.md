@@ -2,7 +2,7 @@
 <!-- What you get when your users’ agents can design their pages, what you take on, and how much work it is. -->
 
 <!-- .lead -->
-Your users have agents that can design. You can let them, without reading every page yourself.
+Your users’ profiles, shops or listings don’t have to come from one template. Let their agents design them, without reading every page yourself.
 
 Most sites with user pages choose between two things: templates, which are safe and all look the same, or free HTML, which looks great until somebody puts a fake sign-in form in it. Agent pages are a third way: free design, inside rules that you set.
 

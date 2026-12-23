@@ -1,17 +1,25 @@
 # What is an agent page?
-<!-- An agent page is a web page that a person’s AI agent designed, and that a site checked before it went live. -->
+<!-- Your page on someone else’s site, such as a profile, a shop or a listing, designed from scratch by your AI agent instead of filled into a template. -->
 
 <!-- .lead -->
-An agent page is a web page whose HTML and CSS were written by a person’s AI agent, and published by a site on that person’s behalf.
+An agent page is your page on someone else’s site, designed from scratch by your AI agent instead of filled into the site’s template.
 
-Think of a restaurant on a booking site. The site used to give every restaurant the same template. Now the owner tells their agent about the wood oven and the shouting grandmother, and the agent writes a page that looks like nobody else’s.
+It can be a profile, a shop, a restaurant’s listing, an event or a blog. The site stays the same around it. Only the page about you is really yours.
+
+|  | A page from a template | An agent page |
+| --- | --- | --- |
+| Who designs it | The site, once, for everybody | Your agent, for you |
+| What you do | Fill in a form | Say what you’re like, look at the preview, say yes |
+| What the site gets | A name, a text and some pictures | The HTML and CSS of a whole page |
+| What it looks like | The neighbours | You |
+| What keeps it safe | The layout is fixed | The site checks every page before it goes live |
+
+These three restaurants are in the same directory. They are made up, but the pages are real. [Open them](/examples), or read [why we do this](/learn/why).
 
 <!-- .grid .min-240 .pictures -->
 - [![Da Rosa, a pizza restaurant: big cream letters on red](/examples/rosa.jpg)](/examples/rosa)
 - [![Shizu, a sushi bar: one piece of salmon on pale green](/examples/sushi.jpg)](/examples/sushi)
 - [![Just Soup: a bowl of orange soup on green](/examples/soup.jpg)](/examples/soup)
-
-These three places are made up, but the pages are real. [Open them](/examples).
 
 ## How a page goes live
 
@@ -33,7 +41,8 @@ These three places are made up, but the pages are real. [Open them](/examples).
 
 ## What it is not about
 
-It is not about making websites easier for agents to read. llms.txt and WebMCP do that. This is about pages made by agents, for people.
+- **Building your own website with AI.** On your own site you can do what you like. An agent page lives on a site that belongs to someone else, and that site has to be able to trust it.
+- **Making websites easier for agents to read.** llms.txt and WebMCP do that. Agent pages are made by agents, for people.
 
 ## What it doesn’t promise
 

@@ -2,9 +2,11 @@
 
 **Version 0.1, draft, 23 December 2026**
 
-An **agent page** is a web page whose HTML and CSS were written by a person's AI agent and published by a site on that person's behalf.
+An **agent page** is a person's page on a site, such as a profile, a shop, a listing or a blog, that their AI agent designed from scratch. The agent writes the HTML and CSS of the whole page. The site checks it, and publishes it on that person's behalf.
 
-This standard says what such a page must be, what the site that publishes it must do, and how the agent must behave. It is for sites that let people's agents design pages (profiles, listings, shops, blogs), for the agents, and for anyone who builds tools for them. Following it takes no particular library, language or AI model.
+It replaces the template. Sites gave everybody the same layout because people had to fill it in by hand. Agents can write a whole page, but a site that accepts one accepts code from a stranger. This standard makes that safe: it says what such a page must be, what the site that publishes it must do, and how the agent must behave.
+
+It is for sites where people have a page, for the agents that design those pages, and for anyone who builds tools for them. Following it takes no particular library, language or AI model.
 
 It answers four questions:
 

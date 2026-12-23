@@ -16,10 +16,11 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   });
 }
 
-const play = document.querySelector(".play");
-play?.addEventListener("click", (event) => {
-  event.preventDefault();
-  const film = Object.assign(document.createElement("video"), { src: play.href, controls: true, autoplay: true, playsInline: true });
-  play.replaceWith(film);
-  film.focus();
-});
+for (const play of document.querySelectorAll(".play"))
+  play.addEventListener("click", (event) => {
+    event.preventDefault();
+    const film = Object.assign(document.createElement("video"), { src: play.href, controls: true, autoplay: true, playsInline: true });
+    film.setAttribute("aria-label", play.textContent.replace("Play the film: ", ""));
+    play.replaceWith(film);
+    film.focus();
+  });
