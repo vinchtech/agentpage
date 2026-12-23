@@ -1,7 +1,8 @@
 import type { PageBundle } from "../behaviours/manifest.js";
 import { type IconMap } from "../assets/icons.js";
-import type { Issue, IssueFormatter } from "../i18n/index.js";
+import { type Issue, type IssueFormatter } from "../i18n/index.js";
 import { type DesignPart, type IconUse, type SceneUse, type SlotUse, type TocEntry } from "../sanitize/index.js";
+import { type Disclosure } from "../standard/index.js";
 import type { PageSpec, SlotFallback } from "../spec/index.js";
 export interface RenderPageInput {
     html: string | null | undefined;
@@ -12,6 +13,8 @@ export interface RenderPageInput {
     /** Optional host/theme CSS custom properties applied on `:host` (shadow-dom) or `.${scopeClass}` (scoped-css). */
     themeVars?: Readonly<Record<string, string>>;
     lang?: string;
+    /** Who wrote the text; goes on the page's root as `ai-disclosure`. Leave it out when nobody said. */
+    disclosure?: Disclosure;
     theme?: "light" | "dark";
 }
 export type SlotResolutionMap = Map<SlotUse, string> | Record<string, string>;
@@ -43,7 +46,10 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
     formatter?: IssueFormatter;
     /** Defense-in-depth re-sanitization during render (default true). */
     reSanitize?: boolean;
-    /** Skip slot cardinality checks during render (default true for graceful degradation). */
+    /**
+     * Skip the checks that only matter before a page goes live: slot counts, required links, and text or protected parts
+     * that the page's CSS hides (default true, so a stored page always renders).
+     */
     skipCardinalityChecks?: boolean;
 }
 export interface OmittedFallbackSlot {

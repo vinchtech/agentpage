@@ -5,9 +5,11 @@
 import { z } from "zod";
 import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES } from "../behaviours/manifest.js";
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
-import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS } from "../sanitize/index.js";
+import { CSS_RULES } from "../sanitize/css.js";
+import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
 import { resolveSlotCardinality } from "../spec/index.js";
+import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { resolveToolNames } from "./names.js";
 function slotSyntax(spec, name, def) {
     if (def.tag)
@@ -51,7 +53,7 @@ function buildSlots(spec, ctx) {
             notes.push("How many are required depends on the page; preview reports the exact count.");
         }
         if (def.protected) {
-            notes.push("Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked). Keep it out of hidden elements and closed <details>.");
+            notes.push("Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked), nor hide an element around it, also not only on small screens. Keep it out of hidden elements and closed <details>.");
         }
         if (def.fallback && def.fallback !== "none") {
             notes.push(`Optional: if you leave it out, the host places it ${def.fallback} the page automatically.`);
@@ -137,6 +139,7 @@ function buildScenes(spec, filesNote) {
         three: THREE_VERSION,
         max: s.max,
         maxCodeChars: s.maxCode,
+        maxFiles: s.maxFiles,
         attributes: {
             label: "Required. Says what the scene shows, for people who cannot see it.",
             "class, id": "For your CSS. The scene fills its box, which is 16:9 across the full width until you size it. To put it behind content: position: absolute; inset: 0.",
@@ -147,6 +150,7 @@ function buildScenes(spec, filesNote) {
             'Plain three.js in a module: import * as THREE from "three", { OrbitControls } from "three/addons/controls/OrbitControls.js", or "three/webgpu" and "three/tsl". await works at the top level.',
             "The scene is a document of its own: size the renderer to innerWidth and innerHeight, handle resize, and add renderer.domElement to document.body.",
             "For a see-through background: new THREE.WebGLRenderer({ alpha: true, antialias: true }) and no scene.background. Limit the pixel ratio: renderer.setPixelRatio(Math.min(devicePixelRatio, 2)).",
+            "Nothing imports a scene: no export and no import.meta, and import() takes one plain string. A scene cannot stand inside a repeating slot.",
             "Files load with the normal loaders. Write each full address as one plain string (no setPath, no joining), so it can be checked and handed to the scene. A model must be one file: .glb, not .gltf with parts.",
             `Come along, from any path: ${SCENE_FILES.join(", ")}. So DRACOLoader, KTX2Loader and FontLoader work.`,
         ],
@@ -215,6 +219,12 @@ function buildWorkflow(names, targetField) {
         `5. To change a live page later: ${names.get} with include_source: true, then ${names.preview} with from_live: true + edits, then ${names.publish} with from_preview.`,
     ];
 }
+const FAMILIES = ["margin", "padding", "border"];
+/** The allowed properties, with the long families (`margin-*`) written once. */
+function listProperties() {
+    const inFamily = (p) => FAMILIES.some((f) => p.startsWith(`${f}-`));
+    return [...[...CSS_RULES.properties].filter((p) => !inFamily(p)), ...FAMILIES.map((f) => `${f}-*`)].sort();
+}
 /** Build the authoritative design guide for a spec. Pure and deterministic for a given spec + options. */
 export function buildDesignGuide(spec, options = {}) {
     const names = resolveToolNames(options.toolNames, options.toolPrefix);
@@ -227,8 +237,12 @@ export function buildDesignGuide(spec, options = {}) {
         spec.css.allowInlineStyles
             ? "style attributes are allowed and checked with the same CSS rules."
             : "No style attributes: put all styling in the CSS.",
-        "No on* event handlers and no javascript: URLs. ids and classes are free, except names the host reserves.",
-        `Icons: <${spec.iconTag} name="set:icon"></${spec.iconTag}> renders an inline SVG icon.`,
+        "No on* event handlers, no hx-* attributes and no javascript: or data: URLs.",
+        `ids: a letter, then letters, digits, - and _, at most 128 characters; the host may reserve some. Classes: the same, at most 64 characters.`,
+        `Give every <img> an alt that says what it shows, or alt="" when it is only decoration.`,
+        "Text that visitors cannot see but software can read gives a warning: the hidden attribute, or CSS without size, off the screen or not displayed, when nothing on the page brings it back. Text for screen readers goes in alt or aria-label.",
+        `Write end tags for slots and icons. A behaviour's value is at most 300 characters, without < > \\ \` { }.${Number.isFinite(spec.html.maxBehaviours) ? ` At most ${spec.html.maxBehaviours} behaviours per page.` : ""}`,
+        `Icons: <${spec.iconTag} name="set:icon"></${spec.iconTag}> renders an inline SVG icon; size is a number of pixels (20) or a length (1.5em).`,
         ...(spec.scenes ? [`3D: <${spec.sceneTag}> runs three.js code; see scenes. Its code counts towards the maximum size.`] : []),
     ];
     const refused = [
@@ -265,6 +279,18 @@ export function buildDesignGuide(spec, options = {}) {
         ...(spec.css.allowContainerQueries ? ["@container with container-type / container-name"] : []),
         `custom properties and var(), calc(), clamp(), min(), max(), gradients, grid, flexbox, position ${positions.filter((p) => p !== "static" && p !== "relative").join("/") || "relative"}`,
     ];
+    const l = CSS_RULES.limits;
+    const limits = [
+        `At most ${l.selectorsPerRule} selectors per rule. A selector has at most ${l.compoundsPerSelector} parts (.a .b > .c is 3) and ${l.simpleSelectorsPerSelector} names, states and attribute tests in all. Combinators: space, >, + and ~.`,
+        `Pseudo-classes: ${[...CSS_RULES.pseudoClasses].filter((p) => p !== "has").join(", ")}. A pseudo-element comes last. No * inside :not(). An attribute test compares with at most 100 characters.`,
+        `At-rules nest at most ${l.atRuleDepth} deep. @keyframes stands at the top level, with a plain name and only from, to and percentages.`,
+        `@media tests: ${[...CSS_RULES.mediaFeatures].join(", ")}.`,
+        ...(css.allowContainerQueries ? [`@container tests: ${[...CSS_RULES.containerFeatures].join(", ")}.`] : []),
+        `Lengths: at most ${l.px}px, ${l.viewport}vw/vh and ${l.fontRelative}em/rem, also negative. text-indent not below ${CSS_RULES.textIndent}.`,
+        `No var() in ${[...CSS_RULES.noVarProperties].join(", ")}.`,
+        `Quoted text only in custom properties, ${[...CSS_RULES.stringProperties].join(", ")}${css.contentStrings ? " and content" : ""}, at most ${l.stringLength} characters.`,
+        "!important is taken out, with a warning.",
+    ];
     const families = options.fontFamilies
         ? [...options.fontFamilies]
         : spec.fonts.allowedFamilies
@@ -287,9 +313,27 @@ export function buildDesignGuide(spec, options = {}) {
             maxDepth: spec.html.maxDepth,
             maxTextChars: spec.html.maxText,
             maxAttributeLength: spec.html.maxAttributeLength,
+            maxPathLength: spec.html.maxPathLength,
             elements: ALLOWED_HTML_ELEMENTS.filter((t) => (t !== "audio" || !!spec.media.audio) && (t !== "video" || !!v?.validateSrc)),
             svgElements: ALLOWED_SVG_ELEMENTS,
+            attributes: {
+                global: [...GLOBAL_ATTRS],
+                byElement: Object.fromEntries(Object.entries(ELEMENT_ATTRS)
+                    .filter(([t]) => (t !== "audio" || !!spec.media.audio) && (t !== "video" || !!v?.validateSrc) && (t !== "iframe" || v?.embeds?.youtube || v?.embeds?.vimeo))
+                    .map(([t, attrs]) => [t, t === "iframe" ? ["src", "class", "id", ...attrs] : [...attrs]])),
+                svg: [...SVG_ATTRS],
+            },
             notes: htmlNotes,
+        },
+        disclosure: {
+            attribute: "ai-disclosure",
+            values: DISCLOSURE_VALUES,
+            notes: [
+                "Says who wrote the text, not who made the design. human-only: no AI in the words. ai-assisted: AI helped, and a person read the text before it went live. ai-autonomous: nobody read it.",
+                ...(options.workflow ? [] : [`For the whole page: send disclosure with ${names.preview} or ${names.publish}. When the person reads the preview, publish it with disclosure: "ai-assisted". Changing the html drops a value that no longer holds.`]),
+                'For a part with another origin: <section ai-disclosure="human-only">.',
+                "Never claim that a person read text when nobody did. Leave it out when you do not know.",
+            ],
         },
         css: {
             maxBytes: spec.css.maxBytes,
@@ -301,6 +345,9 @@ export function buildDesignGuide(spec, options = {}) {
             scope,
             allowed,
             refused,
+            properties: listProperties(),
+            functions: [...CSS_RULES.functions].filter((f) => !css.refusedFunctions?.some((x) => x.toLowerCase() === f)),
+            limits,
             ...(options.cssVariables ? { variables: options.cssVariables } : {}),
         },
         slots: buildSlots(spec, options.context),
@@ -379,8 +426,8 @@ export function designGuideToMarkdown(guide) {
     lines.push("## Workflow", "", ...guide.workflow, "");
     if (guide.rules.length)
         lines.push("## Rules", "", ...guide.rules.map((r) => `- ${r}`), "");
-    lines.push("## HTML", "", `Max ${guide.html.maxBytes} bytes, ${guide.html.maxElements} elements, ${guide.html.maxDepth} levels deep, ${guide.html.maxTextChars} characters of text.`, ...guide.html.notes.map((n) => `- ${n}`), "", `Elements: ${guide.html.elements.join(", ")}`, "", `SVG: ${guide.html.svgElements.join(", ")}`, "");
-    lines.push("## CSS", "", `Max ${guide.css.maxBytes} bytes, ${guide.css.maxRules} rules, ${guide.css.maxDeclarations} declarations. ${guide.css.scope}`, "", "Allowed:", ...guide.css.allowed.map((a) => `- ${a}`), "", "Refused:", ...guide.css.refused.map((a) => `- ${a}`), "");
+    lines.push("## HTML", "", `Max ${guide.html.maxBytes} bytes, ${guide.html.maxElements} elements, ${guide.html.maxDepth} levels deep, ${guide.html.maxAttributeLength} characters per attribute (an SVG path d: ${guide.html.maxPathLength}). Text past ${guide.html.maxTextChars} characters is left out of search.`, ...guide.html.notes.map((n) => `- ${n}`), "", `Elements: ${guide.html.elements.join(", ")}`, "", `SVG: ${guide.html.svgElements.join(", ")}`, "", `Attributes on every element: ${guide.html.attributes.global.join(", ")}, aria-*, ${guide.disclosure.attribute}`, "", ...Object.entries(guide.html.attributes.byElement).map(([tag, attrs]) => `- ${tag}: ${attrs.join(", ")}`), `- SVG: ${guide.html.attributes.svg.join(", ")}`, "", "## Who wrote the text", "", `\`${guide.disclosure.attribute}\`: ${guide.disclosure.values.join(", ")}`, ...guide.disclosure.notes.map((n) => `- ${n}`), "");
+    lines.push("## CSS", "", `Max ${guide.css.maxBytes} bytes, ${guide.css.maxRules} rules, ${guide.css.maxDeclarations} declarations. ${guide.css.scope}`, "", "Allowed:", ...guide.css.allowed.map((a) => `- ${a}`), "", "Refused:", ...guide.css.refused.map((a) => `- ${a}`), "", "Limits:", ...guide.css.limits.map((a) => `- ${a}`), "", `Properties: ${guide.css.properties.join(", ")}, and custom properties (--name)`, "", `Functions: ${guide.css.functions.join(", ")}`, "");
     if (guide.css.variables) {
         lines.push("Host variables:", ...Object.entries(guide.css.variables).map(([k, v]) => `- \`${k}\`: ${v}`), "");
     }
@@ -444,7 +491,7 @@ export function designGuideToMarkdown(guide) {
     lines.push("");
     if (guide.scenes) {
         const s = guide.scenes;
-        lines.push("## 3D scenes", "", `\`${s.syntax}\` runs three.js ${s.three}. At most ${s.max} per page, ${s.maxCodeChars} characters of code each. ${s.files ?? ""}`, "", ...Object.entries(s.attributes).map(([k, v]) => `- \`${k}\`: ${v}`), "", "The code:", ...s.code.map((c) => `- ${c}`), "", "What the code gets of the page:", ...Object.entries(s.page).map(([k, v]) => `- \`${k}\`: ${v}`), "", "From the page:", ...s.fromThePage.map((c) => `- ${c}`), "", "Limits:", ...s.limits.map((c) => `- ${c}`), "", "Addons, as three/addons/<folder>/<name>.js:", ...Object.entries(s.addons).map(([k, v]) => `- ${k}: ${v}`), "", "```html", s.example, "```", "");
+        lines.push("## 3D scenes", "", `\`${s.syntax}\` runs three.js ${s.three}. At most ${s.max} per page, ${s.maxCodeChars} characters of code and ${s.maxFiles} files each. ${s.files ?? ""}`, "", ...Object.entries(s.attributes).map(([k, v]) => `- \`${k}\`: ${v}`), "", "The code:", ...s.code.map((c) => `- ${c}`), "", "What the code gets of the page:", ...Object.entries(s.page).map(([k, v]) => `- \`${k}\`: ${v}`), "", "From the page:", ...s.fromThePage.map((c) => `- ${c}`), "", "Limits:", ...s.limits.map((c) => `- ${c}`), "", "Addons, as three/addons/<folder>/<name>.js:", ...Object.entries(s.addons).map(([k, v]) => `- ${k}: ${v}`), "", "```html", s.example, "```", "");
     }
     if (guide.edits) {
         lines.push("## Edits", "", `${guide.edits.description} Max ${guide.edits.maxEditsPerField} edits per field.`, "```json", JSON.stringify(guide.edits.example, null, 2), "```", "");

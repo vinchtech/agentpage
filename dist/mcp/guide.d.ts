@@ -81,6 +81,7 @@ export interface GuideScenes {
     three: string;
     max: number;
     maxCodeChars: number;
+    maxFiles: number;
     attributes: Record<string, string>;
     code: string[];
     page: Record<string, string>;
@@ -106,8 +107,21 @@ export interface DesignGuide {
         maxDepth: number;
         maxTextChars: number;
         maxAttributeLength: number;
+        maxPathLength: number;
         elements: readonly string[];
         svgElements: readonly string[];
+        /** Attributes on every element, on some elements, and on SVG; also aria-* and the behaviours' own. */
+        attributes: {
+            global: readonly string[];
+            byElement: Readonly<Record<string, readonly string[]>>;
+            svg: readonly string[];
+        };
+        notes: string[];
+    };
+    /** Who wrote the text (AI Content Disclosure for HTML). */
+    disclosure: {
+        attribute: "ai-disclosure";
+        values: readonly string[];
         notes: string[];
     };
     css: {
@@ -120,6 +134,10 @@ export interface DesignGuide {
         scope: string;
         allowed: string[];
         refused: string[];
+        /** Every property a rule may set; `margin-*` stands for all that start with it. Custom properties (--name) too. */
+        properties: readonly string[];
+        functions: readonly string[];
+        limits: string[];
         variables?: Readonly<Record<string, string>>;
     };
     slots: GuideSlot[];

@@ -1,0 +1,244 @@
+/** The properties that can hide an element, grouped by what else could bring it back. */
+const GROUPS = {
+    display: ["display"],
+    visibility: ["visibility"],
+    opacity: ["opacity"],
+    size: ["font-size"],
+    place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "transform", "translate", "text-indent"],
+    scale: ["scale", "transform"],
+    box: ["height", "max-height", "width", "max-width", "overflow", "overflow-x", "overflow-y"],
+};
+export const HIDING_PROPERTIES = new Set([...Object.values(GROUPS).flat(), "font", "animation", "animation-name"]);
+const FAR = 900;
+const first = (v) => v?.numbers[0];
+const clipped = (get) => ["overflow", "overflow-x", "overflow-y"].some((p) => get(p)?.words.some((w) => w === "hidden" || w === "clip"));
+/** Which declaration in this look hides the element, per group; `strict` also counts nearly hidden, for protected parts. */
+function hides(group, look, strict) {
+    const get = (p) => look.get(p)?.value;
+    switch (group) {
+        case "display":
+            return get("display")?.words[0] === "none" ? "display" : null;
+        case "visibility":
+            return ["hidden", "collapse"].includes(get("visibility")?.words[0] ?? "") ? "visibility" : null;
+        case "opacity": {
+            const n = first(get("opacity"));
+            return n && (n.unit === "%" ? n.value / 100 : n.value) < (strict ? 0.5 : 0.05) ? "opacity" : null;
+        }
+        case "size": {
+            const n = first(get("font-size"));
+            return n && (n.value <= 0 || (n.unit === "px" && n.value <= (strict ? 5 : 1))) ? "font-size" : null;
+        }
+        case "scale": {
+            const small = (n) => Math.abs(n) < (strict ? 0.25 : 0.01);
+            if (get("transform")?.scales.some(small))
+                return "transform";
+            return get("scale")?.numbers.some((n) => small(n.unit === "%" ? n.value / 100 : n.value)) ? "scale" : null;
+        }
+        case "box":
+            if (!clipped(get))
+                return null;
+            return ["height", "max-height", "width", "max-width"].find((p) => {
+                const n = first(get(p));
+                return n && (n.value <= 0 || (strict && n.unit === "px" && n.value <= 1));
+            }) ?? null;
+        case "place": {
+            const positioned = ["absolute", "relative", "fixed"].includes(get("position")?.words[0] ?? "");
+            return GROUPS.place.find((p) => {
+                if (p === "position")
+                    return false;
+                if ((/^(?:left|right|top|bottom|inset)/.test(p)) && !positioned)
+                    return false;
+                return get(p)?.numbers.some(({ value, unit }) => (unit === "px" ? value <= -FAR || value >= FAR * 5 : /^(?:vw|vh|em|rem)$/.test(unit) && value <= -100));
+            }) ?? null;
+        }
+    }
+}
+const partMatches = (p, el) => (p.tag === undefined || p.tag === el.tag) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
+/** For each element, whether the selector matches it. One pass over the page: bit i means "matches the first i+1 parts". */
+function matchAll(parts, elements) {
+    const n = elements.length;
+    const own = new Uint32Array(n);
+    const around = new Uint32Array(n);
+    const before = new Uint32Array(n);
+    const out = new Uint8Array(n);
+    const done = 1 << (parts.length - 1);
+    for (let e = 0; e < n; e++) {
+        const el = elements[e];
+        const up = el.parent < 0 ? 0 : around[el.parent];
+        let bits = 0;
+        for (let i = 0; i < parts.length; i++) {
+            const p = parts[i];
+            if (i > 0) {
+                const from = p.combinator === " " ? up
+                    : p.combinator === ">" ? (el.parent < 0 ? 0 : own[el.parent])
+                        : el.previous < 0 ? 0
+                            : p.combinator === "+" ? own[el.previous] : before[el.previous];
+                if (!(from & (1 << (i - 1))))
+                    continue;
+            }
+            if (partMatches(p, el))
+                bits |= 1 << i;
+        }
+        own[e] = bits;
+        around[e] = bits | up;
+        before[e] = bits | (el.previous < 0 ? 0 : before[el.previous]);
+        if (bits & done)
+            out[e] = 1;
+    }
+    return out;
+}
+/** Text visitors cannot see, and protected parts that styles or the elements around them hide. */
+export function findHidden(outline, css, spec, scopeClass, inline) {
+    // The page's root goes first: a rule for it applies to everything.
+    const root = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
+    const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
+    const protectedAt = elements.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i] : []));
+    if (!elements.some((el) => el.text) && protectedAt.length === 0)
+        return [];
+    // What each element looks like by the rules that always hold.
+    const looks = elements.map(() => new Map());
+    const memo = new Map();
+    const matches = (rule) => {
+        const key = JSON.stringify(rule.parts);
+        let m = memo.get(key);
+        if (!m)
+            memo.set(key, (m = matchAll(rule.parts, elements)));
+        return m;
+    };
+    const sometimes = [];
+    for (const rule of css.rules) {
+        if (rule.print)
+            continue;
+        if (rule.state || rule.screen) {
+            sometimes.push(rule);
+            continue;
+        }
+        const hit = matches(rule);
+        for (let e = 0; e < hit.length; e++) {
+            if (!hit[e])
+                continue;
+            for (const [prop, value] of rule.declarations) {
+                const now = looks[e].get(prop);
+                if (!now || rule.specificity >= now.specificity)
+                    looks[e].set(prop, { value, line: rule.line, specificity: rule.specificity });
+            }
+        }
+    }
+    elements.forEach((el, e) => {
+        if (el.style)
+            for (const [prop, value] of inline(el.style))
+                looks[e].set(prop, { value, line: 0, specificity: Number.POSITIVE_INFINITY });
+    });
+    /** Whether a state, a screen size or an animation can undo this on the element. */
+    const broughtBack = (e, group) => {
+        const props = GROUPS[group];
+        const el = elements[e];
+        for (const name of [...(looks[e].get("animation")?.value.words ?? []), ...(looks[e].get("animation-name")?.value.words ?? [])]) {
+            if (props.some((p) => css.keyframes.get(name)?.has(p)))
+                return true;
+        }
+        return sometimes.some((rule) => {
+            if (!props.some((p) => rule.declarations.has(p)) || !partMatches(rule.parts[rule.parts.length - 1], el))
+                return false;
+            const then = new Map(looks[e]);
+            for (const [p, value] of rule.declarations)
+                then.set(p, { value, line: rule.line, specificity: 0 });
+            return hides(group, then, false) === null;
+        });
+    };
+    const describe = (e, prop, from) => {
+        const { value, line } = from.get(prop);
+        const written = [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
+        return `${prop}: ${written}${line ? ` in line ${line} of the CSS` : ""}`;
+    };
+    /** Why the element itself, as styled, is not visible; null when it is. */
+    const own = new Map();
+    const ownReason = (e, strict, groups) => {
+        const key = `${e}${strict}${groups.length}`;
+        if (own.has(key))
+            return own.get(key);
+        let reason = null;
+        for (const group of groups) {
+            const prop = hides(group, looks[e], strict);
+            // A behaviour can undo what is not displayed or see-through, not text without a size or off the screen.
+            if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e].behaviour))
+                continue;
+            if (broughtBack(e, group))
+                continue;
+            reason = describe(e, prop, looks[e]);
+            break;
+        }
+        own.set(key, reason);
+        return reason;
+    };
+    /** Properties an element inside can set back; the nearest element that sets them decides. */
+    const inherited = (e, group, strict) => {
+        const prop = group === "size" ? "font-size" : "visibility";
+        for (let i = e; i >= 0; i = elements[i].parent) {
+            const value = looks[i].get(prop)?.value;
+            if (!value)
+                continue;
+            if (hides(group, looks[i], strict))
+                return ownReason(i, strict, [group]);
+            if (!(group === "size" && ["em", "%"].includes(first(value)?.unit ?? "")) && value.words[0] !== "inherit")
+                return null;
+        }
+        return null;
+    };
+    const WHOLE = ["display", "opacity", "place", "scale", "box"];
+    const hiddenReason = (e, strict) => {
+        for (let i = e; i >= 0; i = elements[i].parent) {
+            const reason = ownReason(i, strict, WHOLE);
+            if (reason)
+                return reason;
+        }
+        return inherited(e, "visibility", strict) ?? inherited(e, "size", strict);
+    };
+    const findings = [];
+    for (const e of protectedAt) {
+        const el = elements[e];
+        let reason = hiddenReason(e, true);
+        // Hidden on some screens only: a problem when this is the only place it stands.
+        if (!reason && elements.filter((o) => o.slot === el.slot).length === 1) {
+            for (const rule of sometimes) {
+                if (rule.state)
+                    continue;
+                const hit = matches(rule);
+                for (let i = e; i >= 0 && !reason; i = elements[i].parent) {
+                    if (!hit[i])
+                        continue;
+                    const then = new Map(looks[i]);
+                    for (const [p, value] of rule.declarations)
+                        then.set(p, { value, line: rule.line, specificity: 0 });
+                    const prop = [...WHOLE, "visibility"].map((g) => hides(g, then, true)).find((p) => p && rule.declarations.has(p));
+                    if (prop)
+                        reason = `${describe(i, prop, then)}, on some screens`;
+                }
+                if (reason)
+                    break;
+            }
+        }
+        if (reason)
+            findings.push({ kind: "slot", reason, line: el.line, column: el.column });
+    }
+    /** The `hidden` attribute, unless a behaviour here or one that names the element may take it off. */
+    const byAttribute = (e) => {
+        for (let i = e, hidden = false; i >= 0; i = elements[i].parent) {
+            if (elements[i].behaviour)
+                return false;
+            hidden ||= elements[i].hidden;
+            if (elements[i].parent < 0)
+                return hidden;
+        }
+        return false;
+    };
+    elements.forEach((el, e) => {
+        if (!el.text)
+            return;
+        const reason = byAttribute(e) ? "the hidden attribute" : hiddenReason(e, false);
+        if (reason)
+            findings.push({ kind: "text", reason, line: el.line, column: el.column });
+    });
+    return findings;
+}
+//# sourceMappingURL=hidden.js.map

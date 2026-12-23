@@ -6,9 +6,10 @@
 // a structural `registerTool(name, config, handler)` method (e.g. `@modelcontextprotocol/server`) without importing it.
 import { z } from "zod";
 import { applyDesignEdits, DesignEditsSchema } from "../edits/index.js";
-import { createIssue, formatIssues } from "../i18n/index.js";
+import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { renderPage } from "../render/index.js";
 import { isFontAllowed } from "../spec/index.js";
+import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown } from "./guide.js";
 import { resolveToolNames } from "./names.js";
 /** Convert a tool result to an MCP `CallToolResult`. */
@@ -62,6 +63,9 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         .max(Math.max(spec.fonts.maxFonts, 1))
         .describe("Font families used by the CSS, from the guide's font list.");
     const fieldsArg = (options.fieldsSchema ?? z.record(z.string(), z.unknown())).describe("Host-specific fields stored with the design.");
+    const disclosureArg = z
+        .enum(DISCLOSURE_VALUES)
+        .describe("Who wrote the text: human-only (no AI in the words; an agent that only made the design does not count), ai-assisted (AI helped, and the person read this text) or ai-autonomous (nobody read it yet). Never say ai-assisted when nobody read it. Leave it out when you do not know.");
     const previewIdArg = z.string().trim().min(1).max(128).describe(`Preview id returned by ${names.preview}.`);
     const challengeShape = useChallenge
         ? {
@@ -84,6 +88,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         css: cssArg.optional(),
         fonts: fontsArg.optional(),
         fields: fieldsArg.optional(),
+        disclosure: disclosureArg.optional(),
         from_preview: previewIdArg.optional().describe("Start from this stored preview and apply edits."),
         from_live: z.boolean().optional().describe("Start from the live design and apply edits."),
         edits: DesignEditsSchema.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
@@ -95,6 +100,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         css: cssArg.optional(),
         fonts: fontsArg.optional(),
         fields: fieldsArg.optional(),
+        disclosure: disclosureArg.optional(),
         from_preview: previewIdArg.optional().describe("Publish this stored preview as-is (or with edits) without resending HTML."),
         from_live: z.boolean().optional().describe("Apply edits to the live design and publish."),
         edits: DesignEditsSchema.optional().describe("Surgical edits (with from_preview or from_live)."),
@@ -113,7 +119,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
     }
     async function validate(draft, ctx) {
         const renderOpts = adapter.renderOptions?.(ctx) ?? {};
-        const rendered = await renderPage(spec, { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}) }, { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false });
+        const rendered = await renderPage(spec, { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) }, { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false });
         const htmlErrors = rendered.htmlErrors;
         const cssErrors = rendered.cssErrors;
         const fontErrors = [];
@@ -152,10 +158,15 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             ...(v.warnings.length ? { warnings: v.warnings } : {}),
         });
     }
-    function summary(v) {
+    function summary(v, resolved) {
         const r = v.rendered;
+        const dropped = resolved.droppedDisclosure;
+        const warnings = dropped
+            ? [...v.warnings, ...formatIssues([createIssue("disclosure-dropped", 0, 0, enMessage("disclosure-dropped", { value: dropped }), { value: dropped })], fmt)]
+            : v.warnings;
         return {
-            ...(v.warnings.length ? { warnings: v.warnings } : {}),
+            ...(warnings.length ? { warnings } : {}),
+            ...(resolved.draft.disclosure ? { disclosure: resolved.draft.disclosure } : {}),
             placed_slots: [...r.placedSlots],
             ...(r.omittedFallbackSlots.length ? { auto_placed_slots: r.omittedFallbackSlots } : {}),
             used_behaviours: r.usedBehaviours,
@@ -170,6 +181,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         const fromPreview = input.from_preview;
         const fromLive = input.from_live === true;
         const edits = input.edits;
+        const said = input.disclosure;
         const errors = {};
         const modes = [hasFull, fromPreview !== undefined, fromLive].filter(Boolean).length;
         if (modes === 0)
@@ -195,6 +207,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 css: input.css ?? "",
                 ...(input.fonts ? { fonts: input.fonts } : {}),
                 ...(input.fields ? { fields: input.fields } : {}),
+                ...(said ? { disclosure: said } : {}),
             };
             return { ok: true, draft, source: "full", unedited: false };
         }
@@ -227,12 +240,15 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 ...(input.fields !== undefined ? { fields: { ...(edits?.fields ?? {}), ...input.fields } } : {}),
             };
         }
+        // Saying who wrote the text is not an edit: the person may have read the preview in the meantime.
+        const withSaid = (draft) => (said ? { ...draft, disclosure: said } : draft);
         if (!mergedEdits)
-            return { ok: true, draft: base, source, unedited: true, ...(preview ? { preview } : {}) };
+            return { ok: true, draft: withSaid(base), source, unedited: true, ...(preview ? { preview } : {}) };
         const applied = applyDesignEdits(base, mergedEdits);
         if (!applied.ok)
             return { ok: false, out: invalid({ ...applied.errors }) };
-        return { ok: true, draft: applied.draft, source, unedited: false, ...(preview ? { preview } : {}) };
+        const dropped = !said && base.disclosure && !applied.draft.disclosure ? { droppedDisclosure: base.disclosure } : {};
+        return { ok: true, draft: withSaid(applied.draft), source, unedited: false, ...(preview ? { preview } : {}), ...dropped };
     }
     async function challenge(input, ctx, info, preview) {
         if (!adapter.verifyChallenge)
@@ -309,6 +325,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 ...(withSource ? { html: d.html, css: d.css } : { html_bytes: d.html.length, css_bytes: d.css.length }),
                 fonts: d.fonts ?? [],
                 ...(d.fields ? { fields: d.fields } : {}),
+                ...(d.disclosure ? { disclosure: d.disclosure } : {}),
             });
             if (typeof input.preview_id === "string") {
                 const prv = await adapter.getPreview(input.preview_id, c.ctx);
@@ -372,7 +389,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 preview_url: saved.url,
                 ...(saved.expiresAt ? { expires_at: saved.expiresAt } : {}),
                 next: `Show preview_url to the person. To publish: ${names.publish} with from_preview: "${saved.id}". To change: ${names.preview} with from_preview: "${saved.id}" + edits.`,
-                ...summary(v),
+                ...summary(v, r),
             };
         },
     });
@@ -425,7 +442,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 url: saved.url,
                 source: r.source,
                 ...(previewId ? { preview_id: previewId } : {}),
-                ...summary(v),
+                ...summary(v, r),
             };
         },
     });

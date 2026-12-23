@@ -1,6 +1,6 @@
 {
   "name": "agentpage",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Spec-first sanitizer, renderer, surgical edits, behaviours runtime, MCP design tools, and assets CLI for AI/MCP-authored custom HTML + CSS pages.",
   "license": "MIT",
   "type": "module",
@@ -64,6 +64,10 @@
     "./mcp": {
       "types": "./dist/mcp/index.d.ts",
       "import": "./dist/mcp/index.js"
+    },
+    "./standard": {
+      "types": "./dist/standard/index.d.ts",
+      "import": "./dist/standard/index.js"
     },
     "./i18n/nl": {
       "types": "./dist/i18n/nl.d.ts",

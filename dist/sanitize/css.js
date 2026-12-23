@@ -21,6 +21,8 @@ import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed } from "../spec/index.js";
+import { HIDING_PROPERTIES } from "./hidden.js";
+const noOutline = () => ({ rules: [], keyframes: new Map() });
 const DEFAULTS = {
     selectorsPerRule: 20,
     compoundsPerSelector: 5,
@@ -37,6 +39,8 @@ const DEFAULTS = {
     warnings: 30,
     importantWarning: 15,
 };
+/** A lower text-indent moves text out of sight. */
+const MIN_TEXT_INDENT = -200;
 const words = (s) => new Set(s.trim().split(/\s+/));
 const box = (p) => [p, `${p}-top`, `${p}-right`, `${p}-bottom`, `${p}-left`, `${p}-inline`, `${p}-block`, `${p}-inline-start`, `${p}-inline-end`, `${p}-block-start`, `${p}-block-end`].join(" ");
 const borderSides = ["", "-top", "-right", "-bottom", "-left", "-inline", "-block", "-inline-start", "-inline-end", "-block-start", "-block-end"]
@@ -677,7 +681,7 @@ function cleanDeclaration(decl, opts, s) {
     }
     if (prop === "text-indent" && firstToken?.type === "Dimension") {
         const val = Number.parseFloat(String(firstToken.value ?? "0"));
-        if (val < -200) {
+        if (val < MIN_TEXT_INDENT) {
             s.err(decl, "hidden-text");
             return false;
         }
@@ -1248,6 +1252,123 @@ function cleanNodeList(nodes, depth, s) {
     }
     return out;
 }
+/** The numbers and words of a value, functions included: what `findHidden` looks at. */
+function styleValue(nodes, into = { numbers: [], words: [], scales: [] }) {
+    for (const n of nodes) {
+        if (n.type === "Identifier" || n.type === "Function")
+            into.words.push(n.type === "Function" ? String(n.name).toLowerCase() : String(n.name));
+        if (n.type === "Number")
+            into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: Number.parseFloat(String(n.value)) === 0 ? "px" : "" });
+        else if (n.type === "Percentage")
+            into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: "%" });
+        else if (n.type === "Dimension") {
+            const unit = String(n.unit).toLowerCase();
+            const value = Number.parseFloat(String(n.value));
+            into.numbers.push(unit in ABSOLUTE_UNITS ? { value: Math.round(value * ABSOLUTE_UNITS[unit] * 1000) / 1000, unit: "px" } : { value, unit });
+        }
+        else if (n.type === "Function") {
+            const inner = styleValue(listChildren(n));
+            if (/^scale/i.test(String(n.name)))
+                into.scales.push(...inner.numbers.map((x) => (x.unit === "%" ? x.value / 100 : x.value)));
+            into.numbers.push(...inner.numbers);
+            into.words.push(...inner.words);
+            into.scales.push(...inner.scales);
+        }
+    }
+    return into;
+}
+function hidingDeclarations(block) {
+    const out = new Map();
+    for (const d of listChildren(block)) {
+        const prop = String(d.property ?? "");
+        if (d.type !== "Declaration" || !HIDING_PROPERTIES.has(prop))
+            continue;
+        const value = styleValue(listChildren(d.value));
+        // The first length in `font` is its size; the names after it say nothing here.
+        if (prop === "font")
+            out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [] });
+        else
+            out.set(prop, value);
+    }
+    return out;
+}
+function selectorOutline(sel) {
+    const parts = [{ combinator: " ", ids: [], classes: [] }];
+    let state = false;
+    let specificity = 0;
+    for (const n of listChildren(sel)) {
+        const part = parts[parts.length - 1];
+        const name = String(n.name ?? "");
+        if (n.type === "Combinator")
+            parts.push({ combinator: name, ids: [], classes: [] });
+        else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name.toLowerCase())))
+            return null;
+        else if (n.type === "TypeSelector") {
+            if (name !== "*") {
+                part.tag = name.toLowerCase();
+                specificity += 1;
+            }
+        }
+        else if (n.type === "IdSelector") {
+            part.ids.push(name);
+            specificity += 10_000;
+        }
+        else if (n.type === "ClassSelector") {
+            part.classes.push(name);
+            specificity += 100;
+        }
+        else {
+            // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
+            if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host")
+                state = true;
+            specificity += 100;
+        }
+    }
+    return { parts, state, specificity };
+}
+/** The checked rules that can hide something, with the place they were written. */
+function styleOutline(nodes, out = noOutline(), at = { screen: false, print: false }) {
+    for (const node of nodes) {
+        const block = node.block;
+        if (node.type === "Rule") {
+            const declarations = hidingDeclarations(block);
+            if (declarations.size === 0)
+                continue;
+            for (const sel of listChildren(node.prelude)) {
+                const parsed = selectorOutline(sel);
+                if (parsed)
+                    out.rules.push({ ...parsed, ...at, declarations, line: locOf(sel).line });
+            }
+        }
+        else if (node.type === "Atrule") {
+            const name = String(node.name ?? "").toLowerCase();
+            if (name === "keyframes") {
+                const props = new Set(listChildren(block).flatMap((frame) => [...hidingDeclarations(frame.block).keys()]));
+                out.keyframes.set(String(listChildren(node.prelude)[0]?.name ?? ""), props);
+                continue;
+            }
+            const print = name === "media" && /^\s*(?:only\s+)?print\b[^,]*$/i.test(generate(convertor.fromPlainObject(structuredClone(node.prelude))));
+            styleOutline(listChildren(block), out, { screen: at.screen || name === "media" || name === "container", print: at.print || print });
+        }
+    }
+    return out;
+}
+/** What a checked `style` attribute sets, for `findHidden`. */
+export function inlineOutline(style) {
+    return hidingDeclarations(convertor.toPlainObject(parse(style, { context: "declarationList" })));
+}
+/** The fixed rules above, for the design guide: what it documents is what is checked. */
+export const CSS_RULES = {
+    limits: DEFAULTS,
+    properties: ALLOWED_PROPERTIES,
+    functions: ALLOWED_FUNCTIONS,
+    pseudoClasses: new Set([...PSEUDO_CLASSES, ...NTH_PSEUDO_CLASSES]),
+    mediaFeatures: MEDIA_FEATURES,
+    containerFeatures: CONTAINER_FEATURES,
+    noVarProperties: NO_VAR_PROPERTIES,
+    stringProperties: STRING_PROPERTIES,
+    textIndent: MIN_TEXT_INDENT,
+};
 /** Sanitize a stylesheet according to the given `PageSpec`. */
 export function sanitizeCss(input, spec, options = {}) {
     const raw = input ?? "";
@@ -1255,7 +1376,7 @@ export function sanitizeCss(input, spec, options = {}) {
     const scopeClass = options.scopeClass ?? spec.rootClass;
     const s = makeCtx(spec, ctx, scopeClass);
     if (!raw.trim()) {
-        return { css: "", errors: [], warnings: [], media: [], usedFonts: [] };
+        return { css: "", errors: [], warnings: [], media: [], usedFonts: [], outline: noOutline() };
     }
     const byteLen = new TextEncoder().encode(raw).length;
     if (byteLen > spec.css.maxBytes) {
@@ -1266,6 +1387,7 @@ export function sanitizeCss(input, spec, options = {}) {
             warnings: [],
             media: [],
             usedFonts: [],
+            outline: noOutline(),
         };
     }
     let ast;
@@ -1290,6 +1412,7 @@ export function sanitizeCss(input, spec, options = {}) {
             warnings: [],
             media: [],
             usedFonts: [],
+            outline: noOutline(),
         };
     }
     if (ast.type === "StyleSheet") {
@@ -1298,6 +1421,7 @@ export function sanitizeCss(input, spec, options = {}) {
     if (s.importantCount >= DEFAULTS.importantWarning) {
         s.warn(null, "css-important-many", { count: s.importantCount });
     }
+    const outline = ast.type === "StyleSheet" ? styleOutline(listChildren(ast)) : noOutline();
     let out = "";
     try {
         out = generate(convertor.fromPlainObject(ast));
@@ -1312,6 +1436,7 @@ export function sanitizeCss(input, spec, options = {}) {
         warnings: formatIssues(s.warnings, options.formatter),
         media: s.media,
         usedFonts: s.usedFonts,
+        outline,
     };
 }
 /** Sanitize an inline `style="..."` declaration list using the same CSS allowlists. */

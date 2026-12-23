@@ -1,6 +1,7 @@
 import { type PageBundle } from "../behaviours/manifest.js";
 import { type Issue, type IssueFormatter } from "../i18n/index.js";
 import { type PageSpec } from "../spec/index.js";
+import type { OutlineElement } from "./hidden.js";
 import { type VideoEmbed } from "./video.js";
 export interface IconUse {
     set: string;
@@ -84,9 +85,16 @@ export interface SanitizeHtmlResult {
     h1Count: number;
     text: string;
     toc: TocEntry[];
+    /** The page's elements in order, for the check on hidden text and parts. @internal */
+    outline: OutlineElement[];
 }
 export declare const ALLOWED_HTML_ELEMENTS: readonly string[];
 export declare const ALLOWED_SVG_ELEMENTS: readonly string[];
+export declare const GLOBAL_ATTRS: Set<string>;
+export declare const ELEMENT_ATTRS: Record<string, Set<string>>;
+export declare const SVG_ATTRS: Set<string>;
+export declare const ID_RE: RegExp;
+export declare const BEHAVIOUR_VALUE_RE: RegExp;
 export declare function decodeEntities(s: string): string;
 export declare const escText: (s: string) => string;
 export declare const escAttr: (s: string) => string;

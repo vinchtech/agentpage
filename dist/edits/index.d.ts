@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Disclosure } from "../standard/index.js";
 export declare const MAX_EDITS_PER_FIELD = 30;
 export declare const TextEditSchema: z.ZodObject<{
     target: z.ZodString;
@@ -26,6 +27,8 @@ export interface DesignDraft<TFields extends Record<string, unknown> = Record<st
     readonly css: string;
     readonly fonts?: readonly string[];
     readonly fields?: TFields;
+    /** Who wrote this version of the text, as the agent said; store it with the draft and pass it to `renderPage`. */
+    readonly disclosure?: Disclosure;
 }
 export type ApplyDesignEditsResult<TFields extends Record<string, unknown> = Record<string, unknown>> = {
     readonly ok: true;

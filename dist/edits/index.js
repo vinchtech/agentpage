@@ -69,6 +69,13 @@ function applyTextEdits(source, edits, pathPrefix, label, errors) {
     }
     return out + source.slice(cursor);
 }
+/**
+ * What is still known about the text after an edit. New HTML may hold new text that nobody read, so only
+ * `ai-autonomous` stays true; a change of styling leaves the text as it was.
+ */
+function disclosureAfter(base, htmlChanged) {
+    return htmlChanged && base !== "ai-autonomous" ? undefined : base;
+}
 /** Apply surgical HTML/CSS search-and-replace edits plus optional font and field updates atomically. */
 export function applyDesignEdits(base, edits) {
     const errors = {};
@@ -104,11 +111,13 @@ export function applyDesignEdits(base, edits) {
     if (Object.keys(errors).length > 0) {
         return { ok: false, errors };
     }
+    const disclosure = disclosureAfter(base.disclosure, nextHtml !== base.html);
     const draft = {
         html: nextHtml,
         css: nextCss,
         ...(nextFonts !== undefined ? { fonts: nextFonts } : {}),
         ...(nextFields !== undefined ? { fields: nextFields } : {}),
+        ...(disclosure !== undefined ? { disclosure } : {}),
     };
     return { ok: true, draft };
 }
