@@ -5,13 +5,14 @@
 // preview -> publish promotion and diagnostics live here. `registerDesignMcpTools()` wires them into any server with
 // a structural `registerTool(name, config, handler)` method (e.g. `@modelcontextprotocol/server`) without importing it.
 import { z } from "zod";
-import { applyDesignEdits, DesignEditsSchema } from "../edits/index.js";
+import { applyDesignEdits, mergeHead, PageHeadEditSchema, DesignEditsSchema } from "../edits/index.js";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { renderPage } from "../render/index.js";
 import { isFontAllowed } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown } from "./guide.js";
 import { resolveToolNames } from "./names.js";
+import { addToLineage, buildsOn, designRevision } from "./revision.js";
 /** Convert a tool result to an MCP `CallToolResult`. */
 export function toCallToolResult(result) {
     const isError = result.status !== "ok";
@@ -27,6 +28,8 @@ export function toCallToolResult(result) {
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+/** Enough to find a page as it was; an agent has to read the whole list. */
+const MAX_VERSIONS = 50;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 function zodErrors(error) {
     const out = {};
@@ -49,6 +52,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
     const targetField = options.targetField ?? "target";
     const noun = options.noun ?? "page";
     const fmt = options.formatter;
+    const canGoBack = !!adapter.listVersions && !!adapter.getVersion;
     const useChallenge = options.challengeArgs ?? typeof adapter.verifyChallenge === "function";
     const targetArg = z
         .string()
@@ -56,17 +60,29 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         .min(1)
         .max(200)
         .describe(options.targetDescription ?? `Which ${noun} to work on (id or slug).`);
-    const htmlArg = z.string().max(spec.html.maxBytes * 2).describe(`The ${noun} HTML (what goes inside <body>). See ${names.guide}.`);
-    const cssArg = z.string().max(spec.css.maxBytes * 2).describe("The stylesheet (no <style> tags).");
+    const htmlArg = z.string().max(spec.html.maxBytes * 2).describe(`The ${noun} HTML (what goes inside <body>), at most ${spec.html.maxBytes} bytes. See ${names.guide}.`);
+    const cssArg = z.string().max(spec.css.maxBytes * 2).describe(`The stylesheet (no <style> tags), at most ${spec.css.maxBytes} bytes.`);
     const fontsArg = z
         .array(z.string().trim().min(1).max(80))
         .max(Math.max(spec.fonts.maxFonts, 1))
-        .describe("Font families used by the CSS, from the guide's font list.");
+        .describe(`Font families used by the CSS, from the guide's font list. At most ${spec.fonts.maxFonts}.`);
     const fieldsArg = (options.fieldsSchema ?? z.record(z.string(), z.unknown())).describe("Host-specific fields stored with the design.");
     const disclosureArg = z
         .enum(DISCLOSURE_VALUES)
         .describe("Who wrote the text: human-only (no AI in the words; an agent that only made the design does not count), ai-assisted (AI helped, and the person read this text) or ai-autonomous (nobody read it yet). Never say ai-assisted when nobody read it. Leave it out when you do not know.");
+    const revisionArg = z
+        .string()
+        .regex(/^(?:[0-9a-f]{16}|none)$/)
+        .describe(`With full html: the revision from ${names.get} that you started from, so newer work by someone else is not lost.`);
     const previewIdArg = z.string().trim().min(1).max(128).describe(`Preview id returned by ${names.preview}.`);
+    const headShape = spec.head
+        ? { head: PageHeadEditSchema.optional().describe("Title, description, sharing image and language of the page. Send only what changes: the rest stays as it is live or in the preview (null takes one away).") }
+        : {};
+    const editsArg = DesignEditsSchema.omit({ head: true }).extend({ fonts: fontsArg.optional().describe(`Replace the font list (at most ${spec.fonts.maxFonts}; [] clears it).`) });
+    const listShape = {
+        query: z.string().trim().max(200).optional().describe("Words to narrow the list."),
+        cursor: z.string().max(500).optional().describe("next_cursor from the answer before, for more."),
+    };
     const challengeShape = useChallenge
         ? {
             challenge_token: z.string().trim().min(1).max(4000).optional().describe("Signed challenge token, when agent verification is enabled."),
@@ -81,6 +97,12 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         [targetField]: targetArg,
         include_source: z.boolean().optional().describe("Include the full html and css (needed before writing edits)."),
         preview_id: previewIdArg.optional().describe("Read a stored preview instead of the live design."),
+        ...(canGoBack
+            ? {
+                include_versions: z.boolean().optional().describe("Also list the earlier versions of the live design, newest first."),
+                version_id: previewIdArg.optional().describe("Read this earlier version instead of the live design."),
+            }
+            : {}),
     });
     const previewInput = z.object({
         [targetField]: targetArg,
@@ -91,7 +113,10 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         disclosure: disclosureArg.optional(),
         from_preview: previewIdArg.optional().describe("Start from this stored preview and apply edits."),
         from_live: z.boolean().optional().describe("Start from the live design and apply edits."),
-        edits: DesignEditsSchema.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
+        ...(canGoBack ? { from_version: previewIdArg.optional().describe(`Bring back this earlier version (an id from ${names.get} with include_versions), with or without edits.`) } : {}),
+        ...headShape,
+        edits: editsArg.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
+        revision: revisionArg.optional(),
         ...challengeShape,
     });
     const publishInput = z.object({
@@ -103,7 +128,13 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         disclosure: disclosureArg.optional(),
         from_preview: previewIdArg.optional().describe("Publish this stored preview as-is (or with edits) without resending HTML."),
         from_live: z.boolean().optional().describe("Apply edits to the live design and publish."),
-        edits: DesignEditsSchema.optional().describe("Surgical edits (with from_preview or from_live)."),
+        ...headShape,
+        edits: editsArg.optional().describe("Surgical edits (with from_preview or from_live)."),
+        revision: revisionArg.optional(),
+        overwrite: z
+            .boolean()
+            .optional()
+            .describe("Replace a live version this design does not build on. Only when the person said that newer version may go."),
         preview_id: previewIdArg.optional().describe("When sending full html, the preview it came from, so its open tab redirects to the live page."),
         ...challengeShape,
     });
@@ -119,7 +150,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
     }
     async function validate(draft, ctx) {
         const renderOpts = adapter.renderOptions?.(ctx) ?? {};
-        const rendered = await renderPage(spec, { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) }, { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false });
+        const rendered = await renderPage(spec, { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.head ? { head: draft.head } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) }, { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false });
         const htmlErrors = rendered.htmlErrors;
         const cssErrors = rendered.cssErrors;
         const fontErrors = [];
@@ -141,7 +172,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             fontErrors: formattedFonts,
             fieldErrors,
             warnings: rendered.warnings,
-            ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0,
+            ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0 && rendered.headErrors.length === 0,
         };
     }
     function invalidDesign(v) {
@@ -150,6 +181,8 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             errors.html = `${v.htmlErrors.length} problem(s) in the HTML: see html_errors.`;
         if (v.cssErrors.length)
             errors.css = `${v.cssErrors.length} problem(s) in the CSS: see css_errors.`;
+        if (v.rendered.headErrors.length)
+            errors.head = v.rendered.headErrors.map((e) => e.message).join(" ");
         if (v.fontErrors.length)
             errors.fonts = v.fontErrors.map((e) => e.message).join(" ");
         return invalid(errors, {
@@ -167,6 +200,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         return {
             ...(warnings.length ? { warnings } : {}),
             ...(resolved.draft.disclosure ? { disclosure: resolved.draft.disclosure } : {}),
+            ...(spec.head ? { head: r.head } : {}),
             placed_slots: [...r.placedSlots],
             ...(r.omittedFallbackSlots.length ? { auto_placed_slots: r.omittedFallbackSlots } : {}),
             used_behaviours: r.usedBehaviours,
@@ -180,40 +214,50 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         const hasFull = input.html !== undefined || input.css !== undefined;
         const fromPreview = input.from_preview;
         const fromLive = input.from_live === true;
+        const fromVersion = input.from_version;
+        const head = input.head;
         const edits = input.edits;
         const said = input.disclosure;
         const errors = {};
-        const modes = [hasFull, fromPreview !== undefined, fromLive].filter(Boolean).length;
+        const changes = !!edits || head !== undefined || input.fonts !== undefined || input.fields !== undefined;
+        const modes = [hasFull, fromPreview !== undefined, fromLive, fromVersion !== undefined].filter(Boolean).length;
         if (modes === 0)
             errors.html = "Required: html (+ css), or from_preview / from_live with edits.";
         else if (modes > 1)
-            errors.html = "Send exactly one of: full html/css, from_preview, or from_live.";
+            errors.html = `Send exactly one of: full html/css, from_preview${canGoBack && op === "preview" ? ", from_version" : ""}, or from_live.`;
         if (hasFull && edits)
             errors.edits = "Edits apply to from_preview or from_live; with full html, just send the changed html.";
-        if (op === "preview" && (fromPreview !== undefined || fromLive) && !edits) {
+        if (op === "preview" && (fromPreview !== undefined || fromLive) && !changes) {
             errors.edits = `Required with ${fromPreview !== undefined ? "from_preview" : "from_live"} (the preview already exists otherwise).`;
         }
-        if (op === "publish" && fromLive && !edits)
+        if (op === "publish" && fromLive && !changes)
             errors.edits = "Required with from_live.";
         if (hasFull && typeof input.html !== "string")
             errors.html = "Required with css.";
         if (fromPreview !== undefined && !ID_RE.test(fromPreview))
             errors.from_preview = "Not a valid preview id.";
+        if (fromVersion !== undefined && !ID_RE.test(fromVersion))
+            errors.from_version = "Not a valid version id.";
         if (Object.keys(errors).length)
             return { ok: false, out: invalid(errors) };
         if (hasFull) {
+            // New html says nothing about the title, so the one that is live stays unless the agent changes it.
+            const liveHead = spec.head ? (await adapter.getLive(target, ctx))?.draft.head : undefined;
+            const ownHead = mergeHead(liveHead, head ?? {});
             const draft = {
                 html: input.html,
                 css: input.css ?? "",
                 ...(input.fonts ? { fonts: input.fonts } : {}),
                 ...(input.fields ? { fields: input.fields } : {}),
+                ...(Object.keys(ownHead).length ? { head: ownHead } : {}),
                 ...(said ? { disclosure: said } : {}),
             };
-            return { ok: true, draft, source: "full", unedited: false };
+            return { ok: true, draft, source: "full", unedited: false, ...(input.revision ? { basedOn: input.revision } : {}) };
         }
         let base;
         let preview;
         let source;
+        let basedOn;
         if (fromPreview !== undefined) {
             const stored = await adapter.getPreview(fromPreview, ctx);
             if (!stored)
@@ -223,6 +267,16 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             base = stored.draft;
             preview = stored;
             source = "from_preview";
+            // Its own version counts too: it may have been published since.
+            if (stored.basedOn)
+                basedOn = addToLineage(stored.basedOn, await designRevision(base));
+        }
+        else if (fromVersion !== undefined) {
+            const version = await adapter.getVersion(target, fromVersion, ctx);
+            if (!version)
+                return { ok: false, out: invalid({ from_version: `This ${noun} has no such version. ${names.get} with include_versions: true lists them.` }) };
+            base = version;
+            source = "from_version";
         }
         else {
             const live = await adapter.getLive(target, ctx);
@@ -230,25 +284,40 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 return { ok: false, out: invalid({ from_live: `This ${noun} has no live design yet; send full html instead.` }) };
             base = live.draft;
             source = "from_live";
+            basedOn = await designRevision(base);
         }
         // Plain fonts/fields alongside a base act as edits.
         let mergedEdits = edits;
-        if (input.fonts !== undefined || input.fields !== undefined) {
+        if (input.fonts !== undefined || input.fields !== undefined || head !== undefined) {
             mergedEdits = {
                 ...(edits ?? {}),
                 ...(input.fonts !== undefined ? { fonts: input.fonts } : {}),
+                ...(head !== undefined ? { head } : {}),
                 ...(input.fields !== undefined ? { fields: { ...(edits?.fields ?? {}), ...input.fields } } : {}),
             };
         }
         // Saying who wrote the text is not an edit: the person may have read the preview in the meantime.
         const withSaid = (draft) => (said ? { ...draft, disclosure: said } : draft);
         if (!mergedEdits)
-            return { ok: true, draft: withSaid(base), source, unedited: true, ...(preview ? { preview } : {}) };
+            return { ok: true, draft: withSaid(base), source, unedited: true, ...(preview ? { preview } : {}), ...(basedOn ? { basedOn } : {}) };
         const applied = applyDesignEdits(base, mergedEdits);
         if (!applied.ok)
             return { ok: false, out: invalid({ ...applied.errors }) };
         const dropped = !said && base.disclosure && !applied.draft.disclosure ? { droppedDisclosure: base.disclosure } : {};
-        return { ok: true, draft: withSaid(applied.draft), source, unedited: false, ...(preview ? { preview } : {}), ...dropped };
+        return { ok: true, draft: withSaid(applied.draft), source, unedited: false, ...(preview ? { preview } : {}), ...(basedOn ? { basedOn } : {}), ...dropped };
+    }
+    /** Refuses to replace a live version this design does not build on: someone else's newer work. */
+    async function newerLive(basedOn, draft, target, ctx) {
+        if (!basedOn)
+            return null;
+        const live = await adapter.getLive(target, ctx);
+        const revision = await designRevision(live?.draft);
+        if (buildsOn(basedOn, revision) || revision === (await designRevision(draft)))
+            return null;
+        const message = live
+            ? `The live ${noun} changed after this design was started. Read it with ${names.get} (include_source: true), make your change with from_live and edits, and show that preview. Send overwrite: true only when the person says the newer version may go.`
+            : `The live ${noun} was removed after this design was started. Ask the person whether it should come back; if so, send overwrite: true.`;
+        return invalid({ revision: message }, { live_revision: revision, ...(live ? { live_url: live.url } : {}), ...(live?.updatedAt ? { live_updated_at: live.updatedAt } : {}) });
     }
     async function challenge(input, ctx, info, preview) {
         if (!adapter.verifyChallenge)
@@ -269,6 +338,10 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             return { ok: false, out: invalid(zodErrors(parsed.error)) };
         return { ok: true, data: parsed.data };
     }
+    const listQuery = (input) => ({
+        ...(input.query ? { query: input.query } : {}),
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+    });
     const tools = [];
     const meta = (key) => (options.toolMeta?.[key] ? { _meta: options.toolMeta[key] } : {});
     tools.push({
@@ -296,6 +369,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 ...options.guide,
                 toolNames: names,
                 targetField,
+                can: { listPages: !!adapter.listPages, listImages: !!adapter.listImages, goBack: canGoBack, ...options.guide?.can },
                 ...(ctx !== undefined ? { context: ctx } : {}),
             });
             if (input.format === "markdown")
@@ -325,8 +399,17 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 ...(withSource ? { html: d.html, css: d.css } : { html_bytes: d.html.length, css_bytes: d.css.length }),
                 fonts: d.fonts ?? [],
                 ...(d.fields ? { fields: d.fields } : {}),
+                ...(d.head ? { head: d.head } : {}),
                 ...(d.disclosure ? { disclosure: d.disclosure } : {}),
             });
+            if (typeof input.version_id === "string") {
+                if (input.preview_id !== undefined)
+                    return invalid({ version_id: "Send either preview_id or version_id." });
+                const version = ID_RE.test(input.version_id) ? await adapter.getVersion(target, input.version_id, c.ctx) : null;
+                if (!version)
+                    return fail("not_found", `This ${noun} has no such version.`);
+                return { status: "ok", kind: "version", version_id: input.version_id, ...describe(version) };
+            }
             if (typeof input.preview_id === "string") {
                 const prv = await adapter.getPreview(input.preview_id, c.ctx);
                 if (!prv || prv.target !== target)
@@ -342,15 +425,18 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 };
             }
             const live = await adapter.getLive(target, c.ctx);
+            const versions = input.include_versions === true ? { versions: (await adapter.listVersions(target, c.ctx)).slice(0, MAX_VERSIONS).map((v) => ({ version_id: v.id, ...(v.updatedAt ? { updated_at: v.updatedAt } : {}), ...(v.note ? { note: v.note } : {}) })) } : {};
             if (!live)
-                return { status: "ok", kind: "live", live: false };
+                return { status: "ok", kind: "live", live: false, revision: await designRevision(null), ...versions };
             return {
                 status: "ok",
                 kind: "live",
                 live: true,
                 url: live.url,
+                revision: await designRevision(live.draft),
                 ...(live.updatedAt ? { updated_at: live.updatedAt } : {}),
                 ...describe(live.draft),
+                ...versions,
             };
         },
     });
@@ -358,7 +444,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         key: "preview",
         name: names.preview,
         title: `Preview ${noun} design`,
-        description: `Check and store a preview of a ${noun} design without publishing. Send full html + css (+ fonts), or from_preview / from_live with surgical edits. ` +
+        description: `Check and store a preview of a ${noun} design without publishing. Send full html + css (+ fonts), or from_preview / from_live with surgical edits${canGoBack ? ", or from_version to bring back an earlier version" : ""}. ` +
             `Returns errors with line and column, warnings, preview_id and preview_url. Publish with ${names.publish} and from_preview.`,
         annotations: { ...WRITE, idempotentHint: true, title: `Preview ${noun} design` },
         inputSchema: previewInput,
@@ -382,7 +468,8 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             const ch = await challenge(input, c.ctx, info, r.preview);
             if (ch.out)
                 return ch.out;
-            const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified });
+            const basedOn = r.basedOn ?? (r.source === "full" || r.source === "from_version" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
+            const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
             return {
                 status: "ok",
                 preview_id: saved.id,
@@ -417,6 +504,10 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             const r = await resolveDraft(input, target, c.ctx, "publish");
             if (!r.ok)
                 return r.out;
+            const newer = async () => (input.overwrite === true ? null : newerLive(r.basedOn, r.draft, target, c.ctx));
+            const early = await newer();
+            if (early)
+                return early;
             const v = await validate(r.draft, c.ctx);
             if (!v.ok)
                 return invalidDesign(v);
@@ -429,8 +520,12 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 const mod = await adapter.beforePublish(r.draft, v.rendered, c.ctx, info);
                 if (!mod.ok)
                     return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
+                // A review can take a while.
+                const late = await newer();
+                if (late)
+                    return late;
             }
-            const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified });
+            const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(r.basedOn ? { basedOn: r.basedOn } : {}) });
             if (previewId && adapter.markPreviewPublished) {
                 // Only redirect previews of this target.
                 const prv = r.preview ?? (await adapter.getPreview(previewId, c.ctx));
@@ -469,6 +564,60 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 if (res === false)
                     return fail("not_found", `This ${noun} has no live design.`);
                 return { status: "ok", removed: true };
+            },
+        });
+    }
+    if (adapter.listPages) {
+        const listPages = adapter.listPages.bind(adapter);
+        const input = z.object(listShape);
+        tools.push({
+            key: "pages",
+            name: names.pages,
+            title: `List ${noun}s to design`,
+            description: `The ${noun}s this person may design, with the ${targetField} the other tools take. Use it when you don't know which ${noun} they mean, or what it is called here.`,
+            annotations: { ...READ_ONLY, title: `List ${noun}s to design` },
+            inputSchema: input,
+            ...meta("pages"),
+            async run(raw, caller) {
+                const p = parse(input, raw);
+                if (!p.ok)
+                    return p.out;
+                const res = await listPages(caller, listQuery(p.data));
+                if ("ok" in res)
+                    return fail(res.status, res.message);
+                return {
+                    status: "ok",
+                    pages: res.pages.map((e) => ({ [targetField]: e.target, ...(e.title ? { title: e.title } : {}), live: e.live, ...(e.url ? { url: e.url } : {}), ...(e.updatedAt ? { updated_at: e.updatedAt } : {}) })),
+                    ...(res.nextCursor ? { next_cursor: res.nextCursor } : {}),
+                };
+            },
+        });
+    }
+    if (adapter.listImages) {
+        const listImages = adapter.listImages.bind(adapter);
+        const input = z.object({ [targetField]: targetArg, ...listShape });
+        tools.push({
+            key: "images",
+            name: names.images,
+            title: `List images for a ${noun}`,
+            description: `The images a ${noun} may use. Write an entry's src exactly as given in <img src>.`,
+            annotations: { ...READ_ONLY, title: `List images for a ${noun}` },
+            inputSchema: input,
+            ...meta("images"),
+            async run(raw, caller) {
+                const p = parse(input, raw);
+                if (!p.ok)
+                    return p.out;
+                const target = p.data[targetField];
+                const c = await context(target, caller, "images");
+                if (!c.ok)
+                    return c.out;
+                const res = await listImages(target, listQuery(p.data), c.ctx);
+                return {
+                    status: "ok",
+                    images: res.images.map(({ src, url, alt, width, height }) => ({ src, ...(url && url !== src ? { url } : {}), ...(alt ? { alt } : {}), ...(width && height ? { width, height } : {}) })),
+                    ...(res.nextCursor ? { next_cursor: res.nextCursor } : {}),
+                };
             },
         });
     }

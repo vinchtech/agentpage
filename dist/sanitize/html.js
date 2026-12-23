@@ -17,11 +17,15 @@ import { checkScene } from "../scene/check.js";
 import { resolveSlotCardinality, slotNeedsItem } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
 import { sanitizeInlineStyle } from "./css.js";
+import { linkMismatch, withoutTrickCharacters } from "./deceptive.js";
+import { checkStructure } from "./structure.js";
 import { parseVideoUrl } from "./video.js";
 /** The one placeholder an author may write as a whole `href` where `links.itemHref` allows it. */
 export const ITEM_HREF = "{url}";
 const MAX_ERRORS = 50;
 const MAX_WARNINGS = 30;
+/** Elements that are as wide as their width attribute says, unless the CSS changes that. */
+const WIDTH_FROM_ATTR = new Set(["img", "video", "iframe", "svg"]);
 const MAX_ICONS_DEFAULT = 300;
 const MAX_EXTERNAL_LINKS_DEFAULT = 10;
 const MAX_TRACK_LEN = 16_000;
@@ -103,6 +107,16 @@ const NAMED_ENTITIES = {
     cent: "¢", infin: "∞", ne: "≠", le: "≤", ge: "≥", minus: "−", prime: "′", Prime: "″",
     thinsp: "\u2009", ensp: "\u2002", emsp: "\u2003", zwj: "\u200d", zwnj: "\u200c",
 };
+function webAddress(href) {
+    if (!/^https?:/i.test(href))
+        return null;
+    try {
+        return new URL(href);
+    }
+    catch {
+        return null;
+    }
+}
 export function decodeEntities(s) {
     if (!s.includes("&"))
         return s;
@@ -119,8 +133,8 @@ export const escText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 export const escAttr = (s) => escText(s).replace(/"/g, "&quot;");
 const isLetter = (c) => !!c && /[A-Za-z]/.test(c);
 const isSpace = (c) => c === " " || c === "\n" || c === "\t" || c === "\r" || c === "\f";
-/** `codeTag` holds code, kept as written on its start token. */
-function tokenize(s, codeTag) {
+/** `codeTag` holds code, kept as written on its start token. `broken` gets what never ends and so swallows what follows. */
+function tokenize(s, codeTag, broken) {
     const out = [];
     const n = s.length;
     let i = 0;
@@ -140,6 +154,8 @@ function tokenize(s, codeTag) {
         }
         if (s.startsWith("<!--", i)) {
             const j = s.indexOf("-->", i + 4);
+            if (j < 0)
+                broken.push({ pos: i, what: "The comment <!-- has no -->" });
             i = j < 0 ? n : j + 3;
             continue;
         }
@@ -165,16 +181,20 @@ function tokenize(s, codeTag) {
         i = end;
         const attrs = [];
         let selfClosing = false;
+        let ended = false;
+        let quoteOpen = false;
         while (i < n) {
             while (i < n && (isSpace(s[i]) || (s[i] === "/" && s[i + 1] !== ">")))
                 i++;
             if (i >= n)
                 break;
             if (s[i] === ">") {
+                ended = true;
                 i++;
                 break;
             }
             if (s[i] === "/" && s[i + 1] === ">") {
+                ended = true;
                 selfClosing = true;
                 i += 2;
                 break;
@@ -183,6 +203,8 @@ function tokenize(s, codeTag) {
             while (j < n && !isSpace(s[j]) && s[j] !== "/" && s[j] !== ">" && s[j] !== "=")
                 j++;
             const attr = s.slice(i, j).toLowerCase();
+            if (/["'<]/.test(attr))
+                quoteOpen = true;
             i = j;
             while (i < n && isSpace(s[i]))
                 i++;
@@ -207,6 +229,10 @@ function tokenize(s, codeTag) {
             }
             attrs.push([attr, decodeEntities(value)]);
         }
+        if (quoteOpen)
+            broken.push({ pos, what: `A quote or > is missing in <${name}>` });
+        else if (!ended)
+            broken.push({ pos, what: `<${name}> has no >, or a quote in it is not closed` });
         const start = { t: "start", name, attrs, selfClosing, pos };
         out.push(start);
         if ((name === codeTag || RAW_TEXT_ELEMENTS.has(name)) && !selfClosing && name !== "title") {
@@ -389,6 +415,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             text: "",
             toc: [],
             outline: [],
+            missingAnchors: [],
         };
     }
     let parts = [];
@@ -613,6 +640,11 @@ export function sanitizeHtml(input, spec, options = {}) {
             endTemplate();
             return;
         }
+        if (entry.link) {
+            const wrong = linkMismatch(entry.link.text, entry.link.host);
+            if (wrong)
+                (wrong.certain ? pushErr : pushWarn)(entry.link.pos, "link-text-mismatch", { shown: wrong.shown, goesTo: wrong.goesTo });
+        }
         if (entry.heading) {
             const headingText = transformText(entry.heading.text.replace(/\s+/g, " ").trim());
             if (headingText) {
@@ -722,7 +754,8 @@ export function sanitizeHtml(input, spec, options = {}) {
             `<div${id ? ` id="${escAttr(id)}"` : ""}${cls ? ` class="${escAttr(cls)}"` : ""} role="img" aria-label="${escAttr(label)}" data-${spec.behaviourPrefix}-three="${escAttr(JSON.stringify(payload))}">` +
                 `${poster ? `<img src="${escAttr(poster)}" alt="${escAttr(label)}" loading="lazy" data-scene-poster>` : ""}</div>`;
     };
-    const tokens = tokenize(raw, spec.sceneTag);
+    const brokenTags = [];
+    const tokens = tokenize(raw, spec.sceneTag, brokenTags);
     // `<x-slot …>` or `<x-icon …>` without its end tag stands for itself, like <img>: it must not swallow the rest of the page.
     // A template slot is left alone: it ends with the element around it.
     const endsAhead = new Map();
@@ -743,6 +776,32 @@ export function sanitizeHtml(input, spec, options = {}) {
             pushWarn(tok.pos, "slot-unclosed", { tag: tok.name });
         }
     }
+    // For the author, so not each time the page is served.
+    const missingAnchors = [];
+    if (!options.skipCardinalityChecks) {
+        for (const { pos, what } of brokenTags)
+            pushWarn(pos, "html-broken-tag", { what });
+        const { findings, ids, anchors } = checkStructure(tokens, {
+            isHostTag: (tag) => tag === spec.iconTag || tag === spec.slotTag || tag === spec.sceneTag || spec.slotTagToName.has(tag),
+            iconTag: spec.iconTag,
+            behaviourAttrStart,
+            lineOf: (pos) => locAt(pos).line,
+        });
+        for (const { pos, code, params } of findings)
+            pushWarn(pos, code, params);
+        for (const { id, pos } of anchors) {
+            if (ids.has(id) || spec.links.requiredAnchors?.some((a) => a.href === `#${id}`) || spec.links.resolve?.(`#${id}`, ctx))
+                continue;
+            missingAnchors.push({ id, ...locAt(pos) });
+        }
+    }
+    /** Reported once per place, and left out of the page. */
+    const plain = (text, pos) => {
+        const clean = withoutTrickCharacters(text);
+        if (clean !== text)
+            pushErr(pos, "text-trick-character", {});
+        return clean;
+    };
     for (const tok of tokens) {
         // 1. Inside a disallowed element skip region
         if (skipStack.length > 0) {
@@ -759,7 +818,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         // 2. Inside a generic or semantic slot tag (e.g. `<shop-product>...</shop-product>`)
         if (activeTagSlot) {
             if (tok.t === "text") {
-                activeTagSlot.innerChunks.push(decodeEntities(tok.text));
+                activeTagSlot.innerChunks.push(plain(decodeEntities(tok.text), tok.pos));
             }
             else if (tok.t === "end" && tok.name === activeTagSlot.tag) {
                 const def = spec.slots[activeTagSlot.slotName];
@@ -771,7 +830,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         }
         // 3. Plain text
         if (tok.t === "text") {
-            const decoded = transformText(decodeEntities(tok.text));
+            const decoded = transformText(plain(decodeEntities(tok.text), tok.pos));
             if (decoded) {
                 const top = stack[stack.length - 1];
                 if (!top?.svg)
@@ -782,10 +841,20 @@ export function sanitizeHtml(input, spec, options = {}) {
                         break;
                     }
                 }
+                for (const entry of stack)
+                    if (entry.link)
+                        entry.link.text += decoded;
                 buf += escText(decoded);
                 const el = outline[openElement()];
                 if (el && decoded.trim())
                     el.text = true;
+                const pre = stack.find((e) => e.tag === "pre" && e.el !== undefined);
+                if (pre) {
+                    const [first = "", ...rest] = decoded.split("\n");
+                    const lines = [(pre.preLine ?? 0) + first.length, ...rest.map((l) => l.length)];
+                    pre.preLine = lines[lines.length - 1];
+                    outline[pre.el].longestLine = Math.max(outline[pre.el].longestLine ?? 0, ...lines);
+                }
             }
             continue;
         }
@@ -808,6 +877,10 @@ export function sanitizeHtml(input, spec, options = {}) {
         }
         // 5. Start tag
         const tag = tok.name;
+        // Behaviour values have their own check.
+        for (const attr of tok.attrs)
+            if (!attr[0].startsWith("data-"))
+                attr[1] = plain(attr[1], tok.pos);
         // 5a. Icon tag (`<ap-icon>`, or the spec's own `iconTag`)
         if (tag === spec.iconTag) {
             const attrMap = new Map(tok.attrs);
@@ -1062,6 +1135,8 @@ export function sanitizeHtml(input, spec, options = {}) {
         let hasValidSrc = false;
         let idForHeading;
         let anchorHref = null;
+        /** Where the author's own address goes, before the site rewrites it. */
+        let linkHost;
         let stampedRel = null;
         let openInNewTab = false;
         const hostAttrs = new Map();
@@ -1181,6 +1256,12 @@ export function sanitizeHtml(input, spec, options = {}) {
                         pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
                         continue;
                     }
+                    const web = webAddress(href);
+                    if (web && (web.username || web.password)) {
+                        pushErr(tok.pos, "link-invalid", { href: href.slice(0, 60), reason: `it opens ${web.hostname}, not the name before the @` });
+                        continue;
+                    }
+                    linkHost = web?.hostname;
                     const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
                     if (answer) {
                         if ("refuse" in answer) {
@@ -1417,6 +1498,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             id: idForHeading,
             classes: (tok.attrs.find(([k]) => k === "class")?.[1] ?? "").split(/\s+/).filter(Boolean),
             hidden: outAttrs.includes("hidden"),
+            ...(WIDTH_FROM_ATTR.has(tag) && Number(tok.attrs.find(([k]) => k === "width")?.[1]) > 0 ? { width: Number(tok.attrs.find(([k]) => k === "width")[1]) } : {}),
             behaviour: outAttrs.some((a) => a.startsWith(behaviourAttrStart)),
             ...(inlineStyle ? { style: inlineStyle } : {}),
         });
@@ -1436,6 +1518,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             el,
             outTag,
             svg: tag === "svg",
+            ...(tag === "a" && anchorHref && linkHost ? { link: { host: linkHost, pos: tok.pos, text: "" } } : {}),
             ...(outAttrs.includes("hidden") ? { hides: "hidden" } : tag === "details" && !outAttrs.includes("open") ? { hides: "details" } : {}),
             ...(tag === "summary" && firstSummary() ? { summary: true } : {}),
             ...(headingMatch
@@ -1499,6 +1582,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         text,
         toc,
         outline,
+        missingAnchors,
     };
 }
 //# sourceMappingURL=html.js.map

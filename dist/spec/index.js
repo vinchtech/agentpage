@@ -99,6 +99,7 @@ export function definePageSpec(input) {
         customBehaviours,
         allowedChildAttrs,
         allowedLabelAttrs,
+        head: input.head ?? false,
         slotTag,
         iconTag,
         sceneTag,

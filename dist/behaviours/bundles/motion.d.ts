@@ -1,4 +1,5 @@
 import type { BehaviourFn } from "../runtime.js";
+/** With a direction it animates by itself. Without one it only sets data-revealed, for the page's own CSS. */
 export declare const reveal: BehaviourFn;
 export declare const countUp: BehaviourFn;
 export declare const marquee: BehaviourFn;

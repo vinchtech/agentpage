@@ -142,7 +142,7 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly reveal: {
         readonly name: "reveal";
         readonly bundle: "motion";
-        readonly description: "IntersectionObserver entrance animations (up, fade, left, right, scale). Respects reduced motion.";
+        readonly description: "Entrance animation when the element comes into view: up, down, left, right, fade or scale. Leave the value empty to write your own: it then only sets data-revealed=\"true\", so style the element and its [data-revealed] state with a transition. Respects reduced motion.";
         readonly stateAttrs: readonly ["revealed"];
     };
     readonly "count-up": {
@@ -164,7 +164,7 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly "scroll-progress": {
         readonly name: "scroll-progress";
         readonly bundle: "motion";
-        readonly description: "Exposes scroll progress (0..1) as the CSS custom property --scroll-p.";
+        readonly description: "Sets the CSS custom property --scroll-p on the element. Empty: how far the element itself is through the window, 0 when its top enters at the bottom and 1 when it has left at the top. page: how far the whole page is scrolled, 0 at the top and 1 at the end.";
     };
     readonly typewriter: {
         readonly name: "typewriter";

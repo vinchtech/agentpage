@@ -21,8 +21,10 @@ import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed } from "../spec/index.js";
+import { COVERING_PROPERTIES } from "./covered.js";
 import { HIDING_PROPERTIES } from "./hidden.js";
-const noOutline = () => ({ rules: [], keyframes: new Map() });
+import { READING_PROPERTIES, TEXT_PROPERTIES } from "./legibility.js";
+const noOutline = () => ({ rules: [], keyframes: new Map(), frames: new Map(), layers: [] });
 const DEFAULTS = {
     selectorsPerRule: 20,
     compoundsPerSelector: 5,
@@ -85,6 +87,11 @@ const ALLOWED_PROPERTIES = words(`
   transition transition-property transition-duration transition-timing-function transition-delay
   animation animation-name animation-duration animation-timing-function animation-delay
   animation-iteration-count animation-direction animation-fill-mode animation-play-state
+  animation-timeline animation-range animation-range-start animation-range-end
+  scroll-timeline scroll-timeline-name scroll-timeline-axis view-timeline view-timeline-name view-timeline-axis view-timeline-inset timeline-scope
+  interpolate-size corner-shape text-box text-box-trim text-box-edge initial-letter
+  scrollbar-color scrollbar-width scrollbar-gutter shape-outside shape-margin shape-image-threshold
+  -webkit-text-stroke -webkit-text-stroke-width -webkit-text-stroke-color
   counter-reset counter-increment
   list-style list-style-type list-style-position table-layout caption-side empty-cells
   cursor pointer-events user-select content quotes image-rendering color-scheme isolation will-change
@@ -1196,10 +1203,37 @@ function cleanKeyframes(node, s) {
     block.children = kept;
     return node;
 }
+const LAYER_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}(?:\.[a-zA-Z][a-zA-Z0-9_-]{0,47}){0,3}$/;
+/** `@layer a, b;`, `@layer a { … }` and `@layer { … }`. */
+function cleanLayer(node, depth, s) {
+    const names = listChildren(node.prelude).flatMap((list) => listChildren(list));
+    const block = node.block;
+    if (names.some((n) => n.type !== "Layer" || hasEscape(n.name) || !LAYER_RE.test(String(n.name)) || RESERVED_ANIMATION_NAMES.has(String(n.name).toLowerCase())) || (block ? names.length > 1 : names.length === 0)) {
+        s.err(node, "layer-name");
+        return null;
+    }
+    // Without a shadow root the site's own layers are in the same list, so the page's get names of their own.
+    if (s.spec.isolation === "scoped-css")
+        for (const n of names)
+            n.name = `${s.scopeClass}-${String(n.name)}`;
+    if (!block)
+        return node;
+    const kept = cleanNodeList(listChildren(block), depth + 1, s);
+    // An empty named layer still sets the order.
+    if (kept.length === 0 && names.length === 0)
+        return null;
+    block.children = kept;
+    return node;
+}
 function cleanAtRule(atrule, depth, s) {
     const name = String(atrule.name ?? "").toLowerCase();
+    if (name === "property") {
+        s.err(atrule, "at-rule-property");
+        return null;
+    }
+    const plain = name === "layer" || name === "starting-style";
     const allowContainer = s.spec.css.allowContainerQueries && name === "container";
-    if (name !== "media" && name !== "supports" && name !== "keyframes" && !allowContainer) {
+    if (name !== "media" && name !== "supports" && name !== "keyframes" && !plain && !allowContainer) {
         s.err(atrule, "at-rule-not-allowed", { name });
         return null;
     }
@@ -1214,12 +1248,16 @@ function cleanAtRule(atrule, depth, s) {
         s.err(atrule, "at-rule-too-deep", { max: DEFAULTS.atRuleDepth });
         return null;
     }
+    if (name === "layer")
+        return cleanLayer(atrule, depth, s);
     const prelude = atrule.prelude;
-    const ok = name === "media"
-        ? checkMediaPrelude(prelude)
-        : name === "container"
-            ? checkContainerPrelude(prelude)
-            : checkSupportsPrelude(prelude, s);
+    const ok = name === "starting-style"
+        ? !prelude
+        : name === "media"
+            ? checkMediaPrelude(prelude)
+            : name === "container"
+                ? checkContainerPrelude(prelude)
+                : checkSupportsPrelude(prelude, s);
     if (!ok) {
         s.err(prelude ?? atrule, name === "media" ? "media-query-not-allowed" : name === "container" ? "container-query-not-allowed" : "supports-not-allowed", { reason: "disallowed syntax or feature" });
         return null;
@@ -1252,11 +1290,17 @@ function cleanNodeList(nodes, depth, s) {
     }
     return out;
 }
-/** The numbers and words of a value, functions included: what `findHidden` looks at. */
+/** What `findHidden`, `findCovered` and `findHardToRead` look at. */
+const OUTLINE_PROPERTIES = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...READING_PROPERTIES]);
+/** Pseudo-classes that follow from the HTML alone. */
+const STRUCTURAL_RE = /^(?:not|is|where|empty|(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
+/** The numbers and words of a value, functions included. */
 function styleValue(nodes, into = { numbers: [], words: [], scales: [] }) {
     for (const n of nodes) {
         if (n.type === "Identifier" || n.type === "Function")
             into.words.push(n.type === "Function" ? String(n.name).toLowerCase() : String(n.name));
+        if (n.type === "Hash")
+            into.words.push(`#${String(n.value)}`);
         if (n.type === "Number")
             into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: Number.parseFloat(String(n.value)) === 0 ? "px" : "" });
         else if (n.type === "Percentage")
@@ -1281,12 +1325,17 @@ function hidingDeclarations(block) {
     const out = new Map();
     for (const d of listChildren(block)) {
         const prop = String(d.property ?? "");
-        if (d.type !== "Declaration" || !HIDING_PROPERTIES.has(prop))
+        if (d.type !== "Declaration" || !(OUTLINE_PROPERTIES.has(prop) || prop.startsWith("--")))
             continue;
         const value = styleValue(listChildren(d.value));
+        if (prop.startsWith("--") || TEXT_PROPERTIES.has(prop))
+            value.text = generate(convertor.fromPlainObject(structuredClone(d.value))).trim();
         // The first length in `font` is its size; the names after it say nothing here.
-        if (prop === "font")
-            out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [] });
+        if (prop === "font") {
+            const weight = /(?:^|\s)(bold|[1-9]00)\s/.exec(value.text ?? "")?.[1];
+            out.set("font-weight", { numbers: [], words: [], scales: [], text: weight ?? "normal" });
+            out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [], ...(value.text?.includes("(") ? { text: "calc()" } : {}) });
+        }
         else
             out.set(prop, value);
     }
@@ -1295,14 +1344,22 @@ function hidingDeclarations(block) {
 function selectorOutline(sel) {
     const parts = [{ combinator: " ", ids: [], classes: [] }];
     let state = false;
+    let dynamic = false;
+    let host = false;
+    const states = [];
+    let pseudo;
     let specificity = 0;
     for (const n of listChildren(sel)) {
         const part = parts[parts.length - 1];
         const name = String(n.name ?? "");
         if (n.type === "Combinator")
             parts.push({ combinator: name, ids: [], classes: [] });
-        else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name.toLowerCase())))
-            return null;
+        else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name.toLowerCase()))) {
+            const which = name.toLowerCase();
+            if (which !== "before" && which !== "after")
+                return null;
+            pseudo = which;
+        }
         else if (n.type === "TypeSelector") {
             if (name !== "*") {
                 part.tag = name.toLowerCase();
@@ -1319,15 +1376,21 @@ function selectorOutline(sel) {
         }
         else {
             // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
-            if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host")
+            if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
                 state = true;
+                states.push(n.type === "PseudoClassSelector" ? name.toLowerCase() : "[");
+                if (n.type !== "PseudoClassSelector" || !STRUCTURAL_RE.test(name.toLowerCase()))
+                    dynamic = true;
+            }
+            else
+                host = true;
             specificity += 100;
         }
     }
-    return { parts, state, specificity };
+    return { parts, state, dynamic, states, host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
 }
 /** The checked rules that can hide something, with the place they were written. */
-function styleOutline(nodes, out = noOutline(), at = { screen: false, print: false }) {
+function styleOutline(nodes, out = noOutline(), at = { screen: false, print: false, dark: false }) {
     for (const node of nodes) {
         const block = node.block;
         if (node.type === "Rule") {
@@ -1343,12 +1406,33 @@ function styleOutline(nodes, out = noOutline(), at = { screen: false, print: fal
         else if (node.type === "Atrule") {
             const name = String(node.name ?? "").toLowerCase();
             if (name === "keyframes") {
+                const name = String(listChildren(node.prelude)[0]?.name ?? "");
                 const props = new Set(listChildren(block).flatMap((frame) => [...hidingDeclarations(frame.block).keys()]));
-                out.keyframes.set(String(listChildren(node.prelude)[0]?.name ?? ""), props);
+                out.keyframes.set(name, props);
+                out.frames.set(name, listChildren(block).map((frame) => ({
+                    last: listChildren(frame.prelude).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
+                    declarations: hidingDeclarations(frame.block),
+                })));
                 continue;
             }
-            const print = name === "media" && /^\s*(?:only\s+)?print\b[^,]*$/i.test(generate(convertor.fromPlainObject(structuredClone(node.prelude))));
-            styleOutline(listChildren(block), out, { screen: at.screen || name === "media" || name === "container", print: at.print || print });
+            if (name === "layer") {
+                const names = listChildren(node.prelude).flatMap((list) => listChildren(list)).map((n) => String(n.name));
+                // One without a name stands apart from every other.
+                const paths = (names.length ? names : [`?${out.layers.length}`]).map((n) => (at.layer ? `${at.layer}.${n}` : n));
+                for (const path of paths)
+                    path.split(".").forEach((_, i, all) => out.layers.push(all.slice(0, i + 1).join(".")));
+                if (block)
+                    styleOutline(listChildren(block), out, { ...at, layer: paths[0] });
+                continue;
+            }
+            if (name === "starting-style") {
+                styleOutline(listChildren(block), out, { ...at, starting: true });
+                continue;
+            }
+            const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(node.prelude))) : "";
+            const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
+            const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
+            styleOutline(listChildren(block), out, { ...at, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
         }
     }
     return out;

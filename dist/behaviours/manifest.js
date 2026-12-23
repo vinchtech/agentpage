@@ -136,7 +136,7 @@ export const BEHAVIOUR_CATALOG = {
     reveal: {
         name: "reveal",
         bundle: "motion",
-        description: "IntersectionObserver entrance animations (up, fade, left, right, scale). Respects reduced motion.",
+        description: "Entrance animation when the element comes into view: up, down, left, right, fade or scale. Leave the value empty to write your own: it then only sets data-revealed=\"true\", so style the element and its [data-revealed] state with a transition. Respects reduced motion.",
         stateAttrs: ["revealed"],
     },
     "count-up": {
@@ -158,7 +158,7 @@ export const BEHAVIOUR_CATALOG = {
     "scroll-progress": {
         name: "scroll-progress",
         bundle: "motion",
-        description: "Exposes scroll progress (0..1) as the CSS custom property --scroll-p.",
+        description: "Sets the CSS custom property --scroll-p on the element. Empty: how far the element itself is through the window, 0 when its top enters at the bottom and 1 when it has left at the top. page: how far the whole page is scrolled, 0 at the top and 1 at the end.",
     },
     typewriter: {
         name: "typewriter",

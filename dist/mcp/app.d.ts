@@ -1,5 +1,6 @@
 import type { PageSpec } from "../spec/index.js";
 import { type DesignViewToolOptions, type PreviewViewerOptions } from "./app-viewer.js";
+import { type DesignSkill, type DesignSkillOptions } from "./skill.js";
 import { type CreateDesignMcpToolsOptions, type DesignFields, type DesignHostAdapter, type DesignMcpTool, type McpServerLike } from "./tools.js";
 export interface DesignMcpAppViewerOptions extends Omit<PreviewViewerOptions, "publishToolName" | "targetField" | "behaviourScripts"> {
     /** Address of the viewer, such as `ui://your-app/design-view.html`. */
@@ -16,6 +17,8 @@ export interface DesignMcpAppViewerOptions extends Omit<PreviewViewerOptions, "p
 }
 export interface CreateDesignMcpAppOptions<TContext = Record<string, unknown>> extends CreateDesignMcpToolsOptions<TContext> {
     viewer: DesignMcpAppViewerOptions;
+    /** Write a skill for the people who use these tools; see `buildDesignSkill`. The noun is the one of the tools. */
+    skill?: Omit<DesignSkillOptions, "noun">;
 }
 export interface ViewerResourceResult {
     contents: {
@@ -46,6 +49,8 @@ export interface DesignMcpApp<TCaller = unknown> {
         /** Answer to `resources/read`. */
         read(): Promise<ViewerResourceResult>;
     };
+    /** The skill, when you asked for one. Serve it with the MCP SDK's skills extension, and as a file on your site. */
+    skill?: DesignSkill;
     /** Register the tools and the viewer on an MCP server. */
     register(server: McpAppServerLike, getCaller: (extra: unknown) => TCaller, onError?: (err: unknown, toolName: string) => void): void;
 }

@@ -20,19 +20,37 @@ export const carousel = (el, raw, ctx) => {
     const dotsWrap = doc.createElement("div");
     dotsWrap.className = "ap-b-dots";
     const dots = [];
-    const go = (nextRaw) => {
-        idx = loop
-            ? (nextRaw + slides.length) % slides.length
-            : Math.min(slides.length - 1, Math.max(0, nextRaw));
+    /** Where the track stands when this slide is at its start; the last ones may share the end. */
+    const placeOf = (slide) => {
+        const [s, t] = [slide.getBoundingClientRect(), track.getBoundingClientRect()];
+        const room = Math.max(0, track.scrollWidth - track.clientWidth);
+        return getComputedStyle(track).direction === "rtl"
+            ? Math.max(-room, Math.min(0, track.scrollLeft + s.right - t.right))
+            : Math.min(room, Math.max(0, track.scrollLeft + s.left - t.left));
+    };
+    const mark = (now) => {
+        idx = now;
         dots.forEach((d, i) => d.setAttribute("aria-current", String(i === idx)));
-        if (typeof track.scrollTo === "function") {
-            track.scrollTo({
-                left: idx * (track.clientWidth || 1),
-                behavior: ctx.reducedMotion() ? "auto" : "smooth",
-            });
-        }
         el.setAttribute("data-slide-index", String(idx));
     };
+    const go = (nextRaw) => {
+        mark(loop ? (nextRaw + slides.length) % slides.length : Math.min(slides.length - 1, Math.max(0, nextRaw)));
+        if (typeof track.scrollTo === "function") {
+            track.scrollTo({ left: placeOf(slides[idx]), behavior: ctx.reducedMotion() ? "auto" : "smooth" });
+        }
+    };
+    // After a swipe, or a button: which slide is it now? Only once it stands still, so a button's own way there doesn't count.
+    let still;
+    const onScroll = () => {
+        clearTimeout(still);
+        still = setTimeout(() => {
+            const away = slides.map((s) => Math.abs(placeOf(s) - track.scrollLeft));
+            const least = Math.min(...away);
+            if (away[idx] > least + 1)
+                mark(away.map((d) => d <= least + 1).lastIndexOf(true));
+        }, 120);
+    };
+    track.addEventListener("scroll", onScroll, { passive: true });
     slides.forEach((_s, i) => {
         const dot = doc.createElement("button");
         dot.type = "button";
@@ -65,11 +83,14 @@ export const carousel = (el, raw, ctx) => {
             go(idx - 1);
         }
     };
-    el.setAttribute("tabindex", "0");
+    // The part that scrolls takes the focus; its keys reach the carousel too.
+    track.setAttribute("tabindex", "0");
     el.addEventListener("keydown", onKey);
     el.append(prev, next, dotsWrap);
     go(0);
     ctx.addCleanup(() => {
+        clearTimeout(still);
+        track.removeEventListener("scroll", onScroll);
         el.removeEventListener("keydown", onKey);
     });
 };

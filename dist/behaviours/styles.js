@@ -17,8 +17,10 @@ export const BASE_CSS =
     ".ap-b-carousel{position:relative}" +
     ".ap-b-prev,.ap-b-next{position:absolute;top:50%;transform:translateY(-50%);border:0;border-radius:999px;width:2.5rem;height:2.5rem;cursor:pointer;background:rgba(0,0,0,.55);color:#fff;font-size:1.25rem;line-height:1}" +
     ".ap-b-prev{left:.5rem}.ap-b-next{right:.5rem}" +
-    ".ap-b-dots{display:flex;gap:.4rem;justify-content:center;margin-top:.75rem}" +
-    ".ap-b-dot{width:.6rem;height:.6rem;border-radius:999px;border:0;padding:0;cursor:pointer;color:inherit;background:currentColor;opacity:.3}" +
+    // Small dots, each with 24px of its own to tap.
+    ".ap-b-dots{display:flex;flex-wrap:wrap;gap:1rem;justify-content:center;margin-top:.75rem}" +
+    ".ap-b-dot{position:relative;width:.6rem;height:.6rem;border-radius:999px;border:0;padding:0;cursor:pointer;color:inherit;background:currentColor;opacity:.3}" +
+    ".ap-b-dot::after{content:\"\";position:absolute;inset:-.5rem}" +
     ".ap-b-dot[aria-current=true]{opacity:1}" +
     ".ap-b-before-after{position:relative;display:grid}.ap-b-before-after>*:not(input){grid-area:1/1;width:100%;height:auto}" +
     ".ap-b-range{position:absolute;inset:auto 0 .75rem;width:80%;margin:0 auto}" +

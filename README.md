@@ -21,6 +21,215 @@ It gives you a third option: free-form design inside a contract you define.
 4. **No author-written JavaScript in your page.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes an author can place, built from a parsed URL. If you turn on [3D scenes](#3d-scenes), an author's three.js code runs in a sandboxed frame, never in the page.
 5. **You stay in control.** Anti-hiding protection, challenge and moderation hooks, and server-side rendering all sit with the host app.
 
+## Quick start
+
+A complete site with one profile page that an agent can design. It needs Node 22.13 or newer.
+
+```bash
+npm install pagebyagent @modelcontextprotocol/server @modelcontextprotocol/node
+```
+
+Save this as `quick-start.mjs`:
+
+```js
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidation } from "@modelcontextprotocol/node";
+import { McpServer } from "@modelcontextprotocol/server";
+import { copyAssets } from "pagebyagent/assets";
+import { BASE_CSS } from "pagebyagent/behaviours";
+import { createDesignMcpTools, registerDesignMcpTools } from "pagebyagent/mcp";
+import { behaviourScripts, contentSecurityPolicy, renderHead, renderPage } from "pagebyagent/render";
+import { definePageSpec } from "pagebyagent/spec";
+
+const port = Number(process.env.PORT ?? 3000);
+const site = `http://localhost:${port}`;
+
+// 1. What a page may contain. The agent's guide and the checks both follow from this.
+const spec = definePageSpec({
+  name: "profile",
+  isolation: "shadow-dom",
+  enabledBundles: ["core"],
+  slots: {
+    contact: { protected: true, cardinality: { min: 1, max: 1 }, description: "The contact button. Your site draws it." },
+  },
+  links: { policy: "https-and-anchors" },
+  media: { images: { validateSrc: () => ({ ok: false, reason: "this example has no images" }) } },
+  head: true, // the agent writes the title and description too
+});
+
+// 2. Where pages are kept. `design` is the agent's HTML and CSS as JSON.
+const db = new DatabaseSync(process.env.DB ?? "pages.db");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pages (name TEXT PRIMARY KEY, owner TEXT NOT NULL, design TEXT, updated_at TEXT);
+  CREATE TABLE IF NOT EXISTS previews (id TEXT PRIMARY KEY, name TEXT NOT NULL, design TEXT NOT NULL, based_on TEXT, expires_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS versions (id TEXT PRIMARY KEY, name TEXT NOT NULL, design TEXT NOT NULL, replaced_at TEXT NOT NULL);
+  INSERT OR IGNORE INTO pages (name, owner) VALUES ('ann', 'ann');
+`);
+const findPage = (name) => db.prepare("SELECT * FROM pages WHERE name = ?").get(name);
+const findPreview = (id) => db.prepare("SELECT * FROM previews WHERE id = ? AND expires_at > ?").get(id, new Date().toISOString());
+
+// Whatever was live becomes an earlier version, so there is always a way back.
+const keepVersion = (name) =>
+  db.prepare("INSERT INTO versions SELECT ?, name, design, ? FROM pages WHERE name = ? AND design IS NOT NULL").run(randomUUID(), new Date().toISOString(), name);
+
+// 3. How your own parts of the page are drawn, in previews and on the live page.
+const renderOptions = (context) => ({
+  baseCss: BASE_CSS,
+  resolveSlots: (slots) => new Map(slots.map((slot) => [slot, `<a class="contact" href="/contact/${context.name}">Contact</a>`])),
+});
+
+// 4. What the agent's tools do in your app: who may edit, and loading and saving.
+const adapter = {
+  resolveContext(name, user) {
+    const page = findPage(name);
+    if (!page) return { ok: false, status: "not_found" };
+    return page.owner === user ? { ok: true, context: { name } } : { ok: false, status: "forbidden" };
+  },
+  getLive(name) {
+    const page = findPage(name);
+    return page?.design ? { draft: JSON.parse(page.design), url: `${site}/${name}`, updatedAt: page.updated_at } : null;
+  },
+  saveLive(name, design) {
+    keepVersion(name);
+    db.prepare("UPDATE pages SET design = ?, updated_at = ? WHERE name = ?").run(JSON.stringify(design), new Date().toISOString(), name);
+    return { url: `${site}/${name}` };
+  },
+  removeLive(name) {
+    keepVersion(name);
+    return db.prepare("UPDATE pages SET design = NULL WHERE name = ? AND design IS NOT NULL").run(name).changes > 0;
+  },
+  listVersions: (name) => db.prepare("SELECT id, replaced_at AS updatedAt FROM versions WHERE name = ? ORDER BY replaced_at DESC").all(name),
+  getVersion(name, id) {
+    const version = db.prepare("SELECT design FROM versions WHERE name = ? AND id = ?").get(name, id);
+    return version ? JSON.parse(version.design) : null;
+  },
+  listPages: (user) => ({
+    pages: db.prepare("SELECT * FROM pages WHERE owner = ?").all(user).map((page) => ({ target: page.name, live: !!page.design, url: `${site}/${page.name}` })),
+  }),
+  getPreview(id) {
+    const preview = findPreview(id);
+    if (!preview) return null;
+    return { id, target: preview.name, draft: JSON.parse(preview.design), url: `${site}/preview/${id}`, expiresAt: preview.expires_at, basedOn: preview.based_on ?? undefined };
+  },
+  savePreview(name, design, _rendered, _context, { basedOn }) {
+    const id = randomUUID();
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    // basedOn stops this preview from replacing newer work when it is published.
+    db.prepare("INSERT INTO previews VALUES (?, ?, ?, ?, ?)").run(id, name, JSON.stringify(design), basedOn ?? null, expiresAt);
+    return { id, url: `${site}/preview/${id}`, expiresAt };
+  },
+  renderOptions,
+};
+const tools = createDesignMcpTools(spec, adapter, { noun: "profile", targetDescription: "Name of the profile, such as ann." });
+
+// 5. Who is asking. Replace this with your own sign-in before you put it online: now everyone is ann.
+const signedInUser = (_request) => "ann";
+
+// 6. The site: the pages, their previews, the scripts they use, and the MCP server at /mcp.
+copyAssets({ out: "public", behaviours: ["core"] });
+
+async function sendPage(response, name, design, { live }) {
+  const page = await renderPage(spec, design, { ...renderOptions({ name }), context: { name } });
+  response.setHeader("content-type", "text/html; charset=utf-8");
+  response.setHeader("content-security-policy", contentSecurityPolicy(page));
+  if (!live) response.setHeader("x-robots-tag", "noindex");
+  response.end(`<!DOCTYPE html>
+<html lang="${page.head.lang ?? "en"}">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+${renderHead(page, { title: name, live, url: `${site}/${name}` })}
+${behaviourScripts(page.usedBundles)}
+</head>
+<body style="margin:0">${page.html}</body>
+</html>`);
+}
+
+const rightHost = hostHeaderValidation(["localhost", "127.0.0.1"]);
+const rightOrigin = originValidation(["localhost", "127.0.0.1"]);
+
+async function handle(request, response) {
+  if (!rightHost(request, response) || !rightOrigin(request, response)) return;
+  const path = new URL(request.url, site).pathname;
+
+  if (path === "/mcp") {
+    const user = signedInUser(request);
+    const server = new McpServer({ name: "profiles", version: "1.0.0" });
+    registerDesignMcpTools(server, tools, () => user, console.error);
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    return transport.handleRequest(request, response);
+  }
+  if (path === "/js/agentpage-core.js") {
+    return response.setHeader("content-type", "text/javascript").end(readFileSync("public/js/agentpage-core.js"));
+  }
+  const preview = path.startsWith("/preview/") && findPreview(path.slice("/preview/".length));
+  if (preview) return sendPage(response, preview.name, JSON.parse(preview.design), { live: false });
+  const page = findPage(path.slice(1));
+  if (page?.design) return sendPage(response, page.name, JSON.parse(page.design), { live: true });
+  response.writeHead(404).end("Nothing here yet.");
+}
+
+createServer((request, response) => {
+  handle(request, response).catch((error) => {
+    console.error(error);
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  });
+}).listen(port, "127.0.0.1", () => console.log(`${site}/ann, with an MCP server at ${site}/mcp`));
+```
+
+Run it:
+
+```bash
+node quick-start.mjs
+```
+
+Then connect an agent and ask it to design the profile page of ann. With Claude Code:
+
+```bash
+claude mcp add --transport http profiles http://localhost:3000/mcp
+```
+
+Before you put it online, replace `signedInUser` with your own sign-in. The [report on the standard](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) lists what else your site does itself.
+
+### When two people edit the same page
+
+A preview remembers which versions it builds on. Publishing it over a version it has never seen is refused, so nobody's newer work disappears; the agent is told to read the live page and make its change there. For this, store `basedOn` with a preview and return it from `getPreview`, as above. If you don't store it, the last one to publish wins.
+
+It compares the HTML and CSS, not fonts or your own fields. Two publishes in the same instant can still cross; if that matters, compare the version again in the database when you save.
+
+### Going back to an earlier version
+
+Give the adapter `listVersions` and `getVersion`, as above, and people can say "put it back as it was last week". Their agent lists the versions with `get_design`, previews the one they mean with `from_version`, and publishes that preview. Older versions go through today's checks again, and the version they replace is kept too.
+
+### Finding pages and images
+
+Both are optional, and each adds one read-only tool:
+
+- `listPages(caller, { query, cursor })` adds `list_design_pages`: the pages this person may edit, for when they don't know what a page is called on your site.
+- `listImages(target, { query, cursor }, context)` adds `list_design_images`: the images a page may use, with the exact `src` to write and what each one shows.
+
+Return `nextCursor` when there is more.
+
+### Titles and shared links
+
+With `head: true` in the spec, the agent also writes the title, the description, the image for shared links and the language. They are checked like the page and come with the design as `design.head`, so store the whole design. `renderHead(page, { title, live, url })` writes the tags. In a framework with its own way, use `page.head`. Leave `head` out if your site makes these itself.
+
+### The security header
+
+`contentSecurityPolicy(page)` writes a `Content-Security-Policy` that allows what this page uses and forbids the rest, such as inline scripts. If your site loads more, add it:
+
+```js
+contentSecurityPolicy(page, {
+  "script-src": ["https://scripts.example"],
+  "connect-src": ["'self'"],
+  "frame-ancestors": ["'none'"],
+});
+```
+
 ## The standard
 
 The [Agent Page Standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. pagebyagent is one implementation of it; [this report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) says what it covers and what your app still has to do.
@@ -75,19 +284,20 @@ Core:
 
 - `pagebyagent/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
 - `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
-- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
+- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `renderHead()` for [titles and shared links](#titles-and-shared-links), and `contentSecurityPolicy()` for [the security header](#the-security-header).
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
-- `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat).
+- `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat). It also writes [a skill for your users](#a-skill-for-your-users).
 
 Optional:
 
 - `pagebyagent/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
 - `scenes` in the spec: 3D scenes in real three.js code, sandboxed. See [3D scenes](#3d-scenes).
 - `pagebyagent/assets`: curated font and icon manifests, `copyAssets()` and the `pagebyagent copy-assets` CLI.
+- `pagebyagent/admin`: the code for the [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md), which says how the person who runs an app can run it through their agent. It stands apart from the page parts.
 - `pagebyagent/i18n/nl`: Dutch diagnostics (English is built in).
 
-Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
+No module needs Node when it loads, so they all work on Cloudflare Workers, in Node and in browsers. Only `copyAssets()` and its command need Node (20.16, 22.3 or newer), because they copy files: run them in your build.
 
 ### Preview in the chat
 
@@ -119,6 +329,34 @@ The viewer only shows the buttons that work in the chat app at hand:
 | Approve | the chat app passes on tool calls (`serverTools`), and an unpublished preview is on screen; `approve: false` turns it off |
 
 Approve publishes that exact preview after a second click, through your publish tool, so your sign-in, `beforePublish` and challenge checks all apply. `labels` translates every text. Chat apps that never open viewers still get the preview link from the preview tool.
+
+### A skill for your users
+
+A skill tells someone's agent when to use your tools and how to make a good page with them. pagebyagent writes one for your site from your tools, so it uses your tool names. What a page may contain stays in the design guide.
+
+Add `skill` to `createDesignMcpApp()`, and serve it with the MCP SDK (2.5 or newer; its skills support is still marked experimental):
+
+```js
+import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+
+const app = createDesignMcpApp(spec, adapter, {
+  noun: "shop page",
+  viewer,
+  skill: {
+    site: "Example Shops",
+    serverUrl: "https://shops.example/mcp",
+    when: 'Also use when they say "my shop looks boring".', // optional
+    tips: ["Visitors want to see opening hours first."], // optional: what works on your site
+  },
+});
+const skills = await SkillsExtension.load(memorySkillFiles(app.skill.files));
+const mcpServer = new McpServer({ name: "example-shops", version: "1.0.0" }, { extensions: [skills] });
+app.register(mcpServer, getCaller);
+```
+
+Few chat apps read skills from MCP servers yet ([current list](https://modelcontextprotocol.io/extensions/client-matrix)). Offer the same skill as a file too: serve `app.skill.markdown` on your site, and people save it as `<skills folder>/<app.skill.name>/SKILL.md`. For Claude Code that folder is `~/.claude/skills`. Everything keeps working without the skill.
+
+If you use `createDesignMcpTools()`, call `buildDesignSkill(tools, { site, noun })`.
 
 ### Icons
 
@@ -176,9 +414,11 @@ The names in the browser stay as they are: `data-agentpage`, `window.__agentpage
 
 The `release` branch also holds the built package, for installing from GitHub: `npm install github:vinchtech/agentpage#release`.
 
+What changed is in the [changelog](https://github.com/vinchtech/agentpage/blob/main/CHANGELOG.md). Found a way around the checks? [Report it privately](https://github.com/vinchtech/agentpage/blob/main/SECURITY.md).
+
 ## Releasing
 
-After committing a change on `main` with a new version in `package.json`:
+After committing a change on `main` with a new version in `package.json` and its changes in `CHANGELOG.md`:
 
 1. Run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch.
 2. Run `npm publish`. It tests and builds again, and puts the package on npm.
@@ -202,7 +442,7 @@ pnpm playground
 - **Behaviours**: every behaviour with a small sample.
 - **3D scenes**: three.js scenes that follow the pointer, a button and scrolling.
 - **Guide**: what an agent reads.
-- **MCP server** at `/mcp`: connect an agent and let it preview and publish.
+- **MCP server** at `/mcp`: connect an agent and let it preview and publish. It also serves a skill, and the same one as a file at `/skill/SKILL.md`.
 
 It has no sign-in, so it only listens on this computer. `PORT`, `HOST` and `PUBLIC_URL` (the address you open it at) change that. After changing `src/`, restart it.
 

@@ -87,6 +87,12 @@ export interface SanitizeHtmlResult {
     toc: TocEntry[];
     /** The page's elements in order, for the check on hidden text and parts. @internal */
     outline: OutlineElement[];
+    /** Links to a place that nothing in the HTML has; a slot may still draw it. Empty with `skipCardinalityChecks`. */
+    missingAnchors: {
+        id: string;
+        line: number;
+        column: number;
+    }[];
 }
 export declare const ALLOWED_HTML_ELEMENTS: readonly string[];
 export declare const ALLOWED_SVG_ELEMENTS: readonly string[];

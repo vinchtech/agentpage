@@ -3,7 +3,11 @@ import { type IconMap } from "../assets/icons.js";
 import { type Issue, type IssueFormatter } from "../i18n/index.js";
 import { type DesignPart, type IconUse, type SceneUse, type SlotUse, type TocEntry } from "../sanitize/index.js";
 import { type Disclosure } from "../standard/index.js";
-import type { PageSpec, SlotFallback } from "../spec/index.js";
+import { type PageSpec, type SlotFallback } from "../spec/index.js";
+import type { PageHead } from "../edits/index.js";
+import type { VideoEmbed } from "../sanitize/index.js";
+export { HEAD_LIMITS, renderHead, type RenderHeadOptions } from "./head.js";
+export { contentSecurityPolicy, type PolicyAdditions } from "./policy.js";
 export interface RenderPageInput {
     html: string | null | undefined;
     css?: string | null | undefined;
@@ -13,6 +17,8 @@ export interface RenderPageInput {
     /** Optional host/theme CSS custom properties applied on `:host` (shadow-dom) or `.${scopeClass}` (scoped-css). */
     themeVars?: Readonly<Record<string, string>>;
     lang?: string;
+    /** Title, description, sharing image and language from the agent; ignored unless the spec has `head`. */
+    head?: PageHead;
     /** Who wrote the text; goes on the page's root as `ai-disclosure`. Leave it out when nobody said. */
     disclosure?: Disclosure;
     theme?: "light" | "dark";
@@ -76,6 +82,14 @@ export interface RenderPageResult {
     scenes: SceneUse[];
     usedFonts: string[];
     usedIcons: IconUse[];
+    /** The checked title, description, sharing image (its final address) and language: for `renderHead()`. Empty unless the spec has `head`. */
+    head: PageHead;
+    /** Addresses of the images, audio and video of the page, from the HTML, the CSS and `head`. */
+    media: string[];
+    /** Addresses the page links to. */
+    links: string[];
+    videos: VideoEmbed[];
+    /** The text of the page, with the title and description from `head` first. */
     text: string;
     toc: TocEntry[];
     portableHtml: string;
@@ -85,6 +99,8 @@ export interface RenderPageResult {
     htmlErrors: Issue[];
     /** CSS-only errors (subset of `errors`). */
     cssErrors: Issue[];
+    /** Errors in the title, description, sharing image or language (subset of `errors`). */
+    headErrors: Issue[];
 }
 /** Put an item's address in every `href="{url}"` of already sanitised HTML. */
 export declare function fillItemHref(html: string, href: string): string;

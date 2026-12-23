@@ -1,5 +1,6 @@
 import { DEFAULT_VIEW_TOOL_NAME, MCP_APP_MIME, buildPreviewViewerHtml, createDesignViewTool, previewViewerResourceMeta, previewViewerUri, toolUiMeta, } from "./app-viewer.js";
 import { resolveToolNames } from "./names.js";
+import { buildDesignSkill } from "./skill.js";
 import { createDesignMcpTools, registerDesignMcpTools, } from "./tools.js";
 /** `_meta` that opens the viewer, with the host's own keys added. */
 function withViewer(uri, own) {
@@ -8,7 +9,7 @@ function withViewer(uri, own) {
 }
 /** Create the design tools together with the viewer that shows previews and published pages in the chat. */
 export function createDesignMcpApp(spec, adapter, options) {
-    const { viewer, ...toolOptions } = options;
+    const { viewer, skill, ...toolOptions } = options;
     const { uri: baseUri, deployId, approve = true, behaviourScripts, liveUrl, prefersBorder, viewToolName, ...page } = viewer;
     const names = resolveToolNames(options.toolNames, options.toolPrefix);
     const viewName = viewToolName ?? `${options.toolPrefix ?? ""}${DEFAULT_VIEW_TOOL_NAME}`;
@@ -37,6 +38,7 @@ export function createDesignMcpApp(spec, adapter, options) {
     const read = async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME, text: await html(), _meta: meta }] });
     return {
         tools,
+        ...(skill ? { skill: buildDesignSkill(tools, { ...skill, noun: options.noun }) } : {}),
         viewer: { uri, mimeType: MCP_APP_MIME, meta, html, read },
         register(server, getCaller, onError) {
             registerDesignMcpTools(server, tools, getCaller, onError);

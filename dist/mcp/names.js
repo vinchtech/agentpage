@@ -6,6 +6,8 @@ export const DEFAULT_TOOL_NAMES = {
     preview: "preview_design",
     publish: "publish_design",
     remove: "remove_design",
+    pages: "list_design_pages",
+    images: "list_design_images",
 };
 /** Merge explicit overrides and an optional prefix (e.g. `listing_`) into the final tool names. */
 export function resolveToolNames(overrides, prefix = "") {

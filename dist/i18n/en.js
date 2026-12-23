@@ -25,7 +25,12 @@ export const EN_MESSAGES = {
     "attr-media-limit": "Too many {kind} assets (maximum {max}).",
     "image-alt": "<img> has no alt. Say what the image shows, or write alt=\"\" when it is only decoration.",
     "text-hidden": "Visitors cannot see this text ({reason}), but software can read it. Show it, remove it, or use alt or aria-label for text meant for screen readers.",
+    "text-trick-character": "This has invisible characters that change the reading order or hide text. They were removed; type the text again without them.",
     "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" or \"ai-autonomous\".",
+    "head-too-long": "head.{field} has {length} characters, at most {max}.",
+    "head-image": "head.image can't be used: {reason}",
+    "head-lang": "head.lang \"{lang}\" is not a language code. Write en, nl or pt-BR.",
+    "head-missing": "The page has no head.{field}. Search engines and apps that show a link use it.",
     "disclosure-dropped": "The text changed, so \"{value}\" no longer holds and was left out. Send disclosure again for the new text.",
     "attr-src-missing": "<{tag}> has no valid src and was removed.",
     // Links & videos
@@ -33,6 +38,7 @@ export const EN_MESSAGES = {
     "link-item-whole": "{url} must be the whole href, not part of it.",
     "link-invalid": "The link href \"{href}\" is not allowed ({reason}).",
     "link-domain-not-allowed": "External link domain \"{href}\" is not in the allowlist.",
+    "link-text-mismatch": "The link says {shown} but opens {goesTo}. Make the text say where the link goes.",
     "link-too-many": "Too many distinct external links (maximum {max}).",
     "link-required-anchor-missing": "Required link \"{href}\" must appear at least {min} time(s).",
     "video-not-allowed": "Only supported video embeds (YouTube/Vimeo) are allowed in <iframe>.",
@@ -47,6 +53,7 @@ export const EN_MESSAGES = {
     "slot-unknown": "Unknown slot \"{name}\".",
     "slot-attr-invalid": "Invalid attribute \"{attr}\" on slot \"{name}\": {reason}",
     "slot-missing": "Required slot \"{name}\" must appear at least {min} time(s) (currently {count}).",
+    "slot-not-drawn": "The site drew nothing for its slot \"{name}\". That is a fault of the site, not of the page: leave the slot where it is and tell the person.",
     "slot-too-many": "Slot \"{name}\" may appear at most {max} time(s) (currently {count}).",
     "slot-attr-unknown": "Slot \"{name}\" has no attribute \"{attr}\"; it was left out.",
     "slot-in-template": "Slot \"{name}\" is not allowed inside a repeated template; place it outside.",
@@ -91,6 +98,8 @@ export const EN_MESSAGES = {
     "css-empty-rule": "Rule has no remaining valid declarations and was dropped.",
     // At-rules
     "at-rule-not-allowed": "@{name} is not allowed.",
+    "at-rule-property": "@property is not allowed: it works for a whole site at once, not for one page. Set the variable on :host, and animate an ordinary property such as opacity or transform.",
+    "layer-name": "Give @layer plain names of letters, digits, - and _: @layer base, theme; or @layer base { … }.",
     "at-rule-too-deep": "Nested at-rules may be at most {max} levels deep.",
     "media-query-not-allowed": "This @media query is not allowed ({reason}).",
     "container-query-not-allowed": "This @container query is not allowed ({reason}).",
@@ -139,8 +148,29 @@ export const EN_MESSAGES = {
     "content-not-allowed": "This content value is not allowed.",
     // Protected slot anti-hiding
     "protected-slot-hidden": "Cannot hide protected slot with {reason}.",
+    "protected-slot-covered": "{layer} lies over a protected slot{where}. Put it behind the content with z-index: -1, make it smaller, or give the slot's container position: relative and a higher z-index. A see-through decoration may stay on top with pointer-events: none.",
     "protected-slot-disabled": "Cannot disable pointer interaction on protected slot.",
     "protected-slot-var": "var() is not allowed in \"{prop}\" on a protected slot.",
+    // Broken or unfinished HTML
+    "html-broken-tag": "{what}, so what follows is read as part of it.",
+    "html-end-unmatched": "</{tag}> closes nothing: there is no open <{tag}> here. Remove it, or add the start tag.",
+    "html-unclosed": "<{tag}> is not closed before {by}. Add </{tag}> where it should end.",
+    "html-block-in-p": "A <p> cannot hold a <{tag}>: the browser ends the paragraph first, so its styles stop here. Use a <div> instead of the <p>.",
+    "html-nested": "<{tag}> cannot stand inside <{outer}>: browsers move it out or cannot tell which one was clicked. Put them next to each other.",
+    "html-table-part": "<{tag}> only works inside a <table>; browsers leave the tag out here.",
+    "html-moved-from-table": "{found} stands directly in <{parent}>, so the browser moves it above the table. Put it in a <td>.",
+    "attr-twice": "<{tag}> has two {attr} attributes; browsers use only the first. Put both values in one.",
+    "id-twice": "The id \"{id}\" is already used in line {line}. Give each element its own id.",
+    "link-dead": "This link goes nowhere (href=\"#\"). Give it an address, or an #id on this page.",
+    "link-anchor-missing": "Nothing on the page has the id \"{id}\", so this link does nothing.",
+    "text-placeholder": "\"{text}\" looks like placeholder text. Replace it with the real text.",
+    // Readable and usable for everyone
+    "name-missing": "<{tag}> has no name, so a screen reader cannot say what it does. Add text, an aria-label, or an alt or label on the picture in it.",
+    "heading-skipped": "<{tag}> follows <{before}> in line {line} and skips a level. Use <{use}> and set its size in the CSS.",
+    "contrast-low": "The text in {element} is hard to read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.",
+    "text-tiny": "The text in {element} is {size}px. Make it at least 12px.",
+    "focus-invisible": "Line {line} of the CSS takes the outline away, so people who use a keyboard cannot see that {element} has the focus. Add a :focus-visible rule with a clear outline.",
+    "wider-than-phone": "{element} does not fit on a phone: {what}. What sticks out is cut off or makes the page scroll sideways. {fix}",
 };
 export const enFormatter = createDictionaryFormatter(EN_MESSAGES);
 export function enMessage(code, params) {

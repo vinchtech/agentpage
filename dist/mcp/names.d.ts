@@ -4,6 +4,8 @@ export interface DesignToolNames {
     preview: string;
     publish: string;
     remove: string;
+    pages: string;
+    images: string;
 }
 export declare const DEFAULT_TOOL_NAMES: Readonly<DesignToolNames>;
 /** Merge explicit overrides and an optional prefix (e.g. `listing_`) into the final tool names. */

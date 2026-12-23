@@ -25,7 +25,12 @@ export const NL_MESSAGES = {
     "attr-media-limit": "Te veel {kind}-bestanden (maximaal {max}).",
     "image-alt": "<img> heeft geen alt. Zeg wat de afbeelding laat zien, of schrijf alt=\"\" als die alleen versiering is.",
     "text-hidden": "Bezoekers zien deze tekst niet ({reason}), maar software leest hem wel. Toon hem, haal hem weg, of gebruik alt of aria-label voor tekst die voor schermlezers is.",
+    "text-trick-character": "Hierin staan onzichtbare tekens die de leesvolgorde veranderen of tekst verbergen. Ze zijn weggehaald; typ de tekst opnieuw zonder die tekens.",
     "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" of \"ai-autonomous\".",
+    "head-too-long": "head.{field} heeft {length} tekens; maximaal {max}.",
+    "head-image": "head.image kan niet worden gebruikt: {reason}",
+    "head-lang": "head.lang \"{lang}\" is geen taalcode. Schrijf nl, en of pt-BR.",
+    "head-missing": "De pagina heeft geen head.{field}. Zoekmachines en apps die een link tonen gebruiken die.",
     "disclosure-dropped": "De tekst is veranderd, dus \"{value}\" klopt niet meer en is weggelaten. Stuur disclosure opnieuw mee voor de nieuwe tekst.",
     "attr-src-missing": "<{tag}> heeft geen geldige src en is verwijderd.",
     // Links & videos
@@ -33,6 +38,7 @@ export const NL_MESSAGES = {
     "link-item-whole": "{url} moet de hele href zijn, niet een deel ervan.",
     "link-invalid": "De link href \"{href}\" is niet toegestaan ({reason}).",
     "link-domain-not-allowed": "Het domein van \"{href}\" staat niet op de toegestane lijst.",
+    "link-text-mismatch": "De link zegt {shown}, maar opent {goesTo}. Laat de tekst zeggen waar de link heen gaat.",
     "link-too-many": "Te veel verschillende externe links (maximaal {max}).",
     "link-required-anchor-missing": "De verplichte link \"{href}\" moet minimaal {min} keer voorkomen.",
     "video-not-allowed": "Alleen ondersteunde video-embeds (YouTube/Vimeo) zijn toegestaan in <iframe>.",
@@ -47,6 +53,7 @@ export const NL_MESSAGES = {
     "slot-unknown": "Onbekend slot \"{name}\".",
     "slot-attr-invalid": "Ongeldig attribuut \"{attr}\" op slot \"{name}\": {reason}",
     "slot-missing": "Het verplichte slot \"{name}\" moet minimaal {min} keer voorkomen (nu {count}).",
+    "slot-not-drawn": "De site heeft niets getekend voor het slot \"{name}\". Dat is een fout van de site, niet van de pagina: laat het slot staan en vertel het de persoon.",
     "slot-too-many": "Het slot \"{name}\" mag maximaal {max} keer voorkomen (nu {count}).",
     "slot-attr-unknown": "Het slot \"{name}\" heeft geen attribuut \"{attr}\"; het is weggelaten.",
     "slot-in-template": "Het slot \"{name}\" mag niet binnen een herhaald sjabloon staan; zet het erbuiten.",
@@ -91,6 +98,8 @@ export const NL_MESSAGES = {
     "css-empty-rule": "Regel heeft geen geldige declaraties meer en is verwijderd.",
     // At-rules
     "at-rule-not-allowed": "@{name} is niet toegestaan.",
+    "at-rule-property": "@property is niet toegestaan: het geldt voor een hele site tegelijk, niet voor één pagina. Zet de variabele op :host en animeer een gewone eigenschap, zoals opacity of transform.",
+    "layer-name": "Geef @layer gewone namen van letters, cijfers, - en _: @layer basis, thema; of @layer basis { … }.",
     "at-rule-too-deep": "Geneste @-regels mogen maximaal {max} niveaus diep zijn.",
     "media-query-not-allowed": "Deze @media-query is niet toegestaan ({reason}).",
     "container-query-not-allowed": "Deze @container-query is niet toegestaan ({reason}).",
@@ -139,8 +148,29 @@ export const NL_MESSAGES = {
     "content-not-allowed": "Deze content-waarde is niet toegestaan.",
     // Protected slot anti-hiding
     "protected-slot-hidden": "Een beschermd slot mag niet verborgen worden ({reason}).",
+    "protected-slot-covered": "{layer} ligt over een beschermd slot. Zet het achter de inhoud met z-index: -1, maak het kleiner, of geef de container van het slot position: relative en een hogere z-index. Een doorzichtige versiering mag erboven blijven met pointer-events: none.",
     "protected-slot-disabled": "Interactie op een beschermd slot mag niet worden uitgeschakeld.",
     "protected-slot-var": "var() is niet toegestaan in \"{prop}\" op een beschermd slot.",
+    // Kapotte of onaffe HTML
+    "html-broken-tag": "Kapotte tag: {what}. Wat erna komt, wordt daardoor als deel ervan gelezen.",
+    "html-end-unmatched": "</{tag}> sluit niets: er staat hier geen <{tag}> open. Haal het weg of voeg de begintag toe.",
+    "html-unclosed": "<{tag}> wordt niet afgesloten ({by}). Zet </{tag}> waar het element moet eindigen.",
+    "html-block-in-p": "In een <p> past geen <{tag}>: de browser sluit eerst de alinea, dus de stijlen ervan stoppen hier. Gebruik een <div> in plaats van de <p>.",
+    "html-nested": "<{tag}> mag niet in <{outer}> staan: browsers halen het eruit of weten niet waarop is geklikt. Zet ze naast elkaar.",
+    "html-table-part": "<{tag}> werkt alleen in een <table>; browsers laten de tag hier weg.",
+    "html-moved-from-table": "{found} staat direct in <{parent}>, dus de browser zet het boven de tabel. Zet het in een <td>.",
+    "attr-twice": "<{tag}> heeft twee keer het attribuut {attr}; browsers gebruiken alleen het eerste. Zet beide waarden in één attribuut.",
+    "id-twice": "Het id \"{id}\" wordt al gebruikt in regel {line}. Geef elk element een eigen id.",
+    "link-dead": "Deze link gaat nergens heen (href=\"#\"). Geef een adres op, of een #id op deze pagina.",
+    "link-anchor-missing": "Niets op de pagina heeft het id \"{id}\", dus deze link doet niets.",
+    "text-placeholder": "\"{text}\" lijkt opvultekst. Vervang het door de echte tekst.",
+    // Leesbaar en bruikbaar voor iedereen
+    "name-missing": "<{tag}> heeft geen naam, dus een schermlezer kan niet zeggen wat het doet. Voeg tekst of een aria-label toe, of een alt of label bij de afbeelding erin.",
+    "heading-skipped": "<{tag}> volgt op <{before}> in regel {line} en slaat een niveau over. Gebruik <{use}> en bepaal de grootte in de CSS.",
+    "contrast-low": "De tekst in {element} is slecht leesbaar: {text} op {background} heeft een contrast van {ratio}, en {needed} is nodig. {use} is genoeg.",
+    "text-tiny": "De tekst in {element} is {size}px. Maak die minstens 12px.",
+    "focus-invisible": "Regel {line} van de CSS haalt de outline weg, dus wie een toetsenbord gebruikt, ziet niet dat {element} de focus heeft. Voeg een :focus-visible-regel met een duidelijke outline toe.",
+    "wider-than-phone": "{element} past niet op een telefoon: {what}. Wat uitsteekt, valt weg of laat de pagina opzij schuiven. {fix}",
 };
 /** Issue formatter translating standard pagebyagent issue codes into Dutch. */
 export const nlFormatter = createDictionaryFormatter(NL_MESSAGES);

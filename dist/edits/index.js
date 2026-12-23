@@ -9,12 +9,39 @@ export const TextEditSchema = z.object({
     replacement: z.string().describe("Replacement text (empty string removes target)."),
     replaceAll: z.boolean().optional().describe("Replace every occurrence instead of requiring a single unique match."),
 });
+export const PageHeadEditSchema = z.object({
+    title: z.string().max(1000).nullable().optional().describe("Shown in the browser tab, in search results and above a shared link. Best around 60 characters, at most 120."),
+    description: z.string().max(2000).nullable().optional().describe("What the page is about, in one or two sentences. Best around 160 characters, at most 320."),
+    image: z.string().max(2000).nullable().optional().describe("Image for shared links, about 1200 by 630 pixels. Same addresses as images in the page."),
+    imageAlt: z.string().max(2000).nullable().optional().describe("What that image shows."),
+    lang: z.string().max(40).nullable().optional().describe("Language of the text, such as en or nl-BE."),
+});
 export const DesignEditsSchema = z.object({
     html: z.array(TextEditSchema).min(1).max(MAX_EDITS_PER_FIELD).optional().describe("Exact search-and-replace edits on the design HTML."),
     css: z.array(TextEditSchema).min(1).max(MAX_EDITS_PER_FIELD).optional().describe("Exact search-and-replace edits on the design CSS."),
     fonts: z.array(z.string().trim().min(1).max(80)).max(8).optional().describe("Replace the hosted font list (pass [] to clear)."),
     fields: z.record(z.string(), z.unknown()).optional().describe("Partial field updates merged shallowly into the draft fields (null deletes a field)."),
+    head: PageHeadEditSchema.optional().describe("Partial update of the title, description, sharing image and language (null deletes one)."),
 });
+const ENOUGH = 12;
+const quote = (s) => JSON.stringify(s.length > 60 ? `${s.slice(0, 60)}…` : s);
+/** Where the text to replace stops being the same as the source, so that it can be corrected without reading everything again. */
+function whereItStops(source, target) {
+    let same = 0;
+    let end = target.length;
+    while (same < end) {
+        const half = Math.ceil((same + end) / 2);
+        if (source.includes(target.slice(0, half)))
+            same = half;
+        else
+            end = half - 1;
+    }
+    if (target.slice(0, same).trim().length < ENOUGH)
+        return `It starts with ${quote(target)}, which is not there. Read the current source and copy exact text.`;
+    const at = source.indexOf(target.slice(0, same)) + same;
+    const line = source.slice(0, at).split("\n").length;
+    return `The first ${same} characters are there, up to line ${line}. After that the source has ${quote(source.slice(at, at + 80))} and your target has ${quote(target.slice(same, same + 80))}.`;
+}
 function applyTextEdits(source, edits, pathPrefix, label, errors) {
     const spans = [];
     for (let i = 0; i < edits.length; i++) {
@@ -35,7 +62,7 @@ function applyTextEdits(source, edits, pathPrefix, label, errors) {
             errors[key] =
                 source.length === 0
                     ? `Target not found: ${label} is currently empty.`
-                    : `Target not found in ${label}. Read the current source and copy exact text.`;
+                    : `Target not found in ${label}. ${whereItStops(source, edit.target)}`;
             continue;
         }
         if (starts.length > 1 && edit.replaceAll !== true) {
@@ -73,8 +100,13 @@ function applyTextEdits(source, edits, pathPrefix, label, errors) {
  * What is still known about the text after an edit. New HTML may hold new text that nobody read, so only
  * `ai-autonomous` stays true; a change of styling leaves the text as it was.
  */
-function disclosureAfter(base, htmlChanged) {
-    return htmlChanged && base !== "ai-autonomous" ? undefined : base;
+function disclosureAfter(base, wordsChanged) {
+    return wordsChanged && base !== "ai-autonomous" ? undefined : base;
+}
+const WORDS_IN_HEAD = ["title", "description", "imageAlt"];
+/** `base` with these values; null and empty text take one away. */
+export function mergeHead(base, edits) {
+    return Object.fromEntries(Object.entries({ ...base, ...Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined)) }).filter(([, v]) => v));
 }
 /** Apply surgical HTML/CSS search-and-replace edits plus optional font and field updates atomically. */
 export function applyDesignEdits(base, edits) {
@@ -82,10 +114,11 @@ export function applyDesignEdits(base, edits) {
     if (edits.html === undefined &&
         edits.css === undefined &&
         edits.fonts === undefined &&
-        edits.fields === undefined) {
+        edits.fields === undefined &&
+        edits.head === undefined) {
         return {
             ok: false,
-            errors: { edits: "Provide at least one of edits.html, edits.css, edits.fonts, or edits.fields." },
+            errors: { edits: "Provide at least one of edits.html, edits.css, edits.fonts, edits.fields, or edits.head." },
         };
     }
     const nextHtml = edits.html !== undefined ? applyTextEdits(base.html, edits.html, "edits.html", "HTML", errors) : base.html;
@@ -111,12 +144,14 @@ export function applyDesignEdits(base, edits) {
     if (Object.keys(errors).length > 0) {
         return { ok: false, errors };
     }
-    const disclosure = disclosureAfter(base.disclosure, nextHtml !== base.html);
+    const nextHead = edits.head ? mergeHead(base.head, edits.head) : base.head;
+    const disclosure = disclosureAfter(base.disclosure, nextHtml !== base.html || (edits.head !== undefined && WORDS_IN_HEAD.some((f) => nextHead?.[f] !== base.head?.[f])));
     const draft = {
         html: nextHtml,
         css: nextCss,
         ...(nextFonts !== undefined ? { fonts: nextFonts } : {}),
         ...(nextFields !== undefined ? { fields: nextFields } : {}),
+        ...(nextHead && Object.keys(nextHead).length > 0 ? { head: nextHead } : {}),
         ...(disclosure !== undefined ? { disclosure } : {}),
     };
     return { ok: true, draft };

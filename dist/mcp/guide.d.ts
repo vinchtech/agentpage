@@ -47,6 +47,12 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
     };
     /** Replace the generated workflow (for hosts whose tools differ from `createDesignMcpTools`). */
     workflow?: readonly string[];
+    /** What the host's tools can do besides (filled in by `createDesignMcpTools`). */
+    can?: {
+        listPages?: boolean;
+        listImages?: boolean;
+        goBack?: boolean;
+    };
     /** Document the surgical edits workflow (default true; set false when the host's tools take no edits). */
     includeEdits?: boolean;
     /** Extra host-specific sections merged into the JSON guide. */

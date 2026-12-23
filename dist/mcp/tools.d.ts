@@ -6,9 +6,10 @@ import { type PageSpec } from "../spec/index.js";
 import { type DesignGuideOptions } from "./guide.js";
 import { type DesignToolNames } from "./names.js";
 export type DesignFields = Record<string, unknown>;
-export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove";
+/** `images` only when the adapter has `listImages`. */
+export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove" | "images";
 /** Where a draft came from, so hooks can tell a straight promotion from new content. */
-export type DraftSource = "full" | "from_preview" | "from_live";
+export type DraftSource = "full" | "from_preview" | "from_live" | "from_version";
 export interface StoredLiveDesign<TFields extends DesignFields = DesignFields> {
     draft: DesignDraft<TFields>;
     url: string;
@@ -25,6 +26,41 @@ export interface StoredPreviewDesign<TFields extends DesignFields = DesignFields
     publishedUrl?: string;
     /** Whether the preview passed `verifyChallenge` when it was made (default treated as true). */
     verified?: boolean;
+    /** `meta.basedOn` from `savePreview`. Without it, publishing cannot tell that the live page changed in the meantime. */
+    basedOn?: string;
+}
+/** An earlier version of a page: one that was live before the current one. */
+export interface DesignVersion {
+    id: string;
+    /** When it went live, or when it was replaced; say which in your own docs. */
+    updatedAt?: string;
+    /** What tells it apart, for example "before the summer sale". */
+    note?: string;
+}
+export interface ListQuery {
+    /** Words the person used, to narrow the list. Hosts that cannot search ignore it. */
+    query?: string;
+    /** `nextCursor` of the page of results before this one. */
+    cursor?: string;
+}
+export interface DesignPageEntry {
+    target: string;
+    title?: string;
+    /** Address of the live page. */
+    url?: string;
+    /** Whether it has a live design. */
+    live: boolean;
+    updatedAt?: string;
+}
+export interface DesignImageEntry {
+    /** What the agent writes in `<img src>`. */
+    src: string;
+    /** Where the image itself can be seen, when that is another address. */
+    url?: string;
+    /** What it shows. */
+    alt?: string;
+    width?: number;
+    height?: number;
 }
 export type ResolveContextResult<TContext> = {
     ok: true;
@@ -62,6 +98,8 @@ export interface HookInfo {
 }
 export interface SaveMeta extends HookInfo {
     verified: boolean;
+    /** Which versions this draft builds on. Store it with a preview and give it back from `getPreview`. */
+    basedOn?: string;
 }
 /** Callbacks each host implements; everything else is shared. */
 export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields> {
@@ -92,6 +130,30 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
     beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
     /** Validate host-specific `fields`; return field-path -> message errors. */
     validateFields?(fields: TFields | undefined, ctx: TContext): Promise<Record<string, string>> | Record<string, string>;
+    /** Earlier versions of a page, newest first, without the live one. Together with `getVersion` this lets people go back. */
+    listVersions?(target: string, ctx: TContext): Promise<readonly DesignVersion[]> | readonly DesignVersion[];
+    /** One of those versions as it was stored, or null when this page has no such version. */
+    getVersion?(target: string, versionId: string, ctx: TContext): Promise<DesignDraft<TFields> | null> | DesignDraft<TFields> | null;
+    /** The pages this caller may edit, and no others. */
+    listPages?(caller: TCaller, query: ListQuery): Promise<{
+        pages: readonly DesignPageEntry[];
+        nextCursor?: string;
+    } | Extract<ResolveContextResult<TContext>, {
+        ok: false;
+    }>> | {
+        pages: readonly DesignPageEntry[];
+        nextCursor?: string;
+    } | Extract<ResolveContextResult<TContext>, {
+        ok: false;
+    }>;
+    /** The images this page may use. */
+    listImages?(target: string, query: ListQuery, ctx: TContext): Promise<{
+        images: readonly DesignImageEntry[];
+        nextCursor?: string;
+    }> | {
+        images: readonly DesignImageEntry[];
+        nextCursor?: string;
+    };
     /** Render options (slot resolver, icons, fonts, base CSS) for previews and publishing. */
     renderOptions?(ctx: TContext): Omit<RenderPageOptions<TContext>, "context">;
 }

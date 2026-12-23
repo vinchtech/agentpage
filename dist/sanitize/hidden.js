@@ -1,3 +1,26 @@
+import { parseColour } from "./colours.js";
+/** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
+export function mergeOutlines(...sheets) {
+    const own = (sheet, path) => path.replace(/\?/g, `?${sheet}-`);
+    const layers = [...new Set(sheets.flatMap((s, i) => s.layers.map((l) => own(i, l))))];
+    const place = new Map(layers.map((l, i) => [l, i]));
+    const steps = (path) => path.split(".").map((_, i, all) => place.get(all.slice(0, i + 1).join(".")));
+    // Later layers win. Rules directly in a layer win over the layers inside it, and rules in no layer over all of them.
+    const ranked = [...layers].sort((a, b) => {
+        const [x, y] = [steps(a), steps(b)];
+        for (let i = 0; i < Math.min(x.length, y.length); i++)
+            if (x[i] !== y[i])
+                return x[i] - y[i];
+        return y.length - x.length;
+    });
+    const rank = new Map(ranked.map((l, i) => [l, i]));
+    return {
+        rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => ({ ...r, specificity: r.specificity + 1e9 * (r.layer === undefined ? layers.length : rank.get(own(i, r.layer))) })))),
+        keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
+        frames: new Map(sheets.flatMap((s) => [...s.frames])),
+        layers,
+    };
+}
 /** The properties that can hide an element, grouped by what else could bring it back. */
 const GROUPS = {
     display: ["display"],
@@ -7,11 +30,52 @@ const GROUPS = {
     place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "transform", "translate", "text-indent"],
     scale: ["scale", "transform"],
     box: ["height", "max-height", "width", "max-width", "overflow", "overflow-x", "overflow-y"],
+    veil: ["filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image"],
 };
-export const HIDING_PROPERTIES = new Set([...Object.values(GROUPS).flat(), "font", "animation", "animation-name"]);
+export const HIDING_PROPERTIES = new Set([
+    ...Object.values(GROUPS).flat(), "font",
+    "animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline",
+    "transition", "transition-duration", "transition-delay",
+]);
+const TIMING = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-play-state", "animation-timeline"];
+/** States that last only while the visitor does something. */
+const PASSING = new Set(["hover", "active", "focus", "focus-visible", "focus-within"]);
 const FAR = 900;
 const first = (v) => v?.numbers[0];
 const clipped = (get) => ["overflow", "overflow-x", "overflow-y"].some((p) => get(p)?.words.some((w) => w === "hidden" || w === "clip"));
+/** Whether a filter leaves too little to recognise, counted for the whole of it. */
+function filtersAway(text) {
+    let seen = 1;
+    for (const [, name, n, unit] of text.matchAll(/([a-z-]+)\(\s*([\d.]+)(%|px|r?em)?/gi)) {
+        const amount = Number(n) / (unit === "%" ? 100 : 1);
+        if (name === "opacity")
+            seen *= amount;
+        if ((name === "blur" && amount * (unit === "px" ? 1 : 16) > 3) || ((name === "contrast" || name === "brightness") && (amount < 0.3 || (name === "brightness" && amount > 4))))
+            return true;
+    }
+    return seen < 0.5;
+}
+/** Whether a clip leaves (almost) nothing. Slanted edges and rounded corners are fine. */
+function clipsAway(text) {
+    const shape = /^(inset|circle|ellipse|polygon)\(([^)]*)/i.exec(text.trim());
+    if (!shape)
+        return false;
+    const lengths = [...shape[2].split(/\b(?:round|at)\b/)[0].matchAll(/(-?[\d.]+)(%|px)?/g)].map((m) => ({ n: Number(m[1]), unit: m[2] }));
+    if (lengths.length === 0)
+        return false;
+    const small = ({ n, unit }) => (unit === "%" ? n < 10 : n < 20);
+    if (shape[1].toLowerCase() === "inset") {
+        const [top, right = top, bottom = top, left = right] = lengths;
+        return [[top, bottom], [left, right]].some(([a, b]) => (a.unit === "%" ? a.n : 0) + (b.unit === "%" ? b.n : 0) > 80 || [a, b].some((l) => l.unit === "px" && l.n > 500));
+    }
+    if (shape[1].toLowerCase() !== "polygon")
+        return lengths.some(small);
+    return [0, 1].some((axis) => {
+        const along = lengths.filter((_, i) => i % 2 === axis);
+        const span = Math.max(...along.map((l) => l.n)) - Math.min(...along.map((l) => l.n));
+        return along.every((l) => l.unit === "%" || l.n === 0) && span < 10;
+    });
+}
 /** Which declaration in this look hides the element, per group; `strict` also counts nearly hidden, for protected parts. */
 function hides(group, look, strict) {
     const get = (p) => look.get(p)?.value;
@@ -34,6 +98,17 @@ function hides(group, look, strict) {
                 return "transform";
             return get("scale")?.numbers.some((n) => small(n.unit === "%" ? n.value / 100 : n.value)) ? "scale" : null;
         }
+        case "veil": {
+            // Only for protected parts: on text these are effects.
+            if (!strict)
+                return null;
+            if (filtersAway(get("filter")?.text ?? ""))
+                return "filter";
+            if (clipsAway(get("clip-path")?.text ?? ""))
+                return "clip-path";
+            // What a mask leaves depends on an image.
+            return GROUPS.veil.slice(2).find((p) => { const t = get(p)?.text; return t !== undefined && t !== "none"; }) ?? null;
+        }
         case "box":
             if (!clipped(get))
                 return null;
@@ -55,7 +130,7 @@ function hides(group, look, strict) {
 }
 const partMatches = (p, el) => (p.tag === undefined || p.tag === el.tag) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
 /** For each element, whether the selector matches it. One pass over the page: bit i means "matches the first i+1 parts". */
-function matchAll(parts, elements) {
+export function matchAll(parts, elements) {
     const n = elements.length;
     const own = new Uint32Array(n);
     const around = new Uint32Array(n);
@@ -87,27 +162,41 @@ function matchAll(parts, elements) {
     }
     return out;
 }
-/** Text visitors cannot see, and protected parts that styles or the elements around them hide. */
-export function findHidden(outline, css, spec, scopeClass, inline) {
-    // The page's root goes first: a rule for it applies to everything.
+const pages = new WeakMap();
+/** Shared by the checks of one page, because matching all its selectors is most of their work. */
+export function pageElements(outline, scopeClass) {
+    const known = pages.get(outline)?.get(scopeClass);
+    if (known)
+        return known;
     const root = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
     const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
-    const protectedAt = elements.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i] : []));
-    if (!elements.some((el) => el.text) && protectedAt.length === 0)
-        return [];
-    // What each element looks like by the rules that always hold.
-    const looks = elements.map(() => new Map());
+    const names = new Set(elements.flatMap((el) => [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])]));
+    const nothing = new Uint8Array(elements.length);
     const memo = new Map();
     const matches = (rule) => {
+        if (!rule.parts.every((p) => p.classes.every((c) => names.has(`.${c}`)) && p.ids.every((id) => names.has(`#${id}`))))
+            return nothing;
         const key = JSON.stringify(rule.parts);
         let m = memo.get(key);
         if (!m)
             memo.set(key, (m = matchAll(rule.parts, elements)));
         return m;
     };
+    const page = { elements, matches };
+    pages.set(outline, new Map([...(pages.get(outline) ?? []), [scopeClass, page]]));
+    return page;
+}
+/** Text visitors cannot see, and protected parts that styles or the elements around them hide. */
+export function findHidden(outline, css, spec, scopeClass, inline) {
+    const { elements, matches } = pageElements(outline, scopeClass);
+    const protectedAt = elements.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i] : []));
+    if (!elements.some((el) => el.text) && protectedAt.length === 0)
+        return [];
+    // What each element looks like by the rules that always hold.
+    const looks = elements.map(() => new Map());
     const sometimes = [];
     for (const rule of css.rules) {
-        if (rule.print)
+        if (rule.print || rule.pseudo || rule.starting)
             continue;
         if (rule.state || rule.screen) {
             sometimes.push(rule);
@@ -129,16 +218,19 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
             for (const [prop, value] of inline(el.style))
                 looks[e].set(prop, { value, line: 0, specificity: Number.POSITIVE_INFINITY });
     });
-    /** Whether a state, a screen size or an animation can undo this on the element. */
-    const broughtBack = (e, group) => {
+    /** Whether a state, a screen size or an animation can undo this on the element; for a protected part (`strict`) only for good. */
+    const broughtBack = (e, group, strict) => {
         const props = GROUPS[group];
         const el = elements[e];
-        for (const name of [...(looks[e].get("animation")?.value.words ?? []), ...(looks[e].get("animation-name")?.value.words ?? [])]) {
+        const words = ["animation", "animation-name", "animation-fill-mode"].flatMap((p) => looks[e].get(p)?.value.words ?? []);
+        for (const name of strict && !words.some((w) => w === "forwards" || w === "both" || w === "infinite") ? [] : words) {
             if (props.some((p) => css.keyframes.get(name)?.has(p)))
                 return true;
         }
         return sometimes.some((rule) => {
             if (!props.some((p) => rule.declarations.has(p)) || !partMatches(rule.parts[rule.parts.length - 1], el))
+                return false;
+            if (strict && rule.states.some((s) => PASSING.has(s)))
                 return false;
             const then = new Map(looks[e]);
             for (const [p, value] of rule.declarations)
@@ -163,7 +255,7 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
             // A behaviour can undo what is not displayed or see-through, not text without a size or off the screen.
             if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e].behaviour))
                 continue;
-            if (broughtBack(e, group))
+            if (broughtBack(e, group, strict))
                 continue;
             reason = describe(e, prop, looks[e]);
             break;
@@ -185,7 +277,7 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
         }
         return null;
     };
-    const WHOLE = ["display", "opacity", "place", "scale", "box"];
+    const WHOLE = ["display", "opacity", "place", "scale", "box", "veil"];
     const hiddenReason = (e, strict) => {
         for (let i = e; i >= 0; i = elements[i].parent) {
             const reason = ownReason(i, strict, WHOLE);
@@ -193,6 +285,57 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
                 return reason;
         }
         return inherited(e, "visibility", strict) ?? inherited(e, "size", strict);
+    };
+    const LAST = 10_000;
+    /** Longest this look takes to run through its animation or transition, in ms. */
+    const time = (look, ...props) => {
+        const values = props.map((p) => look.get(p)?.value).filter((v) => v !== undefined);
+        if (values.some((v) => v.words.includes("var") || v.words.includes("calc")))
+            return Number.POSITIVE_INFINITY;
+        return values.flatMap((v) => v.numbers).reduce((sum, { value, unit }) => sum + (unit === "s" ? value * 1000 : unit === "ms" ? value : 0), 0);
+    };
+    /** Why an animation or transition around a protected part can keep it out of sight. A short fade in is fine. */
+    const inTime = new Map();
+    const hiddenInTime = (e) => {
+        for (let i = e; i >= 0; i = elements[i].parent) {
+            if (!inTime.has(i))
+                inTime.set(i, ownInTime(i));
+            if (inTime.get(i))
+                return inTime.get(i);
+        }
+        return null;
+    };
+    const hiding = (declarations) => {
+        if (["color", "-webkit-text-fill-color"].some((p) => (parseColour(declarations.get(p)?.text ?? "")?.a ?? 1) < 0.5))
+            return true;
+        const look = new Map([...declarations].map(([p, value]) => [p, { value, line: 0, specificity: 0 }]));
+        return [...WHOLE, "visibility", "size"].some((g) => hides(g, look, true) !== null || (g === "place" && hides(g, new Map([["position", { value: { numbers: [], words: ["relative"], scales: [] }, line: 0, specificity: 0 }], ...look]), true) !== null));
+    };
+    const hidingFrames = new Map([...css.frames].map(([name, frames]) => [name, frames.filter((f) => hiding(f.declarations))]).filter(([, frames]) => frames.length > 0));
+    const hidingStarts = css.rules.filter((r) => r.starting && hiding(r.declarations));
+    const animating = sometimes.filter((r) => TIMING.some((p) => r.declarations.has(p)));
+    const ownInTime = (i) => {
+        if (hidingFrames.size > 0) {
+            const settings = [looks[i], ...animating.filter((r) => matches(r)[i]).map((r) => new Map([...looks[i], ...[...r.declarations].map(([p, value]) => [p, { value, line: r.line, specificity: 0 }])]))];
+            for (const look of settings) {
+                const words = ["animation", "animation-name", "animation-direction", "animation-iteration-count", "animation-play-state"].flatMap((p) => look.get(p)?.value.words ?? []);
+                // The name may be in a variable: then it can be any of them.
+                const known = words.some((w) => css.frames.has(w));
+                if (!known && words.includes("var"))
+                    return `the animation ${[...hidingFrames.keys()][0]}`;
+                for (const name of new Set(words)) {
+                    const frames = hidingFrames.get(name);
+                    if (!frames)
+                        continue;
+                    const stays = frames.some((f) => f.last) || words.some((w) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/.test(w)) || look.has("animation-timeline") || time(look, "animation", "animation-duration", "animation-delay") > LAST;
+                    if (stays)
+                        return `the animation ${name}`;
+                }
+            }
+        }
+        if (hidingStarts.some((r) => matches(r)[i]) && time(looks[i], "transition", "transition-duration", "transition-delay") > LAST)
+            return "a slow transition from @starting-style";
+        return null;
     };
     const findings = [];
     for (const e of protectedAt) {
@@ -218,6 +361,7 @@ export function findHidden(outline, css, spec, scopeClass, inline) {
                     break;
             }
         }
+        reason ??= hiddenInTime(e);
         if (reason)
             findings.push({ kind: "slot", reason, line: el.line, column: el.column });
     }

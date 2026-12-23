@@ -7,6 +7,7 @@ import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES } from "../behaviours/manifest.js"
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { CSS_RULES } from "../sanitize/css.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
+import { HEAD_LIMITS } from "../render/head.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
 import { resolveSlotCardinality } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
@@ -53,7 +54,7 @@ function buildSlots(spec, ctx) {
             notes.push("How many are required depends on the page; preview reports the exact count.");
         }
         if (def.protected) {
-            notes.push("Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked), nor hide an element around it, also not only on small screens. Keep it out of hidden elements and closed <details>.");
+            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it or only on small screens. Checked: display, visibility, opacity, size, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll.");
         }
         if (def.fallback && def.fallback !== "none") {
             notes.push(`Optional: if you leave it out, the host places it ${def.fallback} the page automatically.`);
@@ -210,13 +211,17 @@ function linkDescription(spec) {
     const contact = spec.links.contactLinks !== "allow" ? ` No mailto: or tel: links.${spec.links.contactLinkHint ? ` ${spec.links.contactLinkHint}` : ""}` : "";
     return `Links may point to any https:// URL${spec.links.httpsOnly !== false ? " (not http://)" : ""}${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === true ? "open in a new tab" : "open in the same tab"} with rel set by the host.${contact}${own}`;
 }
-function buildWorkflow(names, targetField) {
+function buildWorkflow(names, targetField, can = {}, head = false) {
     return [
         `1. Read this guide (${names.guide}), then write the page's HTML and CSS.`,
         `2. ${names.preview} with ${targetField} + html + css (+ fonts). It returns errors with line and column, warnings, a preview_id and a preview_url to show the person.`,
         `3. Fix problems with small edits instead of resending everything: ${names.preview} with from_preview: "<preview_id>" + edits.`,
         `4. ${names.publish} with from_preview: "<preview_id>" publishes that exact preview without resending HTML; an open preview tab moves to the live page.`,
         `5. To change a live page later: ${names.get} with include_source: true, then ${names.preview} with from_live: true + edits, then ${names.publish} with from_preview.`,
+        ...(can.goBack ? [`To go back to how a page was: ${names.get} with include_versions: true, then ${names.preview} with from_version: "<version_id>", then ${names.publish} with from_preview. The live page then becomes an earlier version itself, so nothing is lost.`] : []),
+        ...(can.listPages ? [`${names.pages} lists the pages this person may design.`] : []),
+        ...(can.listImages ? [`${names.images} lists the images a page may use, with the exact src to write.`] : []),
+        ...(head ? [`Send head with ${names.preview}: title, description, image and lang. They are for the browser tab, search results and shared links, and are not shown in the page. At most ${HEAD_LIMITS.title}, ${HEAD_LIMITS.description} and, for imageAlt, ${HEAD_LIMITS.imageAlt} characters.`] : []),
     ];
 }
 const FAMILIES = ["margin", "padding", "border"];
@@ -241,13 +246,14 @@ export function buildDesignGuide(spec, options = {}) {
         `ids: a letter, then letters, digits, - and _, at most 128 characters; the host may reserve some. Classes: the same, at most 64 characters.`,
         `Give every <img> an alt that says what it shows, or alt="" when it is only decoration.`,
         "Text that visitors cannot see but software can read gives a warning: the hidden attribute, or CSS without size, off the screen or not displayed, when nothing on the page brings it back. Text for screen readers goes in alt or aria-label.",
+        "These give a warning too, because they make a page hard to use: text with a contrast under 4.5 (3 for large text) or smaller than 11px, a focus outline that is taken away without another focus style, anything wider than a phone that does not scroll, links and buttons without a name, skipped heading levels, links to # or to an id that is not there, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
         `Write end tags for slots and icons. A behaviour's value is at most 300 characters, without < > \\ \` { }.${Number.isFinite(spec.html.maxBehaviours) ? ` At most ${spec.html.maxBehaviours} behaviours per page.` : ""}`,
         `Icons: <${spec.iconTag} name="set:icon"></${spec.iconTag}> renders an inline SVG icon; size is a number of pixels (20) or a length (1.5em).`,
         ...(spec.scenes ? [`3D: <${spec.sceneTag}> runs three.js code; see scenes. Its code counts towards the maximum size.`] : []),
     ];
     const refused = [
         "position: fixed",
-        "@import, @font-face, @layer, @property, @page and other at-rules",
+        "@import, @font-face, @property, @page and other at-rules",
         "url() outside the host's media rules",
         `z-index beyond ±${spec.css.zIndexLimit}`,
         "backslash escapes in selectors and values",
@@ -275,7 +281,8 @@ export function buildDesignGuide(spec, options = {}) {
             ? `only the page's documented classes: every selector starts at one of them (${hooks.slice(0, 6).join(", ")}${hooks.length > 6 ? ", …" : ""}) or is :host; no ids, and [open] is the only attribute selector`
             : `classes, ids, elements, the usual pseudo-classes (including :is(), :where(), :not()${css.allowHas === true ? " and :has()" : ""}) and attribute tests on data-${spec.behaviourPrefix}-*, a behaviour's stateAttributes, aria-*, open, hidden, disabled, role, lang and dir`,
         "::before, ::after, ::marker, ::placeholder, ::first-line, ::first-letter, ::selection",
-        "@media, @supports and @keyframes",
+        "@media, @supports, @keyframes, @layer and @starting-style",
+        "animations that follow the scroll: animation-timeline (after animation) with scroll() or view(), and animation-range",
         ...(spec.css.allowContainerQueries ? ["@container with container-type / container-name"] : []),
         `custom properties and var(), calc(), clamp(), min(), max(), gradients, grid, flexbox, position ${positions.filter((p) => p !== "static" && p !== "relative").join("/") || "relative"}`,
     ];
@@ -305,7 +312,7 @@ export function buildDesignGuide(spec, options = {}) {
         isolation: spec.isolation,
         ...(options.intro ? { intro: options.intro } : {}),
         ...(options.chrome ? { chrome: options.chrome } : {}),
-        workflow: options.workflow ? [...options.workflow] : buildWorkflow(names, targetField),
+        workflow: options.workflow ? [...options.workflow] : buildWorkflow(names, targetField, options.can, spec.head),
         rules: options.rules ?? [],
         html: {
             maxBytes: spec.html.maxBytes,
