@@ -1,0 +1,8 @@
+{
+  "alt": "A pale, empty wooden counter runs to the horizon in low light. One small piece of tuna nigiri throws a long shadow across it. Very little is written.",
+  "fonts": [
+    { "family": "Shippori Mincho", "file": "shippori-mincho-latin-400-normal", "weight": "400" },
+    { "family": "Shizu Kana", "file": "shippori-mincho-119-400-normal", "weight": "400" },
+    { "family": "Shizu Kanji", "file": "shippori-mincho-106-400-normal", "weight": "400" }
+  ]
+}

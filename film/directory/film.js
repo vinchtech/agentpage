@@ -517,6 +517,8 @@ export function show(t) {
 
 async function start() {
   await Promise.all([...document.fonts].map((f) => f.load()));
+  // Every picture in the agent pages, held here so the browser keeps it ready.
+  start.pictures = await Promise.all([...new Set(JSON.stringify(PAGES).match(/img\/[a-z0-9-]+\.webp/g))].map(async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; }));
   sizeLines();
   layoutEnd();
   Object.assign(chat.style, { width: `${chatSize.w}px`, left: `${(W - chatSize.w) / 2}px` });

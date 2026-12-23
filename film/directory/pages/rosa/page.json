@@ -1,0 +1,8 @@
+{
+  "alt": "A kitchen pass on a Friday night: four order tickets swing from a steel rail with clothes-pegs, under them DA ROSA in enormous cream letters that get louder to the right, and a blistered pizza so big it runs off the corner of a tomato red page.",
+  "fonts": [
+    { "family": "Erica One", "file": "erica-one-latin-400-normal", "weight": "400" },
+    { "family": "B612 Mono", "file": "b612-mono-latin-700-normal", "weight": "700" },
+    { "family": "Barlow Condensed", "file": "barlow-condensed-latin-700-normal", "weight": "700" }
+  ]
+}

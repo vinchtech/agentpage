@@ -1,0 +1,378 @@
+.ap-page {
+  position: relative;
+  overflow: hidden;
+  background: #050302;
+  color: #fff3e2;
+  font: 600 1.7cqw/1.25 "Barlow Condensed", sans-serif;
+  --edge: 3.1cqw;
+  --steak: min(93cqh, 50cqw);
+  --stretch: 1.65;
+  --floor: 10cqh;
+}
+
+h1 {
+  margin: 0;
+  font: 400 24cqw/1 "Germania One", sans-serif;
+  text-transform: uppercase;
+}
+
+.word {
+  position: absolute;
+  bottom: calc(var(--floor) - .15em * var(--stretch));
+  transform: scaleY(var(--stretch));
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 -.12cqw 0 #ffe2ad) drop-shadow(0 .22cqw 0 #5a1504) drop-shadow(0 .3cqw 0 #1d0602) drop-shadow(0 .5cqw 1cqw #000);
+}
+
+.bull {
+  left: var(--edge);
+  z-index: 2;
+}
+
+.bone {
+  right: var(--edge);
+  z-index: 4;
+}
+
+.iron {
+  display: block;
+  letter-spacing: -.012em;
+  color: #ff7a1a;
+  background: linear-gradient(#0000 40%, #0a0403e6 84%), url(img/steak-iron.webp) center / 100% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: #0000;
+}
+
+.steak {
+  position: absolute;
+  z-index: 3;
+  left: 29cqw;
+  bottom: 1cqh;
+  height: var(--steak);
+  aspect-ratio: 4 / 7;
+  transform: rotate(8deg);
+  transform-origin: 70% 100%;
+  filter: drop-shadow(.6cqw 1cqw 1cqw #000d);
+}
+
+.steak img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.brand {
+  position: absolute;
+  left: 13%;
+  top: 14%;
+  font-size: calc(var(--steak) * .3);
+  line-height: 1;
+  filter: drop-shadow(0 0 .025em #120302) drop-shadow(0 0 .035em #120302) drop-shadow(0 0 .07em #ff4a00);
+}
+
+.brand .iron {
+  background: linear-gradient(#ffd98a66, #0000 40%), url(img/steak-iron.webp) center top / 100% 170%;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.fire,
+.sparks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.back {
+  z-index: 1;
+}
+
+.front,
+.sparks {
+  z-index: 5;
+  mix-blend-mode: screen;
+}
+
+.flame {
+  position: absolute;
+  left: -4%;
+  bottom: -14cqh;
+  width: 108%;
+  height: 88cqh;
+  background: url(img/steak-flames.webp) center bottom / 100% 100%;
+  -webkit-mask-image: linear-gradient(#0000 4%, #000 34%);
+  mask-image: linear-gradient(#0000 4%, #000 34%);
+  mix-blend-mode: screen;
+  transform-origin: 50% 100%;
+  animation: lick 2.4s linear infinite;
+}
+
+.two {
+  left: -30%;
+  width: 150%;
+  scale: -1 1;
+  animation-delay: -.8s;
+}
+
+.three {
+  left: -20%;
+  width: 125%;
+  animation-delay: -1.6s;
+}
+
+.front .flame {
+  height: 44cqh;
+  animation-duration: 1.8s;
+}
+
+.front .two {
+  animation-delay: -.6s;
+}
+
+.front .three {
+  animation-delay: -1.2s;
+}
+
+.sparks {
+  -webkit-mask-image: linear-gradient(#0000 6%, #000 70%);
+  mask-image: linear-gradient(#0000 6%, #000 70%);
+}
+
+.sparks i {
+  position: absolute;
+  inset: 0 -40cqh -40cqh 0;
+  background:
+    radial-gradient(.4cqh 1.1cqh at 12% 18%, #ffd27a 40%, #ff5a0000),
+    radial-gradient(.24cqh .7cqh at 38% 71%, #ff9a3a 40%, #ff5a0000),
+    radial-gradient(.5cqh 1.2cqh at 63% 40%, #ffb14a 40%, #ff5a0000),
+    radial-gradient(.22cqh .6cqh at 81% 88%, #ffe2ad 40%, #ff5a0000),
+    radial-gradient(.34cqh 1cqh at 91% 9%, #ff7a1a 40%, #ff5a0000);
+  background-size: 40cqh 40cqh;
+  transform-origin: 0 0;
+  animation: rise 4s linear infinite;
+}
+
+.sparks .far {
+  background-size: 26cqh 40cqh;
+  background-position: 9cqh 13cqh;
+  opacity: .6;
+  animation: rise 7s linear infinite;
+}
+
+.shout,
+.menu,
+.buttons,
+address {
+  position: absolute;
+  z-index: 6;
+  margin: 0;
+}
+
+.shout {
+  left: var(--edge);
+  top: 4.6cqh;
+  font: 400 2.5cqw/1 "Germania One", sans-serif;
+  white-space: nowrap;
+}
+
+.menu {
+  left: var(--edge);
+  top: 12.6cqh;
+  width: 29.4cqw;
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  column-gap: 1.8cqw;
+}
+
+.menu div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.menu dd {
+  margin: 0;
+}
+
+.buttons {
+  right: var(--edge);
+  top: 5cqh;
+  white-space: nowrap;
+}
+
+address {
+  right: var(--edge);
+  top: 19.4cqh;
+  font-style: normal;
+}
+
+@keyframes lick {
+  0% {
+    transform: translateY(10%) scaleY(.82) skewX(3deg);
+    opacity: 0;
+  }
+
+  35% {
+    opacity: 1;
+  }
+
+  65% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(-6%) scaleY(1.22) skewX(-4deg);
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  to {
+    transform: translate(-40cqh, -40cqh);
+  }
+}
+
+@container (max-aspect-ratio: 1.9/1) {
+  .ap-page {
+    --stretch: 2.02;
+  }
+
+  .menu {
+    top: 11.6cqh;
+  }
+
+  address {
+    top: 17cqh;
+  }
+}
+
+@container (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --edge: 4cqw;
+    --steak: 93cqw;
+    font-size: 3.6cqw;
+  }
+
+  .bull {
+    --stretch: 1.14;
+    --floor: 42cqh;
+    font-size: 41cqw;
+  }
+
+  .bone {
+    --stretch: 1.1;
+    left: var(--edge);
+    right: auto;
+    font-size: 48.5cqw;
+  }
+
+  .steak {
+    left: 53cqw;
+  }
+
+  .shout {
+    top: 2.6cqh;
+    font-size: 6.4cqw;
+  }
+
+  .buttons {
+    left: var(--edge);
+    right: auto;
+    top: 9.1cqh;
+  }
+
+  .menu {
+    top: 18cqh;
+    width: 92cqw;
+    column-gap: 7cqw;
+  }
+
+  address {
+    left: var(--edge);
+    right: auto;
+    top: 25.2cqh;
+    font-size: 3.1cqw;
+  }
+
+  .front .flame {
+    height: 34cqh;
+  }
+}
+
+@container (max-aspect-ratio: .62/1) {
+  .ap-page {
+    --steak: 112cqw;
+    font-size: 4.6cqw;
+  }
+
+  .bull {
+    --stretch: 1.75;
+    --floor: 38.5cqh;
+  }
+
+  .bone {
+    --stretch: 1.5;
+    --floor: 9cqh;
+  }
+
+  .steak {
+    left: 48cqw;
+    bottom: 9cqh;
+  }
+
+  .buttons {
+    top: 8.6cqh;
+  }
+
+  .menu {
+    top: 16.4cqh;
+  }
+
+  address {
+    top: 23.6cqh;
+    font-size: 4.2cqw;
+  }
+
+  address span {
+    display: block;
+  }
+}
+
+@container (max-width: 520px) and (min-aspect-ratio: .8/1) {
+  .menu,
+  address {
+    display: none;
+  }
+
+  .shout {
+    font-size: 3cqw;
+  }
+}
+
+@container (max-width: 520px) and (min-aspect-ratio: .8/1) and (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --steak: 78cqw;
+  }
+
+  .steak {
+    left: 58cqw;
+  }
+
+  .shout {
+    font-size: 6.4cqw;
+  }
+
+  .buttons {
+    top: 12cqh;
+  }
+
+  .bull {
+    --stretch: 1;
+    --floor: 42cqh;
+  }
+
+  .bone {
+    --stretch: .88;
+    --floor: 7cqh;
+  }
+}

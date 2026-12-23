@@ -1,0 +1,469 @@
+.ap-page {
+  --m: 1.3cqw;
+  --gap: 0.8cqw;
+  --slab: max(11.6cqw, 22cqh);
+  --paper: #fdf6e4;
+  --black: #16100f;
+  --yellow: #ffc400;
+  position: relative;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--black);
+  font-family: "Anybody", sans-serif;
+}
+
+.ink {
+  position: absolute;
+  inset: 0.7cqw 0.8cqw 0.8cqw 0.6cqw;
+  background: linear-gradient(#ff0f78 4%, #ff3a4c 26%, #ff7a12 50%, #ffc400 calc(100% - var(--slab)));
+  mask: url(img/taco-wear.webp) 0 0 / 60cqw;
+}
+
+p,
+h1,
+h2,
+ul {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.line {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+}
+
+.line text {
+  font-size: 100px;
+  font-weight: 900;
+  fill: currentColor;
+}
+
+.star {
+  display: block;
+  flex: none;
+  fill: currentColor;
+  animation: star 6s cubic-bezier(0.7, 0, 0.2, 1) infinite;
+}
+
+.bill {
+  position: absolute;
+  left: calc(var(--m) + 0.6cqw);
+  top: calc(var(--m) + 0.5cqw);
+  bottom: calc(var(--slab) + var(--m) + 0.4cqw);
+  width: 63.4cqw;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  mask: url(img/taco-wear.webp) 0 0 / 60cqw;
+}
+
+.one {
+  flex: 0 0 2.3cqw;
+  display: flex;
+  gap: 1cqw;
+}
+
+.one .star {
+  width: 2.4cqw;
+  height: 2.4cqw;
+}
+
+.one .line {
+  flex: 1;
+  height: 100%;
+}
+
+.one text {
+  font-variation-settings: "wdth" 150;
+  letter-spacing: 1px;
+}
+
+h1 {
+  flex: 21.5 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.taco {
+  flex: 13 1 0;
+}
+
+.taco text {
+  font-variation-settings: "wdth" 122;
+  letter-spacing: -2px;
+}
+
+.lunes {
+  flex: 7.6 1 0;
+}
+
+.lunes text {
+  font-variation-settings: "wdth" 150;
+  letter-spacing: -1.5px;
+}
+
+.three {
+  flex: 8.4 1 0;
+  min-height: 0;
+}
+
+.three .line {
+  height: 100%;
+}
+
+.three text,
+.tall text,
+.card text {
+  font-family: "League Gothic", sans-serif;
+  font-weight: 400;
+}
+
+.closed {
+  position: absolute;
+  right: calc(var(--m) + 0.8cqw);
+  bottom: calc(var(--slab) + var(--m) + 0.4cqw);
+  width: 10.6cqw;
+  height: 9cqw;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45cqw;
+}
+
+.wide {
+  flex: 2 1 0;
+}
+
+.wide text {
+  font-variation-settings: "wdth" 100;
+}
+
+.tall {
+  flex: 3.4 1 0;
+}
+
+.to {
+  flex: 1.2 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.8cqw;
+}
+
+.to .line {
+  flex: 1;
+  height: 100%;
+}
+
+.to text {
+  font-variation-settings: "wdth" 150;
+}
+
+.to .star {
+  width: 1.8cqw;
+  height: 1.8cqw;
+}
+
+.sunday {
+  flex: 2.4 1 0;
+}
+
+.sunday text {
+  font-variation-settings: "wdth" 75;
+}
+
+.ring {
+  position: absolute;
+  inset: 0 0 calc(var(--slab) + 0.7cqw);
+  overflow: hidden;
+}
+
+.champion {
+  position: absolute;
+  left: 61.5cqw;
+  top: 0.8cqw;
+  width: 38cqw;
+  height: auto;
+  transform-origin: 45% 70%;
+  filter: drop-shadow(0.25cqw 0.35cqw 0.1cqw rgb(60 0 20 / 0.45));
+  transform: rotate(-3deg);
+  animation: pump 5s ease-in-out infinite;
+}
+
+.slab {
+  position: absolute;
+  inset: auto 0.8cqw 0.8cqw 0.6cqw;
+  height: var(--slab);
+  background: var(--black);
+  mask: url(img/taco-wear.webp) 20cqw 10cqw / 60cqw, linear-gradient(transparent 38%, #000 52%);
+}
+
+.card {
+  position: absolute;
+  left: calc(var(--m) + 0.6cqw);
+  bottom: 0.8cqw;
+  width: 48.5cqw;
+  height: var(--slab);
+  box-sizing: border-box;
+  padding: 1.2cqw 0;
+  display: flex;
+  gap: 1.5cqw;
+  list-style: none;
+  color: var(--yellow);
+}
+
+.card li {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8cqw;
+}
+
+.card h2 {
+  flex: 1;
+  min-height: 0;
+}
+
+.card .line {
+  height: 100%;
+}
+
+.card text {
+  letter-spacing: 1px;
+}
+
+.card p,
+.desk p {
+  font-size: 1.15cqw;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--paper);
+  text-wrap: balance;
+}
+
+.card p {
+  min-height: 2.5em;
+}
+
+.wrinkles {
+  position: absolute;
+  inset: 0;
+  background: url(img/taco-paper.webp) center / cover;
+  pointer-events: none;
+}
+
+.desk {
+  position: absolute;
+  right: calc(var(--m) + 0.8cqw);
+  bottom: 0.8cqw;
+  height: var(--slab);
+  box-sizing: border-box;
+  padding: 1.2cqw 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #16100f;
+  color: var(--paper);
+}
+
+.buttons {
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+}
+
+@keyframes pump {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+
+  45% {
+    transform: translateY(0.9cqw) rotate(-1.4deg);
+  }
+
+  60% {
+    transform: translateY(1.1cqw) rotate(-1.3deg);
+  }
+
+  78% {
+    transform: translateY(-0.5cqw) rotate(-4deg);
+  }
+}
+
+@keyframes star {
+  0%,
+  60% {
+    transform: rotate(0);
+  }
+
+  100% {
+    transform: rotate(72deg);
+  }
+}
+
+@container (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --slab: 28cqw;
+  }
+
+  .champion {
+    left: 60.4cqw;
+    top: auto;
+    bottom: -2.5cqw;
+    width: 39cqw;
+  }
+
+  .closed {
+    height: 17cqw;
+  }
+
+  .card {
+    right: calc(var(--m) + 0.8cqw);
+    width: auto;
+    padding: 1.6cqw 0 14.4cqw;
+    gap: 2.6cqw;
+  }
+
+  .card p,
+  .desk p {
+    display: none;
+  }
+
+  .desk {
+    left: calc(var(--m) + 0.6cqw);
+    height: 13cqw;
+    padding: 0 0 2cqw;
+  }
+
+  .buttons {
+    justify-content: flex-start;
+  }
+}
+
+@container (max-aspect-ratio: 0.95/1) {
+  .ap-page {
+    --m: 1.6cqw;
+    --gap: 1.3cqw;
+    --slab: 37.4cqw;
+    --bill: min(66cqw, 40.5cqh);
+  }
+
+  .ink,
+  .slab {
+    mask-size: 110cqw, auto;
+  }
+
+  .bill {
+    right: calc(var(--m) + 0.8cqw);
+    bottom: auto;
+    width: auto;
+    height: var(--bill);
+    mask-size: 110cqw;
+  }
+
+  .one {
+    flex-basis: 3.4cqw;
+  }
+
+  .one .star {
+    width: 3.6cqw;
+    height: 3.6cqw;
+  }
+
+  .champion {
+    left: auto;
+    right: 0.8cqw;
+    top: calc(var(--bill) + 1cqw);
+    bottom: auto;
+    width: min(88cqw, 42cqh);
+  }
+
+  .closed {
+    right: auto;
+    left: calc(var(--m) + 0.6cqw);
+    bottom: calc(var(--slab) + 3.4cqw);
+    width: 30cqw;
+    height: 27cqw;
+    gap: 1cqw;
+  }
+
+  .to .star {
+    width: 4.4cqw;
+    height: 4.4cqw;
+  }
+
+  .card {
+    padding: 2cqw 0 19.6cqw;
+  }
+
+  .card p,
+  .desk p {
+    display: block;
+    font-size: 1.95cqw;
+  }
+
+  .desk {
+    height: 17.8cqw;
+  }
+}
+
+@container (max-aspect-ratio: 0.7/1) {
+  .ap-page {
+    --slab: 55cqw;
+  }
+
+  .closed {
+    width: 25cqw;
+    height: 25cqw;
+  }
+
+  .card {
+    padding-bottom: 30cqw;
+  }
+
+  .card p {
+    min-height: 3.75em;
+  }
+
+  .card p,
+  .desk p {
+    font-size: 3cqw;
+  }
+
+  .desk {
+    height: 28cqw;
+  }
+}
+
+@container (max-width: 520px) and (min-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --slab: 9.4cqw;
+  }
+
+  .closed {
+    width: 12cqw;
+    height: 12cqw;
+  }
+}
+
+@container (max-width: 520px) and (max-height: 420px) {
+  .card p,
+  .desk p {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .star,
+  .champion {
+    animation: none;
+  }
+}

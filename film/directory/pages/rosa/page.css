@@ -1,0 +1,169 @@
+.ap-page {
+  --bar: min(6cqh, 7.4cqw);
+  --peg: min(12cqh, 12cqw);
+  position: relative;
+  overflow: hidden;
+  background: #cf230f;
+  color: #fff1d3;
+  font: 700 2.1cqw/1 "Barlow Condensed";
+}
+.ap-page::before, .rail::before, li::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ap-page::before {
+  background: radial-gradient(#fff, #000) 0 0 / 1.1cqw 1.1cqw, linear-gradient(#fff, #000 60%);
+  background-blend-mode: multiply;
+  filter: contrast(9) brightness(.4) sepia(1) saturate(4) hue-rotate(-18deg);
+  mix-blend-mode: screen;
+}
+.rail {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  justify-content: space-evenly;
+  margin: 0;
+  padding: var(--bar) 0 0;
+  list-style: none;
+  background: linear-gradient(#6d6c6b, #f7f5f1 12%, #a9a6a1 38%, #dedbd5 64%, #6a6764 94%, #2a0a05) 0 0 / 100% var(--bar) no-repeat;
+  filter: drop-shadow(.3cqw 1.2cqh .5cqw #4a0500a0);
+}
+.rail::before {
+  top: var(--bar);
+  height: .9cqh;
+  background: #ffd76a;
+  box-shadow: 0 0 2cqh 1cqh #ff8a1f, 0 0 10cqh 4cqh #ff7a18a0;
+  clip-path: inset(0 0 -20cqh);
+  animation: glow 3s ease-in-out infinite alternate;
+}
+li {
+  --grease: 86% 24%;
+  position: relative;
+  display: grid;
+  align-content: start;
+  width: 19.4cqw;
+  height: 21.4cqh;
+  padding: 2.6cqh 1.5cqw;
+  background: radial-gradient(1.5em 1.2em at var(--grease), #c9892420, #c9892450 86%, #c9892400), radial-gradient(.6em .5em at 46% 90%, #c9892448 80%, #c9892400), linear-gradient(#ffdf9e, #fffaf0 30%, #fffaf0 84%, #e6d8c2);
+  color: #2b2220;
+  font: 700 1.5cqw/1 "B612 Mono";
+  clip-path: polygon(0 0, 40% 0, 40% -9cqh, 60% -9cqh, 60% 0, 100% 0, 100% 96%, 97% 98%, 93% 96%, 90% 99%, 84% 97%, 79% 100%, 73% 97%, 69% 98%, 62% 96%, 57% 99%, 50% 97%, 44% 99%, 39% 97%, 33% 100%, 27% 98%, 22% 99%, 17% 96%, 11% 99%, 6% 97%, 3% 99%, 0 97%);
+  transform-origin: 50% -4cqh;
+  rotate: 1.2deg;
+  animation: swing 2.6s ease-in-out infinite alternate;
+}
+li:nth-child(even) {
+  --grease: 7% 84%;
+  height: 23cqh;
+  animation: swing 3.4s ease-in-out infinite alternate-reverse;
+}
+li::before {
+  top: calc(var(--peg) * -.46);
+  height: var(--peg);
+  background: url(img/rosa-peg.webp) 50% / contain no-repeat;
+}
+li b {
+  margin: 2.2cqh 0 6.8cqh;
+  font-size: 1.62em;
+  transform: scaleY(1.9);
+  transform-origin: 0 0;
+}
+li svg {
+  position: absolute;
+  right: 1.2cqw;
+  bottom: 1.8cqh;
+  width: 3em;
+  fill: none;
+  stroke: #1c3fb0;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.pizza {
+  position: absolute;
+  left: 55cqw;
+  top: 62cqh;
+  z-index: 5;
+  width: 56cqw;
+  filter: drop-shadow(0 0 .4cqw #3d0400) drop-shadow(0 .4cqw 1.4cqw #3d0400);
+}
+.pizza img {
+  width: 100%;
+  animation: turn 80s linear infinite;
+}
+header {
+  position: absolute;
+  inset: 30cqh auto 4cqh 3cqw;
+  z-index: 4;
+  display: grid;
+  grid-template: 1fr auto auto / auto auto;
+}
+h1, header p {
+  grid-column: 1 / 3;
+  margin: 0 0 2.6cqh;
+}
+h1 {
+  width: 0;
+  align-self: center;
+  font: 400 min(15.1cqw, 33cqh)/.74 "Erica One";
+  word-spacing: -.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: .006em .008em #3d0400, .012em .016em #3d0400, .018em .024em #3d0400, .024em .032em #3d0400, .030em .040em #3d0400, .036em .048em #3d0400, .042em .056em #3d0400, .048em .064em #3d0400;
+  transform: perspective(103cqw) rotateY(-38deg);
+  transform-origin: 0 0;
+}
+header strong {
+  display: table;
+  margin-bottom: .32em;
+  font-size: 1.45em;
+}
+.steel {
+  position: absolute;
+  inset: 0 15cqw auto;
+  z-index: 3;
+  display: grid;
+  grid: var(--bar) / repeat(3, 1fr);
+  gap: 5cqw;
+  align-items: center;
+  margin: 0;
+  color: #2b2220;
+  font-size: 1.4cqw;
+  text-align: center;
+  text-wrap: balance;
+}
+@keyframes swing { to { rotate: -1.2deg; } }
+@keyframes glow { to { opacity: .7; } }
+@keyframes turn { to { rotate: 360deg; } }
+@container (max-aspect-ratio: 1.2/1) {
+  li {
+    padding-top: calc(var(--peg) * .66);
+    font-size: 2.9cqw;
+  }
+  li b {
+    width: min-content;
+    margin: 1.2cqh 0 7cqw;
+    font-size: 1em;
+  }
+  li svg {
+    top: calc(var(--peg) * .66 + 4cqw);
+    bottom: auto;
+  }
+  .pizza {
+    inset: 23cqh -17cqw auto auto;
+    z-index: 1;
+    width: min(100cqw, 63cqh);
+  }
+  h1 {
+    font-size: min(24cqw, 18.6cqh);
+    transform: perspective(118cqw) rotateY(-38deg);
+    white-space: normal;
+  }
+  header p { font-size: 4cqw; }
+  .steel { font-size: 2.9cqw; }
+}
+@container (max-height: 420px) {
+  li, li:nth-child(even) { height: 16cqh; }
+  .steel, b + span { display: none; }
+}

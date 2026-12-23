@@ -1,0 +1,8 @@
+{
+  "alt": "A cool white herbarium sheet with the name Noon in huge black Caslon letters: a whole magenta-stalked chard plant, root and all, stands taped between the two o's, a runner bean climbs the N, and a radish and a courgette with its flower are pinned beside it with typed and handwritten labels",
+  "fonts": [
+    { "family": "Libre Caslon Display", "file": "libre-caslon-display-latin-400-normal", "weight": "400" },
+    { "family": "Cutive Mono", "file": "cutive-mono-latin-400-normal", "weight": "400" },
+    { "family": "La Belle Aurore", "file": "la-belle-aurore-latin-400-normal", "weight": "400" }
+  ]
+}

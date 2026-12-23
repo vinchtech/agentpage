@@ -1,0 +1,425 @@
+.ap-page {
+  --blue: #2b22e6;
+  --night: #140d8f;
+  --orange: #ff5a2a;
+  --pistachio: #c3dc6c;
+  --cream: #fff0d0;
+  --word: 48.4cqw;
+  --y: max(0cqw, (100cqh - 45.8cqw) * .3);
+  --shore: calc(35.6cqw + var(--y) * 2);
+  position: relative;
+  overflow: hidden;
+  background: var(--blue);
+  color: var(--cream);
+  font-family: "Gabarito Variable", sans-serif;
+  font-weight: 700;
+}
+
+.ap-page svg {
+  display: block;
+  overflow: visible;
+}
+
+.name {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+
+.word {
+  position: absolute;
+  top: calc(.4cqw + var(--y));
+  width: var(--word);
+}
+
+.lick {
+  left: 1.2cqw;
+  z-index: 2;
+}
+
+.fast {
+  left: 50.4cqw;
+  z-index: 1;
+}
+
+.shadow {
+  fill: var(--night);
+}
+
+.stracciatella {
+  fill: var(--cream);
+}
+
+.chips {
+  fill: var(--night);
+}
+
+.pistachio {
+  fill: var(--pistachio);
+  filter: drop-shadow(0 12px 9px #0d065038);
+}
+
+.orange {
+  fill: var(--orange);
+  filter: drop-shadow(0 12px 9px #0d065038);
+}
+
+.shade {
+  fill: #5a2ad0;
+  fill-opacity: .46;
+  filter: blur(26px);
+  transform: translate(-22px, -30px);
+}
+
+.light {
+  fill: #fff;
+  fill-opacity: .5;
+  filter: blur(13px);
+  transform: translate(9px, 11px);
+}
+
+.glow {
+  fill: #fff;
+  fill-opacity: .5;
+  filter: blur(18px);
+  transform: translate(8px, 10px);
+}
+
+.shine {
+  fill: #fffdf6;
+}
+
+.drop {
+  animation: fall 7s linear infinite;
+}
+
+.lick .drop {
+  --fall: 1000px;
+}
+
+.fast .drop {
+  animation-name: swell;
+}
+
+.l1 {
+  transform-origin: 352px 1092px;
+  animation-delay: -5.55s;
+}
+
+.l2 {
+  transform-origin: 1108px 1201px;
+  animation-delay: -1s;
+  animation-duration: 9s;
+}
+
+.f3 {
+  transform-origin: 1767px 1197px;
+  animation-delay: -5.2s;
+  animation-duration: 8s;
+}
+
+.f1 {
+  transform-origin: 905px 1291px;
+  animation-delay: -1.4s;
+  animation-duration: 6s;
+}
+
+.f2 {
+  transform-origin: 1304px 1357px;
+  animation-delay: -4s;
+  animation-duration: 8s;
+}
+
+@keyframes fall {
+  0% {
+    transform: translateY(-46px) scaleY(.8);
+    animation-timing-function: ease-in-out;
+  }
+  38% {
+    transform: translateY(30px) scaleY(1);
+    animation-timing-function: ease-in;
+  }
+  66% {
+    transform: translateY(130px) scaleY(1.16);
+    animation-timing-function: cubic-bezier(.6, .04, .98, .5);
+  }
+  88%, 100% {
+    transform: translateY(var(--fall)) scaleY(.86);
+  }
+}
+
+@keyframes swell {
+  0%, 100% {
+    transform: translateY(0) scaleY(1);
+    animation-timing-function: ease-in-out;
+  }
+  55% {
+    transform: translateY(92px) scaleY(1.34);
+    animation-timing-function: ease-in-out;
+  }
+}
+
+.clock {
+  position: absolute;
+  z-index: 3;
+  left: 47cqw;
+  top: calc(27.6cqw + var(--y) * 1.5);
+  display: flex;
+  align-items: center;
+  gap: 1.2cqw;
+}
+
+.clock svg {
+  width: 9.2cqw;
+}
+
+.face {
+  filter: drop-shadow(8px 15px 0 #140d8f);
+}
+
+.dial {
+  fill: var(--cream);
+}
+
+.yours {
+  fill: var(--orange);
+}
+
+.ticks {
+  stroke: var(--night);
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+
+.hand {
+  stroke: var(--night);
+  stroke-width: 17;
+  stroke-linecap: round;
+  transform-origin: 200px 200px;
+  animation: tick 24s linear infinite;
+}
+
+.pin {
+  fill: var(--night);
+}
+
+@keyframes tick {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.clock p {
+  margin: 0;
+  font-size: 1.5cqw;
+  line-height: 1.12;
+}
+
+.puddle {
+  position: absolute;
+  z-index: 3;
+  left: -5cqw;
+  top: var(--shore);
+  width: 56.5cqw;
+  height: calc(100cqh - var(--shore) + 4cqh);
+  color: var(--night);
+}
+
+.puddle svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.print {
+  position: absolute;
+  left: 7.4cqw;
+  top: calc((100cqh - var(--shore) - 6.4cqw) / 2 + 1.1cqw);
+  white-space: nowrap;
+  margin: 0;
+  animation: bob 7s ease-in-out infinite;
+}
+
+.prices {
+  font-size: 2.6cqw;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.02em;
+}
+
+.prices br {
+  display: none;
+}
+
+.print small {
+  display: block;
+  font-size: 1.35cqw;
+  font-weight: 600;
+  line-height: 1.32;
+}
+
+@keyframes bob {
+  0%, 100% {
+    transform: translateY(0) rotate(-.5deg);
+  }
+  50% {
+    transform: translateY(.3cqw) rotate(.4deg);
+  }
+}
+
+.buttons {
+  position: absolute;
+  z-index: 4;
+  right: 2cqw;
+  bottom: 3.2cqh;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop,
+  .hand,
+  .print {
+    animation: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .print small,
+  .clock p {
+    display: none;
+  }
+
+  .prices {
+    font-size: 2.7cqw;
+  }
+
+  .clock svg {
+    width: 12cqw;
+  }
+}
+
+@container (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --word: 64cqh;
+    --y: 0cqw;
+    --shore: calc(var(--word) * 1.09);
+  }
+
+  .lick {
+    left: .9cqw;
+  }
+
+  .fast {
+    left: auto;
+    right: 7cqw;
+    top: calc(var(--word) * .48);
+  }
+
+  .lick .drop {
+    --fall: 1300px;
+  }
+
+  .clock {
+    display: block;
+    left: auto;
+    right: 2cqw;
+    top: 3cqw;
+    width: 14.5cqw;
+  }
+
+  .clock svg {
+    width: 100%;
+  }
+
+  .clock p {
+    margin-top: 5cqw;
+    font-size: 2.3cqw;
+  }
+
+  .puddle {
+    left: 1cqw;
+    width: 98cqw;
+    height: calc(100cqh - var(--shore) - 14.5cqw);
+  }
+
+  .print {
+    left: 7cqw;
+    top: max(5.4cqw, (100cqh - var(--shore) - 14.5cqw) / 2 - 5.2cqw);
+  }
+
+  .prices {
+    font-size: 4.9cqw;
+  }
+
+  .print small {
+    font-size: 2.65cqw;
+  }
+
+  .buttons {
+    right: 3cqw;
+    bottom: 2.4cqw;
+  }
+}
+
+@container (max-aspect-ratio: .65/1) {
+  .ap-page {
+    --word: 97cqw;
+    --y: 2cqw;
+    --shore: calc(var(--word) * 1.09 + 4cqw);
+  }
+
+  .lick .drop {
+    --fall: 1400px;
+  }
+
+  .fast {
+    right: .6cqw;
+    top: calc(var(--word) * .48 + var(--y));
+  }
+
+  .prices {
+    font-size: 9cqw;
+  }
+
+  .prices br {
+    display: inline;
+  }
+
+  .print {
+    left: 6.4cqw;
+    top: 11.5cqw;
+    white-space: normal;
+  }
+
+  .print small {
+    display: block;
+    font-size: 3.1cqw;
+  }
+
+  .puddle {
+    height: 52cqw;
+  }
+
+  .clock {
+    display: flex;
+    top: auto;
+    right: auto;
+    left: 5cqw;
+    bottom: 16cqw;
+    width: auto;
+  }
+
+  .clock svg {
+    width: 21cqw;
+  }
+
+  .clock p {
+    display: block;
+    margin: 0;
+    font-size: 4.2cqw;
+  }
+}

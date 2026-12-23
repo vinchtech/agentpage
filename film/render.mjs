@@ -17,7 +17,7 @@ const out = arg("out") ?? join(here, "out");
 const { chromium } = createRequire(join(process.env.PLAYWRIGHT_DIR ?? here, "x.js"))("playwright");
 mkdirSync(out, { recursive: true });
 
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".m4a": "audio/mp4" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".m4a": "audio/mp4", ".webp": "image/webp" };
 const server = createServer((req, res) => {
   const path = normalize(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html");
   try { res.setHeader("content-type", types[extname(path)] ?? "application/octet-stream").end(readFileSync(join(here, path))); } catch { res.writeHead(404).end(); }
@@ -34,7 +34,7 @@ async function open() {
   return page;
 }
 // Two frames later the browser has drawn it, moving parts of the agent pages included. Without that they jitter.
-const draw = (t) => { window.show(t); return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); };
+const draw = async (t) => { window.show(t); await window.settled(); return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); };
 const shot = async (page, t, options) => { await page.evaluate(draw, t); return page.screenshot(options); };
 const name = `${film ? arg("film") : "agent-pages"}-${tall ? "tall" : "wide"}`;
 

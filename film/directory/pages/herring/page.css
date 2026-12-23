@@ -1,0 +1,442 @@
+.ap-page {
+  --cobalt: #0a26a6;
+  --red: #e3261f;
+  --white: #fffdf4;
+  --letter: 16.1cqw;
+  --long: 92cqw;
+  --lean: -20deg;
+  position: relative;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 11.8cqw, #8b877a 11.8cqw 12cqw),
+    linear-gradient(#e9e5d8, #cfcab9);
+  color: var(--white);
+  font-family: "Jockey One", sans-serif;
+}
+
+p,
+dl,
+dd,
+h1 {
+  margin: 0;
+}
+
+.enamel {
+  position: absolute;
+  inset: min(1cqw, 2cqh);
+  border: min(5.6cqw, 11cqh) solid transparent;
+  border-image: url(img/herring-enamel.webp) 170 fill stretch;
+  filter: brightness(1.6) hue-rotate(-7deg) saturate(0.92) drop-shadow(0.3cqw 0.5cqw 0.4cqw rgb(20 16 8 / 0.6));
+}
+
+.enamel::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26cqw;
+  height: 20cqh;
+  background: radial-gradient(closest-side, rgb(8 28 150 / 0.8), rgb(8 28 150 / 0));
+}
+
+.name {
+  font-family: "Sansita Swashed", serif;
+  font-size: var(--letter);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-shadow:
+    0.005em 0.005em 0 var(--cobalt),
+    0.010em 0.010em 0 var(--cobalt),
+    0.015em 0.015em 0 var(--cobalt),
+    0.020em 0.020em 0 var(--cobalt),
+    0.025em 0.025em 0 var(--cobalt),
+    0.030em 0.030em 0 var(--red),
+    0.035em 0.035em 0 var(--red),
+    0.040em 0.040em 0 var(--red),
+    0.045em 0.045em 0 var(--red),
+    0.050em 0.050em 0 var(--red),
+    0.055em 0.055em 0 var(--red),
+    0.060em 0.060em 0 var(--red),
+    0.065em 0.065em 0 var(--red),
+    0.070em 0.070em 0 var(--red),
+    0.075em 0.075em 0 var(--red),
+    0.080em 0.080em 0 var(--red),
+    0.085em 0.085em 0 var(--red),
+    0.090em 0.090em 0 var(--red);
+}
+
+.name span {
+  position: absolute;
+}
+
+.name .haring {
+  left: 7cqw;
+  top: 2.2cqh;
+}
+
+.name .harry {
+  right: 5.5cqw;
+  bottom: 20.8cqh;
+}
+
+.shout {
+  position: absolute;
+  left: 7.4cqw;
+  top: 43cqh;
+  font-size: 4cqw;
+  line-height: 0.98;
+  text-transform: uppercase;
+}
+
+.shout span {
+  display: block;
+}
+
+.prices {
+  position: absolute;
+  right: 6.4cqw;
+  top: 31cqh;
+  font-size: 2.5cqw;
+  line-height: 1.08;
+}
+
+.prices div {
+  display: flex;
+  gap: 0.5em;
+  justify-content: flex-end;
+  align-items: baseline;
+}
+
+.prices dd {
+  width: 0.7em;
+  font-family: "Sansita Swashed", serif;
+  font-size: 1.25em;
+  font-weight: 900;
+  text-align: right;
+}
+
+.forks {
+  position: absolute;
+  left: 66cqw;
+  top: 8cqh;
+  padding: 0.22em;
+  border-radius: 0.22em;
+  background: linear-gradient(160deg, #f4564a, var(--red) 30% 75%, #b81712);
+  box-shadow: 0.05em 0.08em 0.12em rgb(0 4 34 / 0.7);
+  font-size: 2.5cqw;
+  line-height: 1;
+  text-transform: uppercase;
+  rotate: -5deg;
+}
+
+.forks span {
+  display: block;
+  padding: 0.24em 0.5em 0.2em;
+  border: 0.06em solid var(--white);
+  border-radius: 0.12em;
+}
+
+.where {
+  position: absolute;
+  left: 53cqw;
+  bottom: 6.8cqh;
+  font-size: 1.6cqw;
+  line-height: 1.35;
+}
+
+.where span {
+  display: block;
+}
+
+.fish {
+  position: absolute;
+  z-index: 3;
+  left: 84cqw;
+  top: 17cqh;
+  width: 0;
+  height: 0;
+  filter: drop-shadow(0.7cqw 1.4cqw 0.8cqw rgb(0 4 34 / 0.55));
+}
+
+.swing {
+  rotate: var(--lean);
+  animation: swing 5.2s ease-in-out infinite alternate;
+}
+
+.swing img {
+  position: absolute;
+  left: calc(var(--long) * -0.723);
+  top: calc(var(--long) * -0.25);
+  width: var(--long);
+  max-width: none;
+  height: auto;
+}
+
+.onions {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+}
+
+.bit {
+  position: absolute;
+  width: 4.6cqw;
+  height: 4.6cqw;
+  background: url(img/herring-onion.webp) 0 0 / 300% 200%;
+  filter: drop-shadow(0.5cqw 0.7cqw 0.4cqw rgb(0 4 34 / 0.55));
+  transform: translateY(34cqh) rotate(20deg);
+  animation: drop 3.4s cubic-bezier(0.45, 0, 0.9, 0.6) infinite;
+}
+
+.one {
+  left: 53cqw;
+  top: 35cqh;
+  animation-delay: -1.9s;
+}
+
+.two {
+  left: 60cqw;
+  top: 29cqh;
+  background-position: 50% 0;
+  animation-delay: -0.1s;
+}
+
+.three {
+  left: 66cqw;
+  top: 25cqh;
+  background-position: 100% 0;
+  animation-delay: -0.9s;
+}
+
+.four {
+  left: 73cqw;
+  top: 19cqh;
+  background-position: 100% 100%;
+  animation-delay: -2.9s;
+}
+
+.buttons {
+  position: absolute;
+  z-index: 4;
+  left: 7.4cqw;
+  bottom: 6.4cqh;
+  display: flex;
+}
+
+@keyframes swing {
+  from {
+    transform: rotate(-1.6deg);
+  }
+
+  to {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes drop {
+  from {
+    transform: translateY(0) rotate(-50deg);
+  }
+
+  to {
+    transform: translateY(90cqh) rotate(170deg);
+  }
+}
+
+@container (max-aspect-ratio: 1.9/1) {
+  .ap-page {
+    --letter: 17.4cqw;
+    --long: 90cqw;
+    --lean: -26deg;
+  }
+
+  .name .haring {
+    top: 1cqh;
+  }
+
+  .name .harry {
+    bottom: 19.8cqh;
+  }
+
+  .forks {
+    left: 68cqw;
+    top: 5cqh;
+    font-size: 2.3cqw;
+  }
+
+  .shout {
+    top: 35cqh;
+  }
+
+  .prices {
+    top: 34.5cqh;
+  }
+
+  .fish {
+    top: 15cqh;
+  }
+}
+
+@container (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --letter: 25cqw;
+    --long: 125cqw;
+    --lean: -36deg;
+  }
+
+  .name .haring {
+    top: 1.7cqh;
+  }
+
+  .name .harry {
+    right: 7cqw;
+    bottom: 19.6cqh;
+  }
+
+  .shout {
+    top: 27cqh;
+    font-size: 7.6cqw;
+  }
+
+  .prices {
+    right: 7.4cqw;
+    top: 51.6cqh;
+    font-size: 4.3cqw;
+  }
+
+  .forks {
+    left: 43cqw;
+    top: 27.4cqh;
+    font-size: 4.6cqw;
+  }
+
+  .where {
+    left: 7.4cqw;
+    bottom: 13cqh;
+    font-size: 2.5cqw;
+  }
+
+  .fish {
+    left: 87cqw;
+    top: 29.8cqh;
+  }
+
+  .onions {
+    mask-image: linear-gradient(#000 80cqh, transparent 87cqh);
+  }
+
+  .bit {
+    width: 7cqw;
+    height: 7cqw;
+  }
+
+  .one {
+    top: 46cqh;
+  }
+
+  .two {
+    top: 42cqh;
+  }
+
+  .three {
+    top: 38cqh;
+  }
+
+  .four {
+    top: 34cqh;
+  }
+
+  .buttons {
+    bottom: 4.5cqh;
+  }
+}
+
+@container (max-aspect-ratio: 0.65/1) {
+  .ap-page {
+    --long: 150cqw;
+    --lean: -50deg;
+  }
+
+  .shout {
+    top: 19cqh;
+    font-size: 8.4cqw;
+  }
+
+  .forks {
+    left: 8cqw;
+    top: 36cqh;
+    font-size: 5cqw;
+  }
+
+  .where {
+    bottom: 11.5cqh;
+    font-size: 3cqw;
+  }
+
+  .fish {
+    left: 83cqw;
+    top: 28cqh;
+  }
+
+  .one {
+    top: 42cqh;
+  }
+
+  .two {
+    top: 38cqh;
+  }
+
+  .three {
+    top: 34cqh;
+  }
+
+  .four {
+    top: 30cqh;
+  }
+}
+
+@container (min-aspect-ratio: 0.95/1) and (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --long: 122cqw;
+    --lean: -14deg;
+  }
+
+  .name .harry {
+    bottom: 18.6cqh;
+  }
+
+  .fish {
+    left: 88cqw;
+    top: 33cqh;
+  }
+
+  .one {
+    top: 36cqh;
+  }
+
+  .two {
+    top: 34cqh;
+  }
+
+  .three {
+    top: 32cqh;
+  }
+
+  .four {
+    top: 30cqh;
+  }
+
+  .shout,
+  .prices,
+  .forks,
+  .where {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) and (min-aspect-ratio: 1.2/1) {
+  .where {
+    display: none;
+  }
+}

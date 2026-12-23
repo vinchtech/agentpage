@@ -13,7 +13,7 @@ import { button, h2, layout, reading, requirement as at, title } from "../src/la
 import { MENUS, SITE, TABS, V, type Tab } from "../src/menu.ts";
 import { home } from "../src/pages/home.ts";
 import type { Entry } from "../src/pages/search.ts";
-import { examplePage, examples, fontFiles } from "./examples.ts";
+import { examplePage, examples, fontFiles, pictureFiles } from "./examples.ts";
 import { forReaders, inline, toHtml, toText } from "./markdown.ts";
 import * as standard from "./standard.ts";
 import type { Case, Requirement } from "./standard.ts";
@@ -294,6 +294,8 @@ cpSync(`${root}assets`, out, { recursive: true });
 for (const file of ["style.css", "site.js", "theme.js"]) cpSync(`${root}src/${file}`, `${out}/${file}`);
 mkdirSync(`${out}/fonts`);
 for (const file of fontFiles) cpSync(`${root}../film/fonts/${file}`, `${out}/fonts/${file}`);
+mkdirSync(`${out}/examples/img`);
+for (const file of pictureFiles) cpSync(`${root}../film/directory/img/${file}`, `${out}/examples/img/${file}`);
 cpSync(`${root}../film/fonts/LICENSES.txt`, `${out}/fonts/LICENSES.txt`);
 const { HEADERS, EXAMPLE_POLICY } = await import("../src/headers.ts");
 write("/_headers", `/*\n${Object.entries(HEADERS).map(([k, v]) => `  ${k}: ${v}`).join("\n")}\n/examples/*\n  ! content-security-policy\n  content-security-policy: ${EXAMPLE_POLICY}\n/*.md\n  content-type: text/markdown; charset=utf-8\n  access-control-allow-origin: *\n${V}/*.json\n  access-control-allow-origin: *\n/fonts/*\n  cache-control: public, max-age=31536000, immutable\n`);

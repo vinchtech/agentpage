@@ -23,6 +23,8 @@ All films have these files, the second one in `directory/` and the third in `sit
 | `timeline.js` | All moments and captions. Picture and sound both follow it |
 | `form.js` | First film only: the pizza form, 28 boxes and 124 fields |
 | `directory/art.js`, `directory/site.css` | Second film only: the dishes, the street, and the look of the directory |
+| `directory/pages/`, `directory/img/` | Second film only: the twelve restaurant pages, each in its own folder, and their pictures. `directory/spec.mjs` has the rules they are checked against |
+| `directory/preview.mjs` | Checks one restaurant page and photographs it in every shape it is shown in |
 | `sites/img/`, `sites/site.css` | Third film only: screenshots of the real websites, and the parts the four sites with example pages draw themselves |
 | `pages.mjs` | The agent pages. Runs them through the real check and writes `pages.js` (run `pnpm build` first) |
 | `film.js` | Camera, pointer, caption bar and scenes |
@@ -48,6 +50,6 @@ For the other films, run the scripts in `film/directory/` or `film/sites/` and r
 
 They end up in `film/out/`, which git ignores. `--at=12,30.5` makes stills of those seconds instead.
 
-The voice is an AI voice, made with ElevenLabs.
+The voice is an AI voice, made with ElevenLabs. The photographs in the restaurant pages were made with GPT Image 2.6 Sunburst; the restaurants and their addresses are made up.
 
 The fonts are under the SIL Open Font License, see `fonts/LICENSES.txt`.

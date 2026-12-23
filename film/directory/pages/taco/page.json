@@ -1,0 +1,15 @@
+{
+  "alt": "A wrinkled wall poster in ink that runs from hot pink through orange to yellow: TACO LUNES in huge black wood type, and a taped fist holding up an overloaded taco like a champion",
+  "fonts": [
+    {
+      "family": "Anybody",
+      "file": "anybody-latin-standard-normal",
+      "weight": "100 900"
+    },
+    {
+      "family": "League Gothic",
+      "file": "league-gothic-latin-wdth-normal",
+      "weight": "400"
+    }
+  ]
+}

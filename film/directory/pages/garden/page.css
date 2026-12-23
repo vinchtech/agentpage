@@ -1,0 +1,532 @@
+.ap-page {
+  --u: min(1cqw, 2.18cqh);
+  --s: var(--u);
+  --ink: #14211b;
+  --pen: #1f3270;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 24% 8%, #f1f5f1, #dfe7e1 62%, #d3ddd6);
+  color: var(--ink);
+  font-family: "Cutive Mono", monospace;
+}
+
+p,
+h1,
+figure {
+  margin: 0;
+}
+
+.noon {
+  position: absolute;
+  z-index: 1;
+  left: 4.2cqw;
+  bottom: 21cqh;
+  font: 400 calc(var(--u) * 39.5) / 1 "Libre Caslon Display", serif;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+  text-box: trim-both cap alphabetic;
+}
+
+.noon span {
+  margin-left: 0.1em;
+}
+
+figure img {
+  position: absolute;
+  z-index: 2;
+  display: block;
+}
+
+.chard img {
+  left: calc(4.2cqw + var(--u) * 43.6 - 34.6cqh);
+  top: -1cqh;
+  height: 103cqh;
+  filter: drop-shadow(0.1cqw 0.2cqw 0.12cqw rgb(16 34 26 / 0.4)) drop-shadow(0.7cqw 1.1cqw 0.9cqw rgb(16 34 26 / 0.26));
+}
+
+.beans img {
+  left: 1.2cqw;
+  top: -2cqh;
+  height: 82cqh;
+  transform-origin: 52% 4%;
+  filter: drop-shadow(0.1cqw 0.2cqw 0.1cqw rgb(16 34 26 / 0.36)) drop-shadow(0.7cqw 1.1cqw 0.7cqw rgb(16 34 26 / 0.2));
+  animation: hang 5s ease-in-out infinite alternate;
+}
+
+.courgette img {
+  right: calc(2cqw + var(--u) * 13.4);
+  top: calc(var(--u) * -1.7);
+  width: calc(var(--u) * 24);
+  transform: scaleX(-1) rotate(-5deg);
+  filter: drop-shadow(0.1cqw 0.2cqw 0.12cqw rgb(16 34 26 / 0.45)) drop-shadow(0.6cqw 1.2cqw 0.9cqw rgb(16 34 26 / 0.3));
+}
+
+.radish img {
+  right: -1.4cqw;
+  top: calc(var(--u) * 0.6);
+  height: calc(var(--u) * 30.5);
+  transform: rotate(4deg);
+  filter: drop-shadow(0.1cqw 0.2cqw 0.12cqw rgb(16 34 26 / 0.4)) drop-shadow(0.6cqw 1.1cqw 0.8cqw rgb(16 34 26 / 0.26));
+}
+
+.strip {
+  position: absolute;
+  z-index: 3;
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 0.95);
+  background: linear-gradient(90deg, #fdfefc, #f2f6f1 45%, #fbfdfa);
+  box-shadow: 0 calc(var(--u) * 0.06) calc(var(--u) * 0.16) rgb(16 34 26 / 0.38);
+}
+
+.strip-chard {
+  left: calc(4.2cqw + var(--u) * 41);
+  top: 57cqh;
+  width: calc(var(--u) * 8);
+  transform: rotate(-3deg);
+}
+
+.strip-root {
+  left: calc(4.2cqw + var(--u) * 42.6);
+  top: 83cqh;
+  width: calc(var(--u) * 4.6);
+  transform: rotate(4deg);
+}
+
+.strip-beans {
+  left: calc(1.2cqw + 15.7cqh);
+  top: 3.6cqh;
+  width: calc(var(--u) * 4.4);
+  transform: rotate(40deg);
+}
+
+.strip-neck {
+  right: calc(2cqw + var(--u) * 15.8);
+  top: calc(var(--u) * 8);
+  width: calc(var(--u) * 5);
+  transform: rotate(-78deg);
+}
+
+.strip-belly {
+  right: calc(2cqw + var(--u) * 25);
+  top: calc(var(--u) * 8);
+  transform: rotate(-84deg);
+}
+
+.strip-radish {
+  right: calc(var(--u) * 5.2);
+  top: calc(var(--u) * 15.7);
+  width: calc(var(--u) * 6);
+  transform: rotate(-4deg);
+}
+
+.slip {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: calc(var(--s) * 0.7) calc(var(--s) * 0.9);
+  background: #fbfdfa;
+  box-shadow: 0 calc(var(--s) * 0.06) calc(var(--s) * 0.2) rgb(16 34 26 / 0.32);
+  white-space: nowrap;
+}
+
+.slip b,
+.slip time {
+  color: var(--pen);
+  font-family: "La Belle Aurore", cursive;
+  font-weight: 400;
+}
+
+.slip b {
+  display: block;
+  font-size: calc(var(--s) * 2);
+  line-height: 1;
+}
+
+.slip small {
+  display: block;
+  font-size: calc(var(--s) * 0.92);
+  line-height: 1.5;
+}
+
+.slip time {
+  font-size: 1.5em;
+  line-height: 0.8;
+}
+
+.slip-beans {
+  left: calc(1.2cqw + 32.5cqh);
+  top: 2.6cqh;
+  transform: rotate(-1.5deg);
+}
+
+.slip-chard {
+  left: calc(4.2cqw + var(--u) * 51);
+  top: calc(var(--u) * 13.2);
+  transform: rotate(3.5deg);
+}
+
+.slip-courgette {
+  right: calc(2cqw + var(--u) * 9.8);
+  top: calc(var(--u) * 12.8);
+  transform: rotate(-2deg);
+}
+
+.slip-radish {
+  right: 1.8cqw;
+  top: calc(var(--u) * 29.8);
+  transform: rotate(1.5deg);
+}
+
+.glass {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  overflow: hidden;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.bars {
+  position: absolute;
+  inset: -40% -20%;
+  background: linear-gradient(110deg, transparent 21cqw, rgb(66 108 94 / 0.34) 21.5cqw 23.4cqw, transparent 23.9cqw 52cqw, rgb(66 108 94 / 0.34) 52.5cqw 54.4cqw, transparent 54.9cqw 83cqw, rgb(66 108 94 / 0.34) 83.5cqw 85.4cqw, transparent 85.9cqw 114cqw, rgb(66 108 94 / 0.34) 114.5cqw 116.4cqw, transparent 116.9cqw), linear-gradient(192deg, transparent 38cqw, rgb(66 108 94 / 0.26) 38.4cqw 39.6cqw, transparent 40cqw);
+  filter: blur(0.3cqw);
+  animation: sun 11s ease-in-out infinite alternate;
+}
+
+.shade {
+  position: absolute;
+  filter: blur(0.42cqw);
+}
+
+.shade::before {
+  position: absolute;
+  inset: 0;
+  background: rgb(58 100 86 / 0.25);
+  mask: url(img/garden-beans.webp) center / contain no-repeat;
+  content: "";
+}
+
+.shade-high::before {
+  transform: rotate(-38deg);
+}
+
+.shade-low::before {
+  transform: scaleX(-1) rotate(-24deg);
+}
+
+.shade-high {
+  right: -4cqw;
+  top: -48cqh;
+  width: 62cqw;
+  height: 170cqh;
+  transform-origin: 50% 0;
+  animation: leaf 6s ease-in-out infinite alternate;
+}
+
+.shade-low {
+  left: -6cqw;
+  top: -74cqh;
+  width: 70cqw;
+  height: 180cqh;
+  transform-origin: 50% 0;
+  animation: leaf 7.5s ease-in-out infinite alternate-reverse;
+}
+
+.hour {
+  position: absolute;
+  z-index: 5;
+  left: 5.2cqw;
+  bottom: 4.6cqh;
+  width: calc(var(--s) * 25.5);
+}
+
+.claim {
+  display: flex;
+  justify-content: space-between;
+  font: 400 calc(var(--s) * 1.72) / 1.1 "Libre Caslon Display", serif;
+}
+
+.scale {
+  display: block;
+  width: 100%;
+  height: calc(var(--s) * 0.5);
+  margin: calc(var(--s) * 0.6) 0 calc(var(--s) * 0.4);
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: calc(var(--s) * 0.95);
+  line-height: 1.2;
+}
+
+.facts {
+  position: absolute;
+  z-index: 5;
+  left: calc(5.2cqw + var(--s) * 28);
+  bottom: 4.6cqh;
+  font-size: calc(var(--s) * 0.95);
+  line-height: 1.28;
+}
+
+.lunch {
+  font: 400 calc(var(--s) * 2.6) / 0.9 "Libre Caslon Display", serif;
+}
+
+.site {
+  position: absolute;
+  z-index: 6;
+  right: 2.6cqw;
+  bottom: 4.6cqh;
+}
+
+@container (max-aspect-ratio: 1.2/1) {
+  .ap-page {
+    --u: 1cqw;
+    --s: max(12px, 1.95cqw);
+    --plant: min(78cqh, 160cqw);
+  }
+
+  .noon {
+    left: 2.6cqw;
+    top: calc(var(--plant) * 0.665 - 32cqw);
+    bottom: auto;
+    font-size: 45cqw;
+  }
+
+  .strip {
+    height: 1.7cqw;
+  }
+
+  .chard img {
+    left: calc(50.2cqw - var(--plant) * 0.337);
+    top: 0;
+    height: var(--plant);
+  }
+
+  .strip-chard {
+    left: 44cqw;
+    top: calc(var(--plant) * 0.565);
+    width: 13cqw;
+  }
+
+  .strip-root {
+    left: 46cqw;
+    top: calc(var(--plant) * 0.8);
+    width: 8cqw;
+  }
+
+  .slip-chard {
+    left: 74cqw;
+    top: calc(var(--plant) * 0.335);
+  }
+
+  .beans img {
+    z-index: 1;
+    left: -2cqw;
+    top: 9cqh;
+    height: calc(var(--plant) * 0.62);
+  }
+
+  .strip-beans {
+    left: 11cqw;
+    top: 11cqh;
+    width: 8cqw;
+  }
+
+  .slip-beans {
+    left: 3cqw;
+    top: 1.8cqh;
+  }
+
+  .radish img {
+    right: auto;
+    left: 5cqw;
+    top: calc(var(--plant) * 0.69);
+    height: 30cqw;
+  }
+
+  .strip-radish {
+    right: auto;
+    left: 12cqw;
+    top: calc(var(--plant) * 0.69 + 15cqw);
+    width: 7cqw;
+  }
+
+  .slip-radish {
+    right: auto;
+    left: 24cqw;
+    top: calc(var(--plant) * 0.69 + 17cqw);
+  }
+
+  .courgette img {
+    right: 3cqw;
+    top: calc(var(--plant) * 0.66);
+    width: 42cqw;
+    transform: rotate(-4deg);
+  }
+
+  .strip-neck {
+    right: 33cqw;
+    top: calc(var(--plant) * 0.66 + 14cqw);
+    width: 7cqw;
+    transform: rotate(78deg);
+  }
+
+  .strip-belly {
+    right: 16cqw;
+    top: calc(var(--plant) * 0.66 + 14cqw);
+    width: 8cqw;
+    transform: rotate(84deg);
+  }
+
+  .slip-courgette {
+    right: 4cqw;
+    top: calc(var(--plant) * 0.66 + 20cqw);
+  }
+
+  .hour {
+    left: 5cqw;
+    bottom: calc(3.5cqh + 13cqw);
+  }
+
+  .facts {
+    right: 5cqw;
+    bottom: calc(3.5cqh + 13cqw);
+    left: auto;
+  }
+
+  .site {
+    right: auto;
+    bottom: 3.5cqh;
+    left: 5cqw;
+  }
+}
+
+@container (max-aspect-ratio: 0.65/1) {
+  .courgette img {
+    top: calc(var(--plant) * 0.635);
+  }
+
+  .courgette .strip {
+    top: calc(var(--plant) * 0.635 + 14cqw);
+  }
+
+  .slip-courgette b {
+    margin-bottom: 1.6cqw;
+  }
+
+  .slip-courgette small:first-of-type {
+    display: none;
+  }
+
+  .slip-chard {
+    left: 63cqw;
+  }
+
+  .slip-courgette {
+    top: calc(var(--plant) * 0.66 + 17.5cqw);
+    width: 43cqw;
+    white-space: normal;
+  }
+
+  .slip-courgette time {
+    display: block;
+    line-height: 1.1;
+  }
+
+  .slip-radish {
+    left: 5cqw;
+    top: calc(var(--plant) * 0.69 + 23.5cqw);
+  }
+
+  .hour {
+    width: 90cqw;
+  }
+
+  .claim {
+    font-size: 5cqw;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    left: 5cqw;
+    bottom: calc(3.5cqh + 28.5cqw);
+  }
+
+  .lunch {
+    grid-row: 1 / 4;
+    font-size: 10cqw;
+  }
+}
+
+@container (max-width: 520px) and (max-height: 500px) {
+  .ap-page {
+    --s: 7px;
+  }
+
+  .slip,
+  .ends,
+  .facts p + p {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) and (max-height: 500px) and (min-aspect-ratio: 1.2/1) {
+  .facts {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) and (max-height: 500px) and (max-aspect-ratio: 1.2/1) {
+  .radish {
+    display: none;
+  }
+
+  .hour {
+    width: 90cqw;
+  }
+
+  .claim {
+    font-size: 5cqw;
+  }
+
+  .facts {
+    right: auto;
+    left: 5cqw;
+    bottom: calc(3.5cqh + 29cqw);
+  }
+
+  .lunch {
+    font-size: 8cqw;
+  }
+}
+
+@keyframes hang {
+  from {
+    transform: rotate(-1.5deg);
+  }
+  to {
+    transform: rotate(1.5deg);
+  }
+}
+
+@keyframes sun {
+  from {
+    transform: translateX(-4cqw);
+  }
+  to {
+    transform: translateX(5cqw);
+  }
+}
+
+@keyframes leaf {
+  from {
+    transform: translateX(-1.2cqw) rotate(-3.4deg);
+  }
+  to {
+    transform: translateX(1.2cqw) rotate(3.2deg);
+  }
+}

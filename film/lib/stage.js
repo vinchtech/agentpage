@@ -41,10 +41,14 @@ export function pageFrame(site, page) {
   el.append(host);
   const root = host.attachShadow({ mode: "open" });
   roots.push(root);
-  const set = (css, body) => { root.innerHTML = `<style>${site}</style><style>${css}</style><div class="fill"><div class="ap-page">${body}</div></div>`; };
+  // Decoded with the rest of the page, so a picture never comes a frame late.
+  const set = (css, body) => { body = body.replaceAll("<img ", '<img decoding="sync" '); root.innerHTML = `<style>${site}</style><style>${css}</style><div class="fill"><div class="ap-page">${body}</div></div>`; };
   if (page) set(page.css, page.body);
   return { el, root, set };
 }
+
+/** Waits for the pictures in the agent pages that show now. */
+const settled = () => Promise.all(roots.flatMap((root) => [...root.querySelectorAll("img")].filter((i) => !i.complete).map((i) => i.decode())));
 
 /** Plays the film on the page with its sound, or hands `show` to the renderer when the address says ?render. */
 export async function play({ show, size }) {
@@ -53,6 +57,7 @@ export async function play({ show, size }) {
     document.documentElement.className = "render";
     show(0);
     window.show = show;
+    window.settled = settled;
     window.ready = true;
     return;
   }
