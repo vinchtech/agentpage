@@ -42,7 +42,7 @@ export function buildAgentPagesManifest(input) {
         report: address("report"),
         ...(input.mcp !== undefined ? { mcp: address("mcp") } : {}),
         ...(input.pages !== undefined ? { pages: address("pages") } : {}),
-        implementation: "agentpage",
+        implementation: "pagebyagent",
     };
 }
 //# sourceMappingURL=index.js.map

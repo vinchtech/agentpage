@@ -230,7 +230,7 @@ export async function renderPage(spec, input, options = {}) {
 }
 /**
  * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
- * `basePath` is where the host serves `agentpage copy-assets` output's `js/` folder. None for no bundles.
+ * `basePath` is where the host serves `pagebyagent copy-assets` output's `js/` folder. None for no bundles.
  */
 export function behaviourScripts(bundles, basePath = "/js") {
     if (!bundles.length)

@@ -1,5 +1,5 @@
 import { createDictionaryFormatter } from "./types.js";
-/** Dutch message dictionary for AgentPage issue codes. */
+/** Dutch message dictionary for pagebyagent issue codes. */
 export const NL_MESSAGES = {
     // HTML limits & structure
     "html-too-large": "De HTML is groter dan het maximum van {max} bytes.",
@@ -142,6 +142,6 @@ export const NL_MESSAGES = {
     "protected-slot-disabled": "Interactie op een beschermd slot mag niet worden uitgeschakeld.",
     "protected-slot-var": "var() is niet toegestaan in \"{prop}\" op een beschermd slot.",
 };
-/** Issue formatter translating standard AgentPage issue codes into Dutch. */
+/** Issue formatter translating standard pagebyagent issue codes into Dutch. */
 export const nlFormatter = createDictionaryFormatter(NL_MESSAGES);
 //# sourceMappingURL=nl.js.map

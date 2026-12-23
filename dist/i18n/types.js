@@ -1,7 +1,7 @@
 // Structured diagnostic issues with pluggable locale formatting.
 // Every sanitizer, validator, and edit error carries a stable `code`, optional `params`,
 // and a default English `message`. Hosts may pass an `IssueFormatter` (e.g. `nlFormatter`
-// from `agentpage/i18n/nl`) to localize messages without altering error codes.
+// from `pagebyagent/i18n/nl`) to localize messages without altering error codes.
 export function interpolateTemplate(template, params) {
     if (!params)
         return template;

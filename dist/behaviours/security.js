@@ -1,4 +1,4 @@
-// Configurable URL & DOM sink security boundary for AgentPage's client behaviours.
+// Configurable URL & DOM sink security boundary for pagebyagent's client behaviours.
 // Every dynamic URL assigned by a behaviour (lightbox image, audio src, video src, embed iframe)
 // passes through this boundary.
 const UNSAFE_URL_CHARS = /[\s"'()\\<>?#\x00-\x1f\x7f]/;
