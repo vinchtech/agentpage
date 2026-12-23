@@ -13,7 +13,7 @@ your agent ──key──► your admin server ──private connection──�
                                                           └──► app B
 ```
 
-MUST and SHOULD have the meaning of [BCP 14](https://www.rfc-editor.org/info/bcp14) when written in capitals. Each requirement has a number that never changes or gets reused. `pagebyagent/admin` is an implementation of the app's side in TypeScript; the standard itself is plain JSON, so you can also write your own.
+MUST and SHOULD have the meaning of [BCP 14](https://www.rfc-editor.org/info/bcp14) when written in capitals. Each requirement has a number that never changes or gets reused. The calls are plain JSON, so an app and a server can be written in any language.
 
 ## The three kinds of action
 
@@ -108,51 +108,12 @@ A change that an older app or server can't read raises `contract`.
 - A client that can't show a question leaves the asking to the agent. The yes then rests on the agent really asking.
 - The connection between server and app is only as private as you make it. On Cloudflare, every Worker in the same account can hold a binding to the app.
 
-## Follow it in TypeScript
+## Check an app
 
-```ts
-import { action, createAdmin, Refusal } from "pagebyagent/admin";
+Do this in the app's own tests, against test data. An action that forgets to ask really runs, so never point it at live data.
 
-const admin = createAdmin({
-  app: "shop",
-  about: "The web shop.",
-  overview: async () => ({ message: "What waits for you.", data: await openOrders() }),
-  onError: (error, name) => report(error, name),
-  actions: [
-    action({
-      name: "refund",
-      title: "Refund an order",
-      description: "Pays an order back to the buyer.",
-      kind: "risky",
-      input: z.object({ id: z.string() }),
-      ask: async ({ id }) => {
-        const order = await findOrder(id);
-        if (order === null) throw new Refusal("not_found", "No such order.");
-        return { question: `Refund €${order.total} to ${order.buyer}?`, about: order };
-      },
-      run: async (_input, { about: order, reason }) => {
-        await refund(order, reason); // writes the reason to the audit log
-        return { message: "Refunded." };
-      },
-    }),
-  ],
-});
-```
-
-A `risky` action needs an `ask`, or the app doesn't start. The library asks its question every time, and calls `run` only after a yes to it, with the `about` that the person said yes to. `ask` itself must change nothing. A `change` that is risky for one input calls `confirm(question, about)` in its `run`, before it changes anything.
-
-Offer `admin.describe`, `admin.overview` and `admin.run` over something private. On Cloudflare that is a `WorkerEntrypoint`, reached by a Worker binding. Any schema library works that has [Standard Schema](https://standardschema.dev) with JSON Schema, such as Zod 4.2 and up.
-
-The library takes care of A3, A4, A5 and A8, and of leaving fields that look secret out of `data`. Yours are the private connection, giving each action the right kind, the audit log, and keeping secrets out of `message`, which is passed on as it is.
-
-### Check your app
-
-In the app's tests, against test data:
-
-```ts
-import { checkAdmin } from "pagebyagent/admin/check";
-
-expect(await checkAdmin(admin, { risky: { refund: { id: "order-1" } } })).toEqual([]);
-```
-
-Every risky action needs an example. The check calls it without a yes. In an app that follows the standard without this library, an action that forgets to ask then really runs: never point it at live data.
+1. Call every `change` and `risky` action with `mode: "read"`, and again without a reason. Both have to be refused, with `changes_something` and `reason_required`.
+2. Call every `risky` action with input that works. It has to answer `ask`, and nothing may have changed.
+3. Call it again with a made-up `confirmed`. It has to ask again.
+4. Call it with the right `confirmed` and one thing different: the input, the reason, or the state of what it touches. It has to ask again.
+5. Look at the names of the input fields. None may ask for a key or a password.
