@@ -1,0 +1,43 @@
+# Changelog
+
+Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
+
+## Not released yet
+
+### New
+
+- **A skill for your users.** `buildDesignSkill()`, or `skill` in `createDesignMcpApp()`, writes an Agent Skill that tells someone's agent when to use your tools and how to make a good page with them.
+- **Going back.** With `listVersions` and `getVersion` in the adapter, agents list earlier versions and bring one back through a preview.
+- **Finding pages and images.** `listPages` and `listImages` in the adapter add two read-only tools.
+- **Titles and shared links.** `head: true` in the spec lets the agent write the title, description, sharing image and language. `renderHead()` writes the tags.
+- **`contentSecurityPolicy(page)`** writes a security header that allows what the page uses and forbids the rest.
+- **Two people, one page.** Publishing a preview is refused when the live page changed after it was made, unless the agent sends `overwrite: true`.
+- **Warnings about pages that are broken or hard to use:** text with too little contrast, tiny text, an outline that is taken away, parts wider than a phone, links to a place that isn't there, unclosed tags and skipped headings.
+- **Newer CSS:** `@layer`, `@starting-style`, animations that follow the scroll, `text-box`, `corner-shape`, `interpolate-size` and more. `@property` gives a message that says why it does nothing in a page like this.
+- `renderPage()` also returns `media`, `links` and `videos`.
+- A quick start that runs as it is, in the README and in `examples/`.
+
+### Stricter
+
+- A page that covers a protected part with something else is refused.
+- So is an animation or slow transition that keeps a protected part out of sight.
+- Links whose text names another site than the one they open are refused or give a warning. Characters that change the reading order are taken out.
+
+Live pages keep rendering. These rules apply the next time a page is previewed or published.
+
+### Fixed
+
+- Every module loads on Cloudflare Workers and in browsers. Before, some needed Node.
+- The carousel works with a keyboard and has larger buttons for touch.
+- Changing only the fonts, the fields or the title of a live page no longer needs an edit of its HTML or CSS.
+
+### When you update
+
+- Store `meta.basedOn` with a preview and return it from `getPreview`. Without it, nobody is warned about newer work.
+- If you use `head`, store `draft.head` with the rest of the draft.
+- Types: `DesignToolNames` has `pages` and `images`, and `DraftSource` has `from_version`.
+- If you translate the messages yourself, there are new codes. Dutch has them all.
+
+## 0.7.0 and older
+
+See [Releases](https://github.com/vinchtech/agentpage/releases).

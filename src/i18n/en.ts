@@ -29,6 +29,10 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "text-hidden": "Visitors cannot see this text ({reason}), but software can read it. Show it, remove it, or use alt or aria-label for text meant for screen readers.",
   "text-trick-character": "This has invisible characters that change the reading order or hide text. They were removed; type the text again without them.",
   "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" or \"ai-autonomous\".",
+  "head-too-long": "head.{field} has {length} characters, at most {max}.",
+  "head-image": "head.image can't be used: {reason}",
+  "head-lang": "head.lang \"{lang}\" is not a language code. Write en, nl or pt-BR.",
+  "head-missing": "The page has no head.{field}. Search engines and apps that show a link use it.",
   "disclosure-dropped": "The text changed, so \"{value}\" no longer holds and was left out. Send disclosure again for the new text.",
   "attr-src-missing": "<{tag}> has no valid src and was removed.",
 

@@ -41,9 +41,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { copyAssets } from "pagebyagent/assets";
 import { BASE_CSS } from "pagebyagent/behaviours";
 import { createDesignMcpTools, registerDesignMcpTools } from "pagebyagent/mcp";
-import { behaviourScripts, renderPage } from "pagebyagent/render";
+import { behaviourScripts, contentSecurityPolicy, renderHead, renderPage } from "pagebyagent/render";
 import { definePageSpec } from "pagebyagent/spec";
-import { agentPageMeta } from "pagebyagent/standard";
 
 const port = Number(process.env.PORT ?? 3000);
 const site = `http://localhost:${port}`;
@@ -58,6 +57,7 @@ const spec = definePageSpec({
   },
   links: { policy: "https-and-anchors" },
   media: { images: { validateSrc: () => ({ ok: false, reason: "this example has no images" }) } },
+  head: true, // the agent writes the title and description too
 });
 
 // 2. Where pages are kept. `design` is the agent's HTML and CSS as JSON.
@@ -65,10 +65,15 @@ const db = new DatabaseSync(process.env.DB ?? "pages.db");
 db.exec(`
   CREATE TABLE IF NOT EXISTS pages (name TEXT PRIMARY KEY, owner TEXT NOT NULL, design TEXT, updated_at TEXT);
   CREATE TABLE IF NOT EXISTS previews (id TEXT PRIMARY KEY, name TEXT NOT NULL, design TEXT NOT NULL, based_on TEXT, expires_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS versions (id TEXT PRIMARY KEY, name TEXT NOT NULL, design TEXT NOT NULL, replaced_at TEXT NOT NULL);
   INSERT OR IGNORE INTO pages (name, owner) VALUES ('ann', 'ann');
 `);
 const findPage = (name) => db.prepare("SELECT * FROM pages WHERE name = ?").get(name);
 const findPreview = (id) => db.prepare("SELECT * FROM previews WHERE id = ? AND expires_at > ?").get(id, new Date().toISOString());
+
+// Whatever was live becomes an earlier version, so there is always a way back.
+const keepVersion = (name) =>
+  db.prepare("INSERT INTO versions SELECT ?, name, design, ? FROM pages WHERE name = ? AND design IS NOT NULL").run(randomUUID(), new Date().toISOString(), name);
 
 // 3. How your own parts of the page are drawn, in previews and on the live page.
 const renderOptions = (context) => ({
@@ -88,10 +93,22 @@ const adapter = {
     return page?.design ? { draft: JSON.parse(page.design), url: `${site}/${name}`, updatedAt: page.updated_at } : null;
   },
   saveLive(name, design) {
+    keepVersion(name);
     db.prepare("UPDATE pages SET design = ?, updated_at = ? WHERE name = ?").run(JSON.stringify(design), new Date().toISOString(), name);
     return { url: `${site}/${name}` };
   },
-  removeLive: (name) => db.prepare("UPDATE pages SET design = NULL WHERE name = ? AND design IS NOT NULL").run(name).changes > 0,
+  removeLive(name) {
+    keepVersion(name);
+    return db.prepare("UPDATE pages SET design = NULL WHERE name = ? AND design IS NOT NULL").run(name).changes > 0;
+  },
+  listVersions: (name) => db.prepare("SELECT id, replaced_at AS updatedAt FROM versions WHERE name = ? ORDER BY replaced_at DESC").all(name),
+  getVersion(name, id) {
+    const version = db.prepare("SELECT design FROM versions WHERE name = ? AND id = ?").get(name, id);
+    return version ? JSON.parse(version.design) : null;
+  },
+  listPages: (user) => ({
+    pages: db.prepare("SELECT * FROM pages WHERE owner = ?").all(user).map((page) => ({ target: page.name, live: !!page.design, url: `${site}/${page.name}` })),
+  }),
   getPreview(id) {
     const preview = findPreview(id);
     if (!preview) return null;
@@ -117,14 +134,13 @@ copyAssets({ out: "public", behaviours: ["core"] });
 async function sendPage(response, name, design, { live }) {
   const page = await renderPage(spec, design, { ...renderOptions({ name }), context: { name } });
   response.setHeader("content-type", "text/html; charset=utf-8");
-  response.setHeader("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'");
+  response.setHeader("content-security-policy", contentSecurityPolicy(page));
   if (!live) response.setHeader("x-robots-tag", "noindex");
   response.end(`<!DOCTYPE html>
-<html lang="en">
+<html lang="${page.head.lang ?? "en"}">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${name}</title>
-${live ? agentPageMeta() : ""}
+${renderHead(page, { title: name, live, url: `${site}/${name}` })}
 ${behaviourScripts(page.usedBundles)}
 </head>
 <body style="margin:0">${page.html}</body>
@@ -185,6 +201,35 @@ A preview remembers which versions it builds on. Publishing it over a version it
 
 It compares the HTML and CSS, not fonts or your own fields. Two publishes in the same instant can still cross; if that matters, compare the version again in the database when you save.
 
+### Going back to an earlier version
+
+Give the adapter `listVersions` and `getVersion`, as above, and people can say "put it back as it was last week". Their agent lists the versions with `get_design`, previews the one they mean with `from_version`, and publishes that preview. Older versions go through today's checks again, and the version they replace is kept too.
+
+### Finding pages and images
+
+Both are optional, and each adds one read-only tool:
+
+- `listPages(caller, { query, cursor })` adds `list_design_pages`: the pages this person may edit, for when they don't know what a page is called on your site.
+- `listImages(target, { query, cursor }, context)` adds `list_design_images`: the images a page may use, with the exact `src` to write and what each one shows.
+
+Return `nextCursor` when there is more.
+
+### Titles and shared links
+
+With `head: true` in the spec, the agent also writes the title, the description, the image for shared links and the language. They are checked like the page and come with the design as `design.head`, so store the whole design. `renderHead(page, { title, live, url })` writes the tags. In a framework with its own way, use `page.head`. Leave `head` out if your site makes these itself.
+
+### The security header
+
+`contentSecurityPolicy(page)` writes a `Content-Security-Policy` that allows what this page uses and forbids the rest, such as inline scripts. If your site loads more, add it:
+
+```js
+contentSecurityPolicy(page, {
+  "script-src": ["https://scripts.example"],
+  "connect-src": ["'self'"],
+  "frame-ancestors": ["'none'"],
+});
+```
+
 ## The standard
 
 The [Agent Page Standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. pagebyagent is one implementation of it; [this report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) says what it covers and what your app still has to do.
@@ -239,7 +284,7 @@ Core:
 
 - `pagebyagent/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
 - `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
-- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper.
+- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `renderHead()` for [titles and shared links](#titles-and-shared-links), and `contentSecurityPolicy()` for [the security header](#the-security-header).
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
 - `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat). It also writes [a skill for your users](#a-skill-for-your-users).
@@ -368,9 +413,11 @@ The names in the browser stay as they are: `data-agentpage`, `window.__agentpage
 
 The `release` branch also holds the built package, for installing from GitHub: `npm install github:vinchtech/agentpage#release`.
 
+What changed is in the [changelog](https://github.com/vinchtech/agentpage/blob/main/CHANGELOG.md). Found a way around the checks? [Report it privately](https://github.com/vinchtech/agentpage/blob/main/SECURITY.md).
+
 ## Releasing
 
-After committing a change on `main` with a new version in `package.json`:
+After committing a change on `main` with a new version in `package.json` and its changes in `CHANGELOG.md`:
 
 1. Run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch.
 2. Run `npm publish`. It tests and builds again, and puts the package on npm.

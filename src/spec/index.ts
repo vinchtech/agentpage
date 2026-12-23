@@ -277,6 +277,11 @@ export interface PageSpecInput<TContext = Record<string, unknown>> {
   scenes?: boolean | ScenesConfig<TContext>;
   css?: CssConfig<TContext>;
   html?: HtmlConfig;
+  /**
+   * Let the agent write the page's title, description, sharing image and language (default false: your site has its own).
+   * Store them with the design (`draft.head`), and put them in `<head>` with `renderHead()`.
+   */
+  head?: boolean;
 }
 
 export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
@@ -290,6 +295,7 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
   readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
   readonly allowedChildAttrs: ReadonlySet<string>;
   readonly allowedLabelAttrs: ReadonlySet<string>;
+  readonly head: boolean;
   readonly slotTag: string;
   readonly iconTag: string;
   readonly sceneTag: string;
@@ -417,6 +423,7 @@ export function definePageSpec<TContext = Record<string, unknown>>(
     customBehaviours,
     allowedChildAttrs,
     allowedLabelAttrs,
+    head: input.head ?? false,
     slotTag,
     iconTag,
     sceneTag,

@@ -13,8 +13,9 @@ Checked on 23 December 2026 with pagebyagent 0.7.0. `test/standard.test.ts` runs
 | 7.3 | Serve `buildAgentPagesManifest()` at `/.well-known/agent-pages.json` |
 | 7.4 | Ask whether a page may be listed, and keep that list |
 | P2 | Wording, and what [the check on readable pages](#limits-of-the-check-on-readable-pages) cannot see. pagebyagent warns about the rest |
-| H18 | Send a Content Security Policy |
-| H22, H23, H24, H26 | Reporting, who may edit, private previews, and going back to earlier versions |
+| H18 | Send the header that `contentSecurityPolicy()` writes |
+| H22, H23, H24 | Reporting, who may edit, and private previews |
+| H26 | Give people a way to take a page down themselves. For going back, keep earlier versions and add `listVersions` and `getVersion` |
 
 ## Limits of the check on hidden content
 

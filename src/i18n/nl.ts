@@ -29,6 +29,10 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "text-hidden": "Bezoekers zien deze tekst niet ({reason}), maar software leest hem wel. Toon hem, haal hem weg, of gebruik alt of aria-label voor tekst die voor schermlezers is.",
   "text-trick-character": "Hierin staan onzichtbare tekens die de leesvolgorde veranderen of tekst verbergen. Ze zijn weggehaald; typ de tekst opnieuw zonder die tekens.",
   "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" of \"ai-autonomous\".",
+  "head-too-long": "head.{field} heeft {length} tekens; maximaal {max}.",
+  "head-image": "head.image kan niet worden gebruikt: {reason}",
+  "head-lang": "head.lang \"{lang}\" is geen taalcode. Schrijf nl, en of pt-BR.",
+  "head-missing": "De pagina heeft geen head.{field}. Zoekmachines en apps die een link tonen gebruiken die.",
   "disclosure-dropped": "De tekst is veranderd, dus \"{value}\" klopt niet meer en is weggelaten. Stuur disclosure opnieuw mee voor de nieuwe tekst.",
   "attr-src-missing": "<{tag}> heeft geen geldige src en is verwijderd.",
 

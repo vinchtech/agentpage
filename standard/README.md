@@ -154,6 +154,14 @@ A host MUST offer these operations to agents. It SHOULD offer them as [MCP](http
 | Publish | `publish_design` | page and a preview id | the live address |
 | Remove | `remove_design` | page, `confirm: true` | confirmation |
 
+A host MAY offer more. These have default names too:
+
+| Operation | Default tool name | Takes | Gives |
+| --- | --- | --- | --- |
+| Earlier versions (H26) | `get_design` and `preview_design` | page, then a version id | the list of versions, then a preview of one |
+| List pages | `list_design_pages` | words to look for (optional) | the pages this person may edit, and no others |
+| List images | `list_design_images` | page | the images it may use, with the address to write |
+
 A host MAY use other names; the guide then uses those names too.
 
 **I1. A clear status.** Every answer MUST have a `status`:

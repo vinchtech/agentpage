@@ -7,6 +7,7 @@ import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES, type BehaviourBundle, type Behavi
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { CSS_RULES } from "../sanitize/css.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
+import { HEAD_LIMITS } from "../render/head.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
 import { resolveSlotCardinality, type PageSpec, type SlotDef } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
@@ -50,6 +51,8 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
   example?: { html: string; css?: string; fonts?: readonly string[] };
   /** Replace the generated workflow (for hosts whose tools differ from `createDesignMcpTools`). */
   workflow?: readonly string[];
+  /** What the host's tools can do besides (filled in by `createDesignMcpTools`). */
+  can?: { listPages?: boolean; listImages?: boolean; goBack?: boolean };
   /** Document the surgical edits workflow (default true; set false when the host's tools take no edits). */
   includeEdits?: boolean;
   /** Extra host-specific sections merged into the JSON guide. */
@@ -371,13 +374,17 @@ function linkDescription<TContext>(spec: PageSpec<TContext>): string {
   return `Links may point to any https:// URL${spec.links.httpsOnly !== false ? " (not http://)" : ""}${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === true ? "open in a new tab" : "open in the same tab"} with rel set by the host.${contact}${own}`;
 }
 
-function buildWorkflow(names: DesignToolNames, targetField: string): string[] {
+function buildWorkflow(names: DesignToolNames, targetField: string, can: NonNullable<DesignGuideOptions["can"]> = {}, head = false): string[] {
   return [
     `1. Read this guide (${names.guide}), then write the page's HTML and CSS.`,
     `2. ${names.preview} with ${targetField} + html + css (+ fonts). It returns errors with line and column, warnings, a preview_id and a preview_url to show the person.`,
     `3. Fix problems with small edits instead of resending everything: ${names.preview} with from_preview: "<preview_id>" + edits.`,
     `4. ${names.publish} with from_preview: "<preview_id>" publishes that exact preview without resending HTML; an open preview tab moves to the live page.`,
     `5. To change a live page later: ${names.get} with include_source: true, then ${names.preview} with from_live: true + edits, then ${names.publish} with from_preview.`,
+    ...(can.goBack ? [`To go back to how a page was: ${names.get} with include_versions: true, then ${names.preview} with from_version: "<version_id>", then ${names.publish} with from_preview. The live page then becomes an earlier version itself, so nothing is lost.`] : []),
+    ...(can.listPages ? [`${names.pages} lists the pages this person may design.`] : []),
+    ...(can.listImages ? [`${names.images} lists the images a page may use, with the exact src to write.`] : []),
+    ...(head ? [`Send head with ${names.preview}: title, description, image and lang. They are for the browser tab, search results and shared links, and are not shown in the page. At most ${HEAD_LIMITS.title}, ${HEAD_LIMITS.description} and, for imageAlt, ${HEAD_LIMITS.imageAlt} characters.`] : []),
   ];
 }
 
@@ -479,7 +486,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     isolation: spec.isolation,
     ...(options.intro ? { intro: options.intro } : {}),
     ...(options.chrome ? { chrome: options.chrome } : {}),
-    workflow: options.workflow ? [...options.workflow] : buildWorkflow(names, targetField),
+    workflow: options.workflow ? [...options.workflow] : buildWorkflow(names, targetField, options.can, spec.head),
     rules: options.rules ?? [],
     html: {
       maxBytes: spec.html.maxBytes,

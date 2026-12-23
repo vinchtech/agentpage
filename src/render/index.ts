@@ -32,6 +32,12 @@ import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 import { resolveSlotCardinality, type PageSpec, type SlotFallback } from "../spec/index.js";
+import type { PageHead } from "../edits/index.js";
+import type { VideoEmbed } from "../sanitize/index.js";
+import { cleanHead } from "./head.js";
+
+export { HEAD_LIMITS, renderHead, type RenderHeadOptions } from "./head.js";
+export { contentSecurityPolicy, type PolicyAdditions } from "./policy.js";
 
 export interface RenderPageInput {
   html: string | null | undefined;
@@ -42,6 +48,8 @@ export interface RenderPageInput {
   /** Optional host/theme CSS custom properties applied on `:host` (shadow-dom) or `.${scopeClass}` (scoped-css). */
   themeVars?: Readonly<Record<string, string>>;
   lang?: string;
+  /** Title, description, sharing image and language from the agent; ignored unless the spec has `head`. */
+  head?: PageHead;
   /** Who wrote the text; goes on the page's root as `ai-disclosure`. Leave it out when nobody said. */
   disclosure?: Disclosure;
   theme?: "light" | "dark";
@@ -110,6 +118,14 @@ export interface RenderPageResult {
   scenes: SceneUse[];
   usedFonts: string[];
   usedIcons: IconUse[];
+  /** The checked title, description, sharing image (its final address) and language: for `renderHead()`. Empty unless the spec has `head`. */
+  head: PageHead;
+  /** Addresses of the images, audio and video of the page, from the HTML, the CSS and `head`. */
+  media: string[];
+  /** Addresses the page links to. */
+  links: string[];
+  videos: VideoEmbed[];
+  /** The text of the page, with the title and description from `head` first. */
   text: string;
   toc: TocEntry[];
   portableHtml: string;
@@ -119,6 +135,8 @@ export interface RenderPageResult {
   htmlErrors: Issue[];
   /** CSS-only errors (subset of `errors`). */
   cssErrors: Issue[];
+  /** Errors in the title, description, sharing image or language (subset of `errors`). */
+  headErrors: Issue[];
 }
 
 /** Warnings about hidden text per page; the first ones are enough to act on. */
@@ -238,6 +256,11 @@ export async function renderPage<TContext = Record<string, unknown>>(
     formatter: options.formatter,
   });
 
+  const checked = cleanHead(input.head, spec, ctx, { checking: options.skipCardinalityChecks === false, transformText: options.transformText });
+  const { head } = checked;
+  const headErrors = formatIssues(checked.errors, options.formatter);
+  h.warnings.push(...formatIssues(checked.warnings, options.formatter));
+
   // Its problems were reported when it was saved; here it is only cleaned.
   const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
 
@@ -349,7 +372,8 @@ export async function renderPage<TContext = Record<string, unknown>>(
   // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
   const usedBundles: PageBundle[] =
     spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
-  const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
+  const lang = input.lang ?? head.lang;
+  const langAttr = lang ? ` lang="${escAttr(lang)}"` : "";
   const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";
   // On the root itself, inside the shadow root: a disclosure does not pass from the host element into it.
   const disclosure = parseDisclosure(input.disclosure);
@@ -387,13 +411,18 @@ export async function renderPage<TContext = Record<string, unknown>>(
     scenes: h.scenes,
     usedFonts,
     usedIcons: h.icons,
-    text: h.text,
+    head,
+    media: [...new Set([...h.media, ...shared.media, ...c.media, ...(head.image ? [head.image] : [])])],
+    links: h.links,
+    videos: h.videos,
+    text: [head.title, head.description, head.imageAlt, h.text].filter(Boolean).join("\n"),
     toc: h.toc,
     portableHtml: toPortableHtml(h.parts),
-    errors: [...h.errors, ...c.errors],
+    errors: [...h.errors, ...c.errors, ...headErrors],
     warnings: [...h.warnings, ...c.warnings],
     htmlErrors: h.errors,
     cssErrors: c.errors,
+    headErrors,
   };
 }
 

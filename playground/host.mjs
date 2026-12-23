@@ -6,11 +6,21 @@ import { join } from "node:path";
 import { CURATED_FONT_FAMILIES, buildFontFaceCss, createIconCheck, createIconLoader } from "pagebyagent/assets";
 import { BASE_CSS } from "pagebyagent/behaviours";
 import { createDesignMcpApp } from "pagebyagent/mcp";
-import { renderPage, renderTemplate } from "pagebyagent/render";
+import { contentSecurityPolicy, renderHead, renderPage, renderTemplate } from "pagebyagent/render";
 import { definePageSpec } from "pagebyagent/spec";
 import { STARTER_PAGES } from "./samples.mjs";
 
-const MEDIA_NAMES = new Set(["clay", "glaze", "kiln", "hills", "before", "after", "sprite", "panorama"]);
+const MEDIA = {
+  clay: "Hands shaping a clay bowl",
+  glaze: "Glazed cups in a row",
+  kiln: "A kiln with its door open",
+  hills: "Rolling hills",
+  before: "A bowl before glazing",
+  after: "The same bowl after glazing",
+  sprite: "Frames of a turning cup, for a sprite animation",
+  panorama: "A wide view of the studio",
+};
+const MEDIA_NAMES = new Set(Object.keys(MEDIA));
 const FONTS = ["Fraunces", "Inter Tight"].filter((f) => CURATED_FONT_FAMILIES.has(f.toLowerCase()));
 const UPDATES = [
   { title: "Beginners", date: "First Saturday of the month", path: "beginners" },
@@ -59,6 +69,7 @@ export function createSpec({ media, hasIcon }) {
       video: { embeds: { youtube: true, vimeo: true, max: 2 } },
     },
     fonts: { allowedFamilies: new Set(FONTS), maxFonts: 2 },
+    head: true,
     scenes: {
       files: {
         max: 4,
@@ -101,8 +112,13 @@ export function createHost({ origin, assetsDir }) {
   titles.set("blank", "Empty page");
   const live = new Map();
   const previews = new Map();
-  for (const [slug, { html, css, fonts }] of Object.entries(STARTER_PAGES)) {
-    live.set(slug, { draft: { html, css, fonts }, url: `${origin}/p/${slug}`, updatedAt: new Date().toISOString() });
+  const versions = new Map();
+  const keepVersion = (target) => {
+    const was = live.get(target);
+    if (was) versions.set(target, [{ id: `ver_${randomUUID().slice(0, 8)}`, updatedAt: was.updatedAt, draft: was.draft }, ...(versions.get(target) ?? [])]);
+  };
+  for (const [slug, { html, css, fonts, head }] of Object.entries(STARTER_PAGES)) {
+    live.set(slug, { draft: { html, css, fonts, head }, url: `${origin}/p/${slug}`, updatedAt: new Date().toISOString() });
   }
 
   const adapter = {
@@ -112,11 +128,27 @@ export function createHost({ origin, assetsDir }) {
         : { ok: false, status: "not_found", message: `Pages here: ${[...titles.keys()].join(", ")}.` },
     getLive: (target) => live.get(target) ?? null,
     saveLive(target, draft) {
+      keepVersion(target);
       const url = `${origin}/p/${target}`;
       live.set(target, { draft, url, updatedAt: new Date().toISOString() });
       return { url };
     },
-    removeLive: (target) => live.delete(target),
+    removeLive(target) {
+      keepVersion(target);
+      return live.delete(target);
+    },
+    listVersions: (target) => versions.get(target) ?? [],
+    getVersion: (target, id) => versions.get(target)?.find((v) => v.id === id)?.draft ?? null,
+    listPages: (_caller, { query = "" }) => ({
+      pages: [...titles]
+        .filter(([slug, title]) => `${slug} ${title}`.toLowerCase().includes(query.toLowerCase()))
+        .map(([target, title]) => ({ target, title, live: live.has(target), ...(live.has(target) ? { url: `${origin}/p/${target}`, updatedAt: live.get(target).updatedAt } : {}) })),
+    }),
+    listImages: (_target, { query = "" }) => ({
+      images: Object.entries(MEDIA)
+        .filter(([name, alt]) => `${name} ${alt}`.toLowerCase().includes(query.toLowerCase()))
+        .map(([name, alt]) => ({ src: `media:${name}`, url: `${media}/${name}.svg`, alt })),
+    }),
     getPreview(id) {
       const found = previews.get(id);
       return found && Date.parse(found.expiresAt) > Date.now() ? found : null;
@@ -163,6 +195,9 @@ export function createHost({ origin, assetsDir }) {
     getLive: (slug) => live.get(slug) ?? null,
     getPreview: (id) => adapter.getPreview(id),
     render: (draft, target = "blank") => renderPage(spec, draft, { ...renderOptions(), context: { target } }),
+    head: (page, title, options) => renderHead(page, { title, siteName: "Example Host", ...options }),
+    /** The site's own stylesheet and icon are on the same origin; its icon is inline data. */
+    policy: (page) => contentSecurityPolicy(page, { "img-src": ["data:"] }),
     /** A behaviour sample: the page alone, without the contact button this site adds. */
     renderSample: (draft) => renderPage(spec, draft, { ...renderOptions(), renderFallback: undefined }),
     /** Same checks as the preview tool, without storing anything. */

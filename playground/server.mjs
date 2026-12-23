@@ -10,7 +10,7 @@ import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/
 import { copyAssets } from "pagebyagent/assets";
 import { BEHAVIOUR_BUNDLES, BEHAVIOUR_CATALOG } from "pagebyagent/behaviours/manifest";
 import { behaviourScripts } from "pagebyagent/render";
-import { AGENT_PAGES_PATH, agentPageMeta, buildAgentPagesManifest } from "pagebyagent/standard";
+import { AGENT_PAGES_PATH, buildAgentPagesManifest } from "pagebyagent/standard";
 import { formatIssues } from "pagebyagent";
 import { createHost } from "./host.mjs";
 import { mediaFile } from "./media.mjs";
@@ -43,11 +43,11 @@ const skills = await SkillsExtension.load(memorySkillFiles(host.skill.files), { 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const NAV = [["/", "Pages"], ["/editor", "Editor"], ["/chat", "Mock chat"], ["/behaviours", "Behaviours"], ["/scenes", "3D scenes"], ["/guide", "Guide"]];
 
-function layout({ title, path = "", body, head = "", foot = true }) {
+function layout({ title, path = "", body, head = "", about = `<meta name="robots" content="noindex"><title>${esc(title)}</title>`, lang = "en", foot = true }) {
   const nav = NAV.map(([href, label]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
   return `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/site.css">${head}</head>
+<html lang="${esc(lang)}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${about}<link rel="icon" href="data:,"><link rel="stylesheet" href="/site.css">${head}</head>
 <body>
 <header class="top"><strong><a href="/">Example Host</a></strong><nav>${nav}</nav></header>
 ${body}
@@ -61,9 +61,12 @@ const bareDocument = (r) =>
 
 const pageOptions = () => host.pages().map((p) => `<option value="${p.slug}">${esc(p.title)}</option>`).join("");
 
-async function designedPage(title, draft, target, { notice = "", head = "" } = {}) {
+async function sendDesigned(res, title, draft, target, { live = false } = {}) {
   const r = await host.render(draft, target);
-  return layout({ title, body: `${notice}<main>${r.html}</main>`, head: head + behaviourScripts(r.usedBundles) });
+  const notice = live ? "" : `<div class="notice" role="status">Preview, not published yet.</div>`;
+  const about = host.head(r, title, { live, url: `${origin}/p/${target}` });
+  const page = layout({ about, lang: r.head.lang, body: `${notice}<main>${r.html}</main>`, head: behaviourScripts(r.usedBundles) });
+  send(res, 200, page, undefined, { "content-security-policy": host.policy(r) });
 }
 
 function homePage() {
@@ -236,11 +239,11 @@ async function handle(req, res) {
   if (path === "/api/view") return sendJson(res, await tool.get("view").run(Object.fromEntries(url.searchParams), caller), OPEN);
 
   const live = /^\/p\/([a-z-]+)$/.exec(path)?.[1];
-  if (live && host.getLive(live)) return send(res, 200, await designedPage(live, host.getLive(live).draft, live, { head: agentPageMeta() }));
+  if (live && host.getLive(live)) return sendDesigned(res, host.pages().find((p) => p.slug === live).title, host.getLive(live).draft, live, { live: true });
   const preview = /^\/preview\/(\w+)$/.exec(path)?.[1];
   const stored = preview && host.getPreview(preview);
   if (stored?.publishedUrl) return res.writeHead(302, { location: stored.publishedUrl, "cache-control": "no-store" }).end();
-  if (stored) return send(res, 200, await designedPage("Preview", stored.draft, stored.target, { notice: `<div class="notice" role="status">Preview, not published yet.</div>` }));
+  if (stored) return sendDesigned(res, "Preview", stored.draft, stored.target);
 
   const drawn = path.startsWith("/media/") && mediaFile(path.slice(7));
   const model = path.startsWith("/media/") && modelFile(path.slice(7));

@@ -1,4 +1,4 @@
-// Keeps one person's publish from wiping out another's. Every design has a revision, a short hash of its HTML and CSS.
+// Keeps one person's publish from wiping out another's. Every design has a revision, a short hash of its HTML, CSS and head.
 // A preview remembers the revisions it builds on; publishing it over any other live version needs `overwrite: true`.
 import type { DesignDraft } from "../edits/index.js";
 
@@ -7,10 +7,13 @@ export const NO_REVISION = "none";
 /** Enough for a long session of small edits, and short enough for one text column. */
 const MAX_LINEAGE = 40;
 
+const HEAD_FIELDS = ["title", "description", "image", "imageAlt", "lang"] as const;
+
 /** Fonts and fields are left out: hosts may store those elsewhere, and then give them back differently. */
-export async function designRevision(draft: Pick<DesignDraft, "html" | "css"> | null | undefined): Promise<string> {
+export async function designRevision(draft: Pick<DesignDraft, "html" | "css" | "head"> | null | undefined): Promise<string> {
   if (!draft) return NO_REVISION;
-  const text = JSON.stringify([draft.html, draft.css].map((s) => (s ?? "").replace(/\r\n?/g, "\n").trim()));
+  const head = HEAD_FIELDS.some((f) => draft.head?.[f]) ? HEAD_FIELDS.map((f) => draft.head?.[f]) : [];
+  const text = JSON.stringify([draft.html, draft.css, ...head].map((s) => (s ?? "").replace(/\r\n?/g, "\n").trim()));
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

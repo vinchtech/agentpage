@@ -50,6 +50,14 @@ it.skipIf(!existsSync("dist/mcp/index.js"))("runs the quick start: guide, previe
     const [older, newer] = [await call("preview_design", edit("cups")), await call("preview_design", edit("plates"))];
     expect(await call("publish_design", { from_preview: newer.preview_id })).toMatchObject({ status: "ok" });
     expect(await call("publish_design", { from_preview: older.preview_id })).toMatchObject({ status: "invalid" });
+
+    // Finding the page, and going back to how it was.
+    expect(await call("list_design_pages", {})).toMatchObject({ pages: [{ target: "ann", live: true }] });
+    const { versions } = (await call("get_design", { include_versions: true })) as unknown as { versions: { version_id: string }[] };
+    const back = await call("preview_design", { from_version: versions.at(-1)!.version_id, head: { title: "Ann & co", lang: "nl" } });
+    expect(await call("publish_design", { from_preview: back.preview_id })).toMatchObject({ status: "ok" });
+    const again = await visit(published.url!);
+    for (const part of ["I make bowls.", "<title>Ann &amp; co</title>", '<html lang="nl">']) expect(again.html).toContain(part);
     await client.close();
   } finally {
     app.kill();

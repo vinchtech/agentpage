@@ -5,7 +5,7 @@
 // preview -> publish promotion and diagnostics live here. `registerDesignMcpTools()` wires them into any server with
 // a structural `registerTool(name, config, handler)` method (e.g. `@modelcontextprotocol/server`) without importing it.
 import { z } from "zod";
-import { applyDesignEdits, DesignEditsSchema, type DesignDraft, type DesignEdits } from "../edits/index.js";
+import { applyDesignEdits, mergeHead, PageHeadEditSchema, DesignEditsSchema, type DesignDraft, type DesignEdits } from "../edits/index.js";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter } from "../i18n/index.js";
 import { renderPage, type RenderPageOptions, type RenderPageResult } from "../render/index.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
@@ -15,10 +15,11 @@ import { resolveToolNames, type DesignToolNames } from "./names.js";
 import { addToLineage, buildsOn, designRevision } from "./revision.js";
 
 export type DesignFields = Record<string, unknown>;
-export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove";
+/** `images` only when the adapter has `listImages`. */
+export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove" | "images";
 
 /** Where a draft came from, so hooks can tell a straight promotion from new content. */
-export type DraftSource = "full" | "from_preview" | "from_live";
+export type DraftSource = "full" | "from_preview" | "from_live" | "from_version";
 
 export interface StoredLiveDesign<TFields extends DesignFields = DesignFields> {
   draft: DesignDraft<TFields>;
@@ -39,6 +40,43 @@ export interface StoredPreviewDesign<TFields extends DesignFields = DesignFields
   verified?: boolean;
   /** `meta.basedOn` from `savePreview`. Without it, publishing cannot tell that the live page changed in the meantime. */
   basedOn?: string;
+}
+
+/** An earlier version of a page: one that was live before the current one. */
+export interface DesignVersion {
+  id: string;
+  /** When it went live, or when it was replaced; say which in your own docs. */
+  updatedAt?: string;
+  /** What tells it apart, for example "before the summer sale". */
+  note?: string;
+}
+
+export interface ListQuery {
+  /** Words the person used, to narrow the list. Hosts that cannot search ignore it. */
+  query?: string;
+  /** `nextCursor` of the page of results before this one. */
+  cursor?: string;
+}
+
+export interface DesignPageEntry {
+  target: string;
+  title?: string;
+  /** Address of the live page. */
+  url?: string;
+  /** Whether it has a live design. */
+  live: boolean;
+  updatedAt?: string;
+}
+
+export interface DesignImageEntry {
+  /** What the agent writes in `<img src>`. */
+  src: string;
+  /** Where the image itself can be seen, when that is another address. */
+  url?: string;
+  /** What it shows. */
+  alt?: string;
+  width?: number;
+  height?: number;
 }
 
 export type ResolveContextResult<TContext> =
@@ -93,6 +131,21 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
   /** Validate host-specific `fields`; return field-path -> message errors. */
   validateFields?(fields: TFields | undefined, ctx: TContext): Promise<Record<string, string>> | Record<string, string>;
+  /** Earlier versions of a page, newest first, without the live one. Together with `getVersion` this lets people go back. */
+  listVersions?(target: string, ctx: TContext): Promise<readonly DesignVersion[]> | readonly DesignVersion[];
+  /** One of those versions as it was stored, or null when this page has no such version. */
+  getVersion?(target: string, versionId: string, ctx: TContext): Promise<DesignDraft<TFields> | null> | DesignDraft<TFields> | null;
+  /** The pages this caller may edit, and no others. */
+  listPages?(
+    caller: TCaller,
+    query: ListQuery,
+  ): Promise<{ pages: readonly DesignPageEntry[]; nextCursor?: string } | Extract<ResolveContextResult<TContext>, { ok: false }>> | { pages: readonly DesignPageEntry[]; nextCursor?: string } | Extract<ResolveContextResult<TContext>, { ok: false }>;
+  /** The images this page may use. */
+  listImages?(
+    target: string,
+    query: ListQuery,
+    ctx: TContext,
+  ): Promise<{ images: readonly DesignImageEntry[]; nextCursor?: string }> | { images: readonly DesignImageEntry[]; nextCursor?: string };
   /** Render options (slot resolver, icons, fonts, base CSS) for previews and publishing. */
   renderOptions?(ctx: TContext): Omit<RenderPageOptions<TContext>, "context">;
 }
@@ -179,6 +232,8 @@ const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false,
 const WRITE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const DESTRUCTIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 
+/** Enough to find a page as it was; an agent has to read the whole list. */
+const MAX_VERSIONS = 50;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 function zodErrors(error: z.ZodError): Record<string, string> {
@@ -218,6 +273,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
   const targetField = options.targetField ?? "target";
   const noun = options.noun ?? "page";
   const fmt = options.formatter;
+  const canGoBack = !!adapter.listVersions && !!adapter.getVersion;
   const useChallenge = options.challengeArgs ?? typeof adapter.verifyChallenge === "function";
 
   const targetArg = z
@@ -243,6 +299,14 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     .regex(/^(?:[0-9a-f]{16}|none)$/)
     .describe(`With full html: the revision from ${names.get} that you started from, so newer work by someone else is not lost.`);
   const previewIdArg = z.string().trim().min(1).max(128).describe(`Preview id returned by ${names.preview}.`);
+  const headShape: z.ZodRawShape = spec.head
+    ? { head: PageHeadEditSchema.optional().describe("Title, description, sharing image and language of the page. With from_preview or from_live, only what changes (null takes one away).") }
+    : {};
+  const editsArg = DesignEditsSchema.omit({ head: true });
+  const listShape = {
+    query: z.string().trim().max(200).optional().describe("Words to narrow the list."),
+    cursor: z.string().max(500).optional().describe("next_cursor from the answer before, for more."),
+  };
   const challengeShape: z.ZodRawShape = useChallenge
     ? {
         challenge_token: z.string().trim().min(1).max(4000).optional().describe("Signed challenge token, when agent verification is enabled."),
@@ -258,6 +322,12 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     [targetField]: targetArg,
     include_source: z.boolean().optional().describe("Include the full html and css (needed before writing edits)."),
     preview_id: previewIdArg.optional().describe("Read a stored preview instead of the live design."),
+    ...(canGoBack
+      ? {
+          include_versions: z.boolean().optional().describe("Also list the earlier versions of the live design, newest first."),
+          version_id: previewIdArg.optional().describe("Read this earlier version instead of the live design."),
+        }
+      : {}),
   });
   const previewInput = z.object({
     [targetField]: targetArg,
@@ -268,7 +338,9 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     disclosure: disclosureArg.optional(),
     from_preview: previewIdArg.optional().describe("Start from this stored preview and apply edits."),
     from_live: z.boolean().optional().describe("Start from the live design and apply edits."),
-    edits: DesignEditsSchema.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
+    ...(canGoBack ? { from_version: previewIdArg.optional().describe(`Bring back this earlier version (an id from ${names.get} with include_versions), with or without edits.`) } : {}),
+    ...headShape,
+    edits: editsArg.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
     revision: revisionArg.optional(),
     ...challengeShape,
   });
@@ -281,7 +353,8 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     disclosure: disclosureArg.optional(),
     from_preview: previewIdArg.optional().describe("Publish this stored preview as-is (or with edits) without resending HTML."),
     from_live: z.boolean().optional().describe("Apply edits to the live design and publish."),
-    edits: DesignEditsSchema.optional().describe("Surgical edits (with from_preview or from_live)."),
+    ...headShape,
+    edits: editsArg.optional().describe("Surgical edits (with from_preview or from_live)."),
     revision: revisionArg.optional(),
     overwrite: z
       .boolean()
@@ -305,7 +378,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     const renderOpts = adapter.renderOptions?.(ctx) ?? {};
     const rendered = await renderPage(
       spec,
-      { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) },
+      { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.head ? { head: draft.head } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) },
       { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false },
     );
     const htmlErrors = rendered.htmlErrors;
@@ -329,7 +402,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       fontErrors: formattedFonts,
       fieldErrors,
       warnings: rendered.warnings,
-      ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0,
+      ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0 && rendered.headErrors.length === 0,
     };
   }
 
@@ -337,6 +410,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     const errors: Record<string, string> = { ...v.fieldErrors };
     if (v.htmlErrors.length) errors.html = `${v.htmlErrors.length} problem(s) in the HTML: see html_errors.`;
     if (v.cssErrors.length) errors.css = `${v.cssErrors.length} problem(s) in the CSS: see css_errors.`;
+    if (v.rendered.headErrors.length) errors.head = v.rendered.headErrors.map((e) => e.message).join(" ");
     if (v.fontErrors.length) errors.fonts = v.fontErrors.map((e) => e.message).join(" ");
     return invalid(errors, {
       ...(v.htmlErrors.length ? { html_errors: v.htmlErrors } : {}),
@@ -354,6 +428,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     return {
       ...(warnings.length ? { warnings } : {}),
       ...(resolved.draft.disclosure ? { disclosure: resolved.draft.disclosure } : {}),
+      ...(spec.head ? { head: r.head } : {}),
       placed_slots: [...r.placedSlots],
       ...(r.omittedFallbackSlots.length ? { auto_placed_slots: r.omittedFallbackSlots } : {}),
       used_behaviours: r.usedBehaviours,
@@ -372,28 +447,34 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     const hasFull = input.html !== undefined || input.css !== undefined;
     const fromPreview = input.from_preview as string | undefined;
     const fromLive = input.from_live === true;
+    const fromVersion = input.from_version as string | undefined;
+    const head = input.head as z.infer<typeof PageHeadEditSchema> | undefined;
     const edits = input.edits as DesignEdits | undefined;
     const said = input.disclosure as Disclosure | undefined;
     const errors: Record<string, string> = {};
 
-    const modes = [hasFull, fromPreview !== undefined, fromLive].filter(Boolean).length;
+    const changes = !!edits || head !== undefined || input.fonts !== undefined || input.fields !== undefined;
+    const modes = [hasFull, fromPreview !== undefined, fromLive, fromVersion !== undefined].filter(Boolean).length;
     if (modes === 0) errors.html = "Required: html (+ css), or from_preview / from_live with edits.";
-    else if (modes > 1) errors.html = "Send exactly one of: full html/css, from_preview, or from_live.";
+    else if (modes > 1) errors.html = `Send exactly one of: full html/css, from_preview${canGoBack && op === "preview" ? ", from_version" : ""}, or from_live.`;
     if (hasFull && edits) errors.edits = "Edits apply to from_preview or from_live; with full html, just send the changed html.";
-    if (op === "preview" && (fromPreview !== undefined || fromLive) && !edits) {
+    if (op === "preview" && (fromPreview !== undefined || fromLive) && !changes) {
       errors.edits = `Required with ${fromPreview !== undefined ? "from_preview" : "from_live"} (the preview already exists otherwise).`;
     }
-    if (op === "publish" && fromLive && !edits) errors.edits = "Required with from_live.";
+    if (op === "publish" && fromLive && !changes) errors.edits = "Required with from_live.";
     if (hasFull && typeof input.html !== "string") errors.html = "Required with css.";
     if (fromPreview !== undefined && !ID_RE.test(fromPreview)) errors.from_preview = "Not a valid preview id.";
+    if (fromVersion !== undefined && !ID_RE.test(fromVersion)) errors.from_version = "Not a valid version id.";
     if (Object.keys(errors).length) return { ok: false, out: invalid(errors) };
 
     if (hasFull) {
+      const ownHead = head ? mergeHead(undefined, head) : {};
       const draft: DesignDraft<TFields> = {
         html: input.html as string,
         css: (input.css as string | undefined) ?? "",
         ...(input.fonts ? { fonts: input.fonts as string[] } : {}),
         ...(input.fields ? { fields: input.fields as TFields } : {}),
+        ...(Object.keys(ownHead).length ? { head: ownHead } : {}),
         ...(said ? { disclosure: said } : {}),
       };
       return { ok: true, draft, source: "full", unedited: false, ...(input.revision ? { basedOn: input.revision as string } : {}) };
@@ -412,6 +493,11 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       source = "from_preview";
       // Its own version counts too: it may have been published since.
       if (stored.basedOn) basedOn = addToLineage(stored.basedOn, await designRevision(base));
+    } else if (fromVersion !== undefined) {
+      const version = await adapter.getVersion!(target, fromVersion, ctx);
+      if (!version) return { ok: false, out: invalid({ from_version: `This ${noun} has no such version. ${names.get} with include_versions: true lists them.` }) };
+      base = version;
+      source = "from_version";
     } else {
       const live = await adapter.getLive(target, ctx);
       if (!live) return { ok: false, out: invalid({ from_live: `This ${noun} has no live design yet; send full html instead.` }) };
@@ -422,10 +508,11 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
 
     // Plain fonts/fields alongside a base act as edits.
     let mergedEdits: DesignEdits | undefined = edits;
-    if (input.fonts !== undefined || input.fields !== undefined) {
+    if (input.fonts !== undefined || input.fields !== undefined || head !== undefined) {
       mergedEdits = {
         ...(edits ?? {}),
         ...(input.fonts !== undefined ? { fonts: input.fonts as string[] } : {}),
+        ...(head !== undefined ? { head } : {}),
         ...(input.fields !== undefined ? { fields: { ...(edits?.fields ?? {}), ...(input.fields as Record<string, unknown>) } } : {}),
       };
     }
@@ -471,6 +558,11 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     return { ok: true, data: parsed.data };
   }
 
+  const listQuery = (input: Record<string, unknown>): ListQuery => ({
+    ...(input.query ? { query: input.query as string } : {}),
+    ...(input.cursor ? { cursor: input.cursor as string } : {}),
+  });
+
   const tools: DesignMcpTool<TCaller>[] = [];
   const meta = (key: keyof DesignToolNames) => (options.toolMeta?.[key] ? { _meta: options.toolMeta[key] } : {});
 
@@ -497,6 +589,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         ...options.guide,
         toolNames: names,
         targetField,
+        can: { listPages: !!adapter.listPages, listImages: !!adapter.listImages, goBack: canGoBack, ...options.guide?.can },
         ...(ctx !== undefined ? { context: ctx } : {}),
       });
       if (input.format === "markdown") return { status: "ok", markdown: designGuideToMarkdown(guide) };
@@ -524,8 +617,15 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         ...(withSource ? { html: d.html, css: d.css } : { html_bytes: d.html.length, css_bytes: d.css.length }),
         fonts: d.fonts ?? [],
         ...(d.fields ? { fields: d.fields } : {}),
+        ...(d.head ? { head: d.head } : {}),
         ...(d.disclosure ? { disclosure: d.disclosure } : {}),
       });
+      if (typeof input.version_id === "string") {
+        if (input.preview_id !== undefined) return invalid({ version_id: "Send either preview_id or version_id." });
+        const version = ID_RE.test(input.version_id) ? await adapter.getVersion!(target, input.version_id, c.ctx) : null;
+        if (!version) return fail("not_found", `This ${noun} has no such version.`);
+        return { status: "ok", kind: "version", version_id: input.version_id, ...describe(version) };
+      }
       if (typeof input.preview_id === "string") {
         const prv = await adapter.getPreview(input.preview_id, c.ctx);
         if (!prv || prv.target !== target) return fail("not_found", "Unknown or expired preview id.");
@@ -540,7 +640,8 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         };
       }
       const live = await adapter.getLive(target, c.ctx);
-      if (!live) return { status: "ok", kind: "live", live: false, revision: await designRevision(null) };
+      const versions = input.include_versions === true ? { versions: (await adapter.listVersions!(target, c.ctx)).slice(0, MAX_VERSIONS).map((v) => ({ version_id: v.id, ...(v.updatedAt ? { updated_at: v.updatedAt } : {}), ...(v.note ? { note: v.note } : {}) })) } : {};
+      if (!live) return { status: "ok", kind: "live", live: false, revision: await designRevision(null), ...versions };
       return {
         status: "ok",
         kind: "live",
@@ -549,6 +650,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         revision: await designRevision(live.draft),
         ...(live.updatedAt ? { updated_at: live.updatedAt } : {}),
         ...describe(live.draft),
+        ...versions,
       };
     },
   });
@@ -558,7 +660,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     name: names.preview,
     title: `Preview ${noun} design`,
     description:
-      `Check and store a preview of a ${noun} design without publishing. Send full html + css (+ fonts), or from_preview / from_live with surgical edits. ` +
+      `Check and store a preview of a ${noun} design without publishing. Send full html + css (+ fonts), or from_preview / from_live with surgical edits${canGoBack ? ", or from_version to bring back an earlier version" : ""}. ` +
       `Returns errors with line and column, warnings, preview_id and preview_url. Publish with ${names.publish} and from_preview.`,
     annotations: { ...WRITE, idempotentHint: true, title: `Preview ${noun} design` },
     inputSchema: previewInput,
@@ -577,7 +679,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const info: HookInfo = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}) };
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
-      const basedOn = r.basedOn ?? (r.source === "full" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
+      const basedOn = r.basedOn ?? (r.source === "full" || r.source === "from_version" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
       const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
       return {
         status: "ok",
@@ -664,6 +766,58 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         const res = await removeLive(target, c.ctx);
         if (res === false) return fail("not_found", `This ${noun} has no live design.`);
         return { status: "ok", removed: true };
+      },
+    });
+  }
+
+  if (adapter.listPages) {
+    const listPages = adapter.listPages.bind(adapter);
+    const input = z.object(listShape);
+    tools.push({
+      key: "pages",
+      name: names.pages,
+      title: `List ${noun}s to design`,
+      description: `The ${noun}s this person may design, with the ${targetField} the other tools take. Use it when you don't know which ${noun} they mean, or what it is called here.`,
+      annotations: { ...READ_ONLY, title: `List ${noun}s to design` },
+      inputSchema: input,
+      ...meta("pages"),
+      async run(raw, caller) {
+        const p = parse(input, raw);
+        if (!p.ok) return p.out;
+        const res = await listPages(caller, listQuery(p.data));
+        if ("ok" in res) return fail(res.status, res.message);
+        return {
+          status: "ok",
+          pages: res.pages.map((e) => ({ [targetField]: e.target, ...(e.title ? { title: e.title } : {}), live: e.live, ...(e.url ? { url: e.url } : {}), ...(e.updatedAt ? { updated_at: e.updatedAt } : {}) })),
+          ...(res.nextCursor ? { next_cursor: res.nextCursor } : {}),
+        };
+      },
+    });
+  }
+
+  if (adapter.listImages) {
+    const listImages = adapter.listImages.bind(adapter);
+    const input = z.object({ [targetField]: targetArg, ...listShape });
+    tools.push({
+      key: "images",
+      name: names.images,
+      title: `List images for a ${noun}`,
+      description: `The images a ${noun} may use. Write an entry's src exactly as given in <img src>.`,
+      annotations: { ...READ_ONLY, title: `List images for a ${noun}` },
+      inputSchema: input,
+      ...meta("images"),
+      async run(raw, caller) {
+        const p = parse(input, raw);
+        if (!p.ok) return p.out;
+        const target = (p.data as Record<string, unknown>)[targetField] as string;
+        const c = await context(target, caller, "images");
+        if (!c.ok) return c.out;
+        const res = await listImages(target, listQuery(p.data), c.ctx);
+        return {
+          status: "ok",
+          images: res.images.map(({ src, url, alt, width, height }) => ({ src, ...(url && url !== src ? { url } : {}), ...(alt ? { alt } : {}), ...(width && height ? { width, height } : {}) })),
+          ...(res.nextCursor ? { next_cursor: res.nextCursor } : {}),
+        };
       },
     });
   }

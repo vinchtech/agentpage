@@ -14,11 +14,32 @@ export const TextEditSchema = z.object({
 });
 export type TextEdit = z.infer<typeof TextEditSchema>;
 
+/** What a page says about itself outside the page. The host puts it in `<head>`; see `renderHead`. */
+export interface PageHead {
+  title?: string;
+  description?: string;
+  /** Sharing image, written like an image in the page. */
+  image?: string;
+  /** What that image shows, for people who cannot see it. */
+  imageAlt?: string;
+  /** Language of the text, such as `en` or `nl-BE`. */
+  lang?: string;
+}
+
+export const PageHeadEditSchema = z.object({
+  title: z.string().max(1000).nullable().optional().describe("Shown in the browser tab, in search results and above a shared link. About 60 characters."),
+  description: z.string().max(2000).nullable().optional().describe("What the page is about, in one or two sentences. About 160 characters."),
+  image: z.string().max(2000).nullable().optional().describe("Image for shared links, about 1200 by 630 pixels. Same addresses as images in the page."),
+  imageAlt: z.string().max(2000).nullable().optional().describe("What that image shows."),
+  lang: z.string().max(40).nullable().optional().describe("Language of the text, such as en or nl-BE."),
+});
+
 export const DesignEditsSchema = z.object({
   html: z.array(TextEditSchema).min(1).max(MAX_EDITS_PER_FIELD).optional().describe("Exact search-and-replace edits on the design HTML."),
   css: z.array(TextEditSchema).min(1).max(MAX_EDITS_PER_FIELD).optional().describe("Exact search-and-replace edits on the design CSS."),
   fonts: z.array(z.string().trim().min(1).max(80)).max(8).optional().describe("Replace the hosted font list (pass [] to clear)."),
   fields: z.record(z.string(), z.unknown()).optional().describe("Partial field updates merged shallowly into the draft fields (null deletes a field)."),
+  head: PageHeadEditSchema.optional().describe("Partial update of the title, description, sharing image and language (null deletes one)."),
 });
 export type DesignEdits = z.infer<typeof DesignEditsSchema>;
 
@@ -27,6 +48,8 @@ export interface DesignDraft<TFields extends Record<string, unknown> = Record<st
   readonly css: string;
   readonly fonts?: readonly string[];
   readonly fields?: TFields;
+  /** Title, description, sharing image and language, when the spec has `head`. Store it with the draft and pass it to `renderPage`. */
+  readonly head?: PageHead;
   /** Who wrote this version of the text, as the agent said; store it with the draft and pass it to `renderPage`. */
   readonly disclosure?: Disclosure;
 }
@@ -108,8 +131,15 @@ function applyTextEdits(
  * What is still known about the text after an edit. New HTML may hold new text that nobody read, so only
  * `ai-autonomous` stays true; a change of styling leaves the text as it was.
  */
-function disclosureAfter(base: Disclosure | undefined, htmlChanged: boolean): Disclosure | undefined {
-  return htmlChanged && base !== "ai-autonomous" ? undefined : base;
+function disclosureAfter(base: Disclosure | undefined, wordsChanged: boolean): Disclosure | undefined {
+  return wordsChanged && base !== "ai-autonomous" ? undefined : base;
+}
+
+const WORDS_IN_HEAD = ["title", "description", "imageAlt"] as const;
+
+/** `base` with these values; null and empty text take one away. */
+export function mergeHead(base: PageHead | undefined, edits: z.infer<typeof PageHeadEditSchema>): PageHead {
+  return Object.fromEntries(Object.entries({ ...base, ...Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined)) }).filter(([, v]) => v));
 }
 
 /** Apply surgical HTML/CSS search-and-replace edits plus optional font and field updates atomically. */
@@ -122,11 +152,12 @@ export function applyDesignEdits<TFields extends Record<string, unknown> = Recor
     edits.html === undefined &&
     edits.css === undefined &&
     edits.fonts === undefined &&
-    edits.fields === undefined
+    edits.fields === undefined &&
+    edits.head === undefined
   ) {
     return {
       ok: false,
-      errors: { edits: "Provide at least one of edits.html, edits.css, edits.fonts, or edits.fields." },
+      errors: { edits: "Provide at least one of edits.html, edits.css, edits.fonts, edits.fields, or edits.head." },
     };
   }
 
@@ -157,12 +188,15 @@ export function applyDesignEdits<TFields extends Record<string, unknown> = Recor
     return { ok: false, errors };
   }
 
-  const disclosure = disclosureAfter(base.disclosure, nextHtml !== base.html);
+  const nextHead = edits.head ? mergeHead(base.head, edits.head) : base.head;
+
+  const disclosure = disclosureAfter(base.disclosure, nextHtml !== base.html || (edits.head !== undefined && WORDS_IN_HEAD.some((f) => nextHead?.[f] !== base.head?.[f])));
   const draft: DesignDraft<TFields> = {
     html: nextHtml,
     css: nextCss,
     ...(nextFonts !== undefined ? { fonts: nextFonts } : {}),
     ...(nextFields !== undefined ? { fields: nextFields } : {}),
+    ...(nextHead && Object.keys(nextHead).length > 0 ? { head: nextHead } : {}),
     ...(disclosure !== undefined ? { disclosure } : {}),
   };
   return { ok: true, draft };
