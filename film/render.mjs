@@ -40,9 +40,9 @@ if (arg("at")) {
   for (const t of arg("at").split(",")) writeFileSync(join(out, `${tall ? "tall" : "wide"}-${t.padStart(5, "0")}.png`), await shot(page, Number(t), { type: "png" }));
 } else {
   const total = Math.round(LENGTH * fps);
-  const ffmpeg = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-", "-i", join(here, "music.m4a"),
+  const ffmpeg = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-", "-i", join(here, "sound.m4a"),
     "-vf", "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-    "-c:a", "aac", "-b:a", "192k", "-t", String(LENGTH), "-movflags", "+faststart", join(out, `${name}.mp4`)], { stdio: ["pipe", "inherit", "inherit"] });
+    "-c:a", "copy", "-t", String(LENGTH), "-movflags", "+faststart", join(out, `${name}.mp4`)], { stdio: ["pipe", "inherit", "inherit"] });
   const pages = await Promise.all(Array.from({ length: Number(arg("workers") ?? 6) }, open));
   const frames = new Map();
   let next = 0, wanted = 0;

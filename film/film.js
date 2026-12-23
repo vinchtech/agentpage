@@ -417,7 +417,7 @@ async function start() {
   }
   const sound = $("#sound"), play = $("#play"), seek = $("#seek");
   // Loaded whole, so moving through the film also works on a server that can't send part of a file.
-  sound.src = URL.createObjectURL(await (await fetch("music.m4a")).blob());
+  sound.src = URL.createObjectURL(await (await fetch("sound.m4a")).blob());
   const place = () => {
     const room = innerHeight - $("#controls").offsetHeight, s = Math.min(innerWidth / W, room / H);
     stage.style.transform = `translate(${(innerWidth - W * s) / 2}px,${(room - H * s) / 2}px) scale(${s})`;
