@@ -180,7 +180,8 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   // Readable and usable for everyone
   "name-missing": "<{tag}> has no name, so a screen reader cannot say what it does. Add text, an aria-label, or an alt or label on the picture in it.",
   "heading-skipped": "<{tag}> follows <{before}> in line {line} and skips a level. Use <{use}> and set its size in the CSS.",
-  "contrast-low": "The text in {element} is hard to read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.",
+  "contrast-low": "The text in {element} is hard to read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.{because}",
+  "contrast-unreadable": "The text in {element} cannot be read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.{because} A link or button with a contrast below 2 is refused.",
   "text-tiny": "The text in {element} is {size}px. Make it at least 12px.",
   "focus-invisible": "Line {line} of the CSS takes the outline away, so people who use a keyboard cannot see that {element} has the focus. Add a :focus-visible rule with a clear outline.",
   "wider-than-phone": "{element} does not fit on a phone: {what}. What sticks out is cut off or makes the page scroll sideways. {fix}",

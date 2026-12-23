@@ -180,7 +180,8 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   // Leesbaar en bruikbaar voor iedereen
   "name-missing": "<{tag}> heeft geen naam, dus een schermlezer kan niet zeggen wat het doet. Voeg tekst of een aria-label toe, of een alt of label bij de afbeelding erin.",
   "heading-skipped": "<{tag}> volgt op <{before}> in regel {line} en slaat een niveau over. Gebruik <{use}> en bepaal de grootte in de CSS.",
-  "contrast-low": "De tekst in {element} is slecht leesbaar: {text} op {background} heeft een contrast van {ratio}, en {needed} is nodig. {use} is genoeg.",
+  "contrast-low": "De tekst in {element} is slecht leesbaar{where}: {text} op {background} heeft een contrast van {ratio}, en {needed} is nodig. {use} is genoeg.{because}",
+  "contrast-unreadable": "De tekst in {element} is niet te lezen{where}: {text} op {background} heeft een contrast van {ratio}, en {needed} is nodig. {use} is genoeg.{because} Een link of knop met een contrast onder de 2 wordt geweigerd.",
   "text-tiny": "De tekst in {element} is {size}px. Maak die minstens 12px.",
   "focus-invisible": "Regel {line} van de CSS haalt de outline weg, dus wie een toetsenbord gebruikt, ziet niet dat {element} de focus heeft. Voeg een :focus-visible-regel met een duidelijke outline toe.",
   "wider-than-phone": "{element} past niet op een telefoon: {what}. Wat uitsteekt, valt weg of laat de pagina opzij schuiven. {fix}",

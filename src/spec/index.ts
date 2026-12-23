@@ -85,7 +85,8 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   /**
    * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above.
    * Use it for what only your app knows: which addresses are the same place, a cap of its own, an attribute to
-   * write. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. A link
+   * write. It is asked once for each link, in their order, each time a page is checked or drawn: keep a count in the
+   * context of that one time. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. A link
    * resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
    */
   resolve?: (href: string, ctx: TContext) => LinkResolution;

@@ -2,11 +2,12 @@
 // that is wider than a phone.
 //
 // Like the other checks it works from the elements and the CSS, without drawing the page. It only reports what is
-// certain: text over an image or gradient, or a size from calc(), is left alone. Everything here is a warning.
+// certain: text over an image or gradient, or a size from calc(), is left alone. Everything here is a warning, except a
+// link or button that cannot be read at all.
 import type { IssueParams } from "../i18n/index.js";
 import type { PageSpec } from "../spec/index.js";
 import { contrast, over, parseColour, readable, toHex, type Colour } from "./colours.js";
-import { pageElements, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { LAYER, pageElements, THEME_STATE, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 
 /** Read as written, because their numbers and words alone do not say enough. */
 export const TEXT_PROPERTIES: ReadonlySet<string> = new Set([
@@ -21,19 +22,33 @@ export const READING_PROPERTIES = [
 ] as const;
 
 export interface ReadingFinding {
-  code: "contrast-low" | "text-tiny" | "focus-invisible" | "wider-than-phone";
+  code: "contrast-low" | "contrast-unreadable" | "text-tiny" | "focus-invisible" | "wider-than-phone";
   params: IssueParams;
   line: number;
   column: number;
 }
 
-type Entry = { text: string; value: StyleValue; specificity: number };
+/** One declaration; `rule` is left out for a style attribute. */
+type Setting = { text: string; value: StyleValue; specificity: number; rule?: StyleRule };
+/** What holds, and the strongest declaration for the same element that lost from it and says something else. */
+type Entry = Setting & { beaten?: Setting };
 type Look = Map<string, Entry>;
+
+type Theme = "light" | "dark";
+/** One way the page can look, by its own theme and what the visitor's system asks for. */
+interface Moment {
+  theme: Theme | undefined;
+  dark: boolean;
+  /** For the message. */
+  where: string;
+}
 
 const WHITE: Colour = { r: 1, g: 1, b: 1, a: 1 };
 const BLACK: Colour = { r: 0, g: 0, b: 0, a: 1 };
 const LINK_BLUE = parseColour("#0000ee")!;
 const BUTTON_GREY = parseColour("#efefef")!;
+const MARK_YELLOW = parseColour("#ff0")!;
+const TAKES_OVER = /^(?:inherit|unset|currentcolor)$/;
 const HEADING_EM: Readonly<Record<string, number>> = { h1: 2, h2: 1.5, h3: 1.17, h4: 1, h5: 0.83, h6: 0.67 };
 const BOLD = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "b", "strong", "th"]);
 const MEDIA = new Set(["img", "picture", "video", "iframe", "svg"]);
@@ -42,6 +57,8 @@ const FOCUSABLE = new Set(["a", "button", "summary"]);
 const BY_VISITOR = new Set(["hover", "focus", "focus-visible", "focus-within", "active", "target", "visited"]);
 const FOCUS = new Set(["focus", "focus-visible", "focus-within"]);
 const SHOWS_FOCUS = ["box-shadow", "border", "border-color", "border-width", "border-style", "border-bottom", "border-bottom-color", "background", "background-color", "color", "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "transform", "scale", "filter"];
+/** Without a colour of their own these do not take over the one around them. */
+const OWN_INK = new Set(["a", "button", "mark", "dialog"]);
 const BLOCKS_WIDTH = new Set(["auto", "scroll", "hidden", "clip"]);
 /** Wider than this does not fit on any common phone. */
 const PHONE = 400;
@@ -50,39 +67,57 @@ const TINY = 11;
 const MONO_CHARACTER = 7.8;
 /** Vertical text without a height of its own breaks its lines at about the height of the screen. */
 const SCREEN_HEIGHT = 700;
+/** Below this, text cannot be read. Between this and what the guidelines ask it takes effort. */
+const UNREADABLE = 2;
+/** With one of these the browser's own colours stay as they are in light mode. */
+const LIGHT_SCHEME = /^(?:normal|(?:only\s+)?light|light\s+only)$/i;
+const PAINTS = ["color", "background", "background-color", "background-image", "opacity"];
 /** Per kind; the first ones are enough to act on. */
 const MAX_PER_CODE = 5;
 
 const byWeight = (a: { specificity: number }, b: { specificity: number }) => a.specificity >= b.specificity;
 
-export function findHardToRead<TContext>(
+/** Works out what the elements of a page look like at a given moment. */
+function pageReader<TContext>(
   outline: readonly OutlineElement[],
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
-): ReadingFinding[] {
-  const { elements, matches } = pageElements(outline, scopeClass);
+) {
+  const { elements, matches: hits } = pageElements(outline, scopeClass);
   const count = elements.length;
   const rules = css.rules.filter((r) => !r.print && !r.starting);
 
+  const isRoot = ({ classes, tests }: StyleRule["parts"][number]) =>
+    classes.includes(scopeClass) || (tests?.some((t) => !t.not && t.any.some((s) => s.length === 1 && s[0]!.classes.includes(scopeClass))) ?? false);
+  /** Whether its theme tests are about the root. `.card:not([data-theme])` also holds for elements that have no theme. */
+  const onRoot = (rule: StyleRule): boolean => (rule.themes ?? []).every((t) => !t.not || t.part < 0 || rule.host || isRoot(rule.parts[t.part]!));
+  const inTheme = (rule: StyleRule, theme: Theme | undefined): boolean => (rule.themes ?? []).every((t) => (t.is === undefined ? theme !== undefined : t.is === theme) !== t.not);
+  const matches = (rule: StyleRule): Uint8Array =>
+    rule.themes && !rule.host ? hits({ ...rule, parts: rule.parts.map((p, i) => (rule.themes!.some((t) => t.part === i) ? { ...p, root: true } : p)) }) : hits(rule);
+
   /** What each element is set to by the rules that hold, with `background` split into its colour and its image. */
-  const cascade = (dark: boolean): Look[] => {
+  const cascade = ({ dark, theme }: Moment): Look[] => {
     const looks: Look[] = elements.map(() => new Map());
-    const set = (e: number, prop: string, value: StyleValue, specificity: number) => {
+    const set = (e: number, prop: string, value: StyleValue, specificity: number, rule?: StyleRule) => {
       const text = value.text ?? "";
       const parts: [string, string][] =
         prop === "background" ? (/url\(|gradient\(|image|var\([^)]*\)\s*\S/i.test(text) ? [["background-color", "?"], ["background-image", "?"]] : [["background-color", text === "none" ? "transparent" : text], ["background-image", "none"]])
         : [[prop, text]];
       for (const [name, written] of parts) {
         const now = looks[e]!.get(name);
-        if (!now || specificity >= now.specificity) looks[e]!.set(name, { text: written, value, specificity });
+        const next: Setting = { text: written, value, specificity, ...(rule ? { rule } : {}) };
+        const wins = !now || specificity >= now.specificity;
+        const best = wins ? next : now;
+        const beaten = [now?.beaten, wins ? now : next].reduce<Setting | undefined>((most, s) => (s && s.text !== best.text && (!most || s.specificity >= most.specificity) ? s : most), undefined);
+        looks[e]!.set(name, { text: best.text, value: best.value, specificity: best.specificity, ...(best.rule ? { rule: best.rule } : {}), ...(beaten ? { beaten } : {}) });
       }
     };
     for (const rule of rules) {
-      if (rule.pseudo || rule.state || (rule.screen && !(dark && rule.dark))) continue;
+      if (rule.pseudo || (rule.screen && !(dark && rule.dark)) || rule.states.some((s) => s !== THEME_STATE) || !onRoot(rule) || !inTheme(rule, theme)) continue;
       const hit = matches(rule);
-      for (let e = 0; e < count; e++) if (hit[e]) for (const [prop, value] of rule.declarations) set(e, prop, value, rule.specificity);
+      for (let e = 0; e < count; e++) if (hit[e]) for (const [prop, value] of rule.declarations) set(e, prop, value, rule.specificity, rule);
     }
     for (let e = 0; e < count; e++) {
       const style = elements[e]!.style;
@@ -103,8 +138,10 @@ export function findHardToRead<TContext>(
   const decorated = new Set<number>();
   /** Set on some screens: a width that only large screens keep is no problem. */
   const onScreens = elements.map(() => new Set<string>());
+  /** Elements that get other colours on some sizes of the screen. */
+  const repainted = new Set<number>();
   for (const rule of rules) {
-    const doubtful = rule.states.some((s) => !BY_VISITOR.has(s));
+    const doubtful = rule.states.some((s) => (s === THEME_STATE ? !onRoot(rule) : !BY_VISITOR.has(s)));
     const flat = (["height", "width"] as const).some((p) => { const n = rule.declarations.get(p)?.numbers[0]; return n?.unit === "px" && n.value <= 8; });
     const layer = rule.pseudo && !flat && ["background", "background-color", "background-image"].some((p) => rule.declarations.has(p));
     if (!doubtful && !layer && !rule.screen) continue;
@@ -113,6 +150,7 @@ export function findHardToRead<TContext>(
       if (!hit[e]) continue;
       if (layer) decorated.add(e);
       if (rule.pseudo) continue;
+      if (rule.screen && !rule.dark && rule.states.every((s) => s === THEME_STATE) && PAINTS.some((p) => rule.declarations.has(p))) repainted.add(e);
       for (const prop of rule.declarations.keys()) {
         if (doubtful) unsure[e]!.add(prop === "background" || prop === "background-image" ? "background-color" : prop);
         if (rule.screen) onScreens[e]!.add(prop);
@@ -120,11 +158,9 @@ export function findHardToRead<TContext>(
     }
   }
 
-  const findings: ReadingFinding[] = [];
-  const report = (code: ReadingFinding["code"], e: number, params: IssueParams) => {
-    if (findings.filter((f) => f.code === code).length < MAX_PER_CODE) findings.push({ code, params, line: elements[e]!.line, column: elements[e]!.column });
-  };
-  const nameOf = (e: number) => `<${elements[e]!.tag}${elements[e]!.classes[0] ? ` class="${elements[e]!.classes.join(" ")}"` : ""}>`;
+  // With a colour scheme the browser may pick other colours of its own, so those are not known then.
+  const schemes = [...rules.map((r) => r.declarations), ...elements.flatMap((el) => (el.style ? [inline(el.style)] : []))].map((d) => d.get("color-scheme")?.text);
+  const browser = (colour: Colour): Colour | null => (schemes.every((s) => s === undefined || LIGHT_SCHEME.test(s)) ? colour : null);
 
   const read = (looks: readonly Look[]) => {
     /** var() filled in; null when a variable has no value here. The host may set it, so its fallback says nothing. */
@@ -182,18 +218,18 @@ export function findHardToRead<TContext>(
 
     /** The colour of text in this element; null when that is not certain. */
     const textColour = (e: number): Colour | null => {
-      if (e < 0) return spec.isolation === "shadow-dom" ? BLACK : null;
+      if (e < 0) return spec.isolation === "shadow-dom" ? browser(BLACK) : null;
       if (animates(e, "color") || looks[e]!.has("-webkit-text-fill-color")) return null;
       const written = text(e, "color");
       const { tag, parent, behaviour } = elements[e]!;
       if (written === undefined) {
-        if (tag === "a") return LINK_BLUE;
-        if (tag === "button") return behaviour ? null : BLACK;
-        return tag === "mark" || tag === "dialog" ? BLACK : textColour(parent);
+        if (tag === "a") return browser(LINK_BLUE);
+        if (tag === "button") return behaviour ? null : browser(BLACK);
+        return tag === "mark" || tag === "dialog" ? browser(BLACK) : textColour(parent);
       }
       if (written === null) return null;
-      if (/^(?:inherit|unset|currentcolor)$/.test(written)) return textColour(parent);
-      return written === "initial" ? BLACK : parseColour(written);
+      if (TAKES_OVER.test(written)) return textColour(parent);
+      return written === "initial" ? browser(BLACK) : parseColour(written);
     };
     /** The element's own background colour; null when that is not certain or when it is an image. */
     const ownBackground = (e: number): Colour | null => {
@@ -203,8 +239,8 @@ export function findHardToRead<TContext>(
       const written = text(e, "background-color");
       const { tag, behaviour } = elements[e]!;
       if (written === undefined) {
-        if (tag === "button") return behaviour ? null : BUTTON_GREY;
-        return tag === "mark" ? { r: 1, g: 1, b: 0, a: 1 } : tag === "dialog" ? WHITE : { ...BLACK, a: 0 };
+        if (tag === "button") return behaviour ? null : browser(BUTTON_GREY);
+        return tag === "mark" ? browser(MARK_YELLOW) : tag === "dialog" ? browser(WHITE) : { ...BLACK, a: 0 };
       }
       return written === null ? null : /^(?:none|initial|unset)$/.test(written) ? { ...BLACK, a: 0 } : parseColour(written);
     };
@@ -218,8 +254,8 @@ export function findHardToRead<TContext>(
       return [{ e, box }];
     });
 
-    /** Text and what is behind it, both opaque; null when that is not certain. */
-    const pair = (e: number): { fg: Colour; bg: Colour } | null => {
+    /** Text and what is behind it, both opaque, and the element that has that background; null when that is not certain. */
+    const pair = (e: number): { fg: Colour; bg: Colour; on: number } | null => {
       let fg = textColour(e);
       if (!fg || looks[e]!.has("text-shadow")) return null;
       const veils: Colour[] = [];
@@ -230,7 +266,7 @@ export function findHardToRead<TContext>(
         if (own.a >= 1) {
           let bg = veils.pop()!;
           while (veils.length) bg = over(veils.pop()!, bg);
-          return { fg: over(fg, bg), bg };
+          return { fg: over(fg, bg), bg, on: i };
         }
         // From here on it may lie over something other than its parent.
         const shift = looks[i]!.get("margin-top")?.value.numbers[0] ?? looks[i]!.get("margin")?.value.numbers[0];
@@ -244,13 +280,66 @@ export function findHardToRead<TContext>(
       }
       return null;
     };
-    return { text, word, px, fontSize, bold, pair };
+
+    /** Which rule decided the text colour or the background, when another one for the same element wanted something else. */
+    const because = (e: number, on: number): string => {
+      const lost = (i: number, prop: string): string | null => {
+        const won = looks[i]!.get(prop);
+        const other = won?.beaten;
+        // That the page goes before the site's own defaults is no surprise, except for text that the site drew itself.
+        if (!won || !other || (other.rule?.origin === "host" && !(elements[i]!.byHost && prop === "color"))) return null;
+        const [a, b] = [won, other].map((s) => parseColour(fill(i, s.text) ?? ""));
+        if (a && b && a.a === b.a && toHex(a) === toHex(b)) return null;
+        const how =
+          won.specificity === other.specificity ? "It comes after"
+          : won.rule && Math.floor(won.specificity / LAYER) !== Math.floor(other.specificity / LAYER) && won.rule.layer !== other.rule?.layer ? "Its layer goes before"
+          : "It weighs more than";
+        return ` The ${prop === "color" ? "text colour" : "background"} comes from ${nameOfRule(won.rule)}. ${how} ${nameOfRule(other.rule)}, which sets another one.`;
+      };
+      for (let i = e; i >= 0; i = elements[i]!.parent) {
+        const reason = lost(i, "color");
+        if (reason) return reason;
+        const set = text(i, "color");
+        if (set === undefined ? OWN_INK.has(elements[i]!.tag) : set === null || !TAKES_OVER.test(set)) break;
+      }
+      return lost(on, "background-color") ?? "";
+    };
+    return { text, word, px, fontSize, bold, pair, because };
   };
 
   const drawing = elements.map((_, e) => up(e, (i) => elements[i]!.tag === "svg") >= 0);
-  const schemes = rules.some((r) => r.declarations.has("color-scheme"));
+  return { elements, matches, count, rules, up, inside, unsure, onScreens, repainted, cascade, read, drawing };
+}
+type PageReader = ReturnType<typeof pageReader>;
+
+const nameOfRule = (rule: StyleRule | undefined): string =>
+  !rule ? "the style attribute" : rule.origin === "host" ? `the site's own CSS (${rule.selector})` : `line ${rule.line} of the ${rule.origin === "shared" ? "shared " : ""}CSS (${rule.selector})`;
+
+const nameOf = ({ tag, classes, within }: OutlineElement) => `<${tag}${classes[0] ? ` class="${classes.join(" ")}"` : ""}>${within === undefined ? "" : ` in the slot "${within}"`}`;
+
+/** Keeps the first few findings of each kind. */
+function collect(elements: readonly OutlineElement[]) {
+  const findings: ReadingFinding[] = [];
+  const report = (code: ReadingFinding["code"], e: number, params: IssueParams) => {
+    if (findings.filter((f) => f.code === code).length < MAX_PER_CODE) findings.push({ code, params, line: elements[e]!.line, column: elements[e]!.column });
+  };
+  return { findings, report };
+}
+
+/** The ways this page can look: as it is served, in dark mode, and in each theme when its CSS asks for one. */
+function momentsOf(rules: readonly StyleRule[], theme: Theme | undefined): Moment[] {
+  const themed = rules.some((r) => r.themes);
+  const themes = [theme, ...(themed ? (["light", "dark"] as const).filter((t) => t !== theme) : [])];
+  const modes = rules.some((r) => r.dark) ? [false, true] : [false];
+  return themes.flatMap((t) => modes.map((dark) => ({ theme: t, dark, where: `${themed && t ? ` in the ${t} theme` : ""}${dark ? " when the visitor uses dark mode" : ""}` })));
+}
+
+/** Reports text with too little contrast at these moments. `skip` says which text is left alone. */
+function checkContrast(reader: PageReader, moments: readonly Moment[], report: ReturnType<typeof collect>["report"], skip: (e: number, moment: number, ratio: number, needed: number) => boolean) {
+  const { elements, up, drawing, repainted } = reader;
   const seen = new Set<string>();
-  const checkContrast = (page: ReturnType<typeof read>, where: string) => {
+  moments.forEach((moment, m) => {
+    const page = reader.read(reader.cascade(moment));
     elements.forEach((el, e) => {
       if (!el.text || drawing[e]) return;
       const found = page.pair(e);
@@ -258,18 +347,63 @@ export function findHardToRead<TContext>(
       const size = page.fontSize(e);
       const needed = size === null || size >= 24 || (size >= 18.66 && page.bold(e)) ? 3 : 4.5;
       const ratio = contrast(found.fg, found.bg);
+      if (ratio >= needed || skip(e, m, ratio, needed)) return;
+      // Colours that a size of the screen changes may never meet like this, so then nothing is refused.
+      const certain = up(e, (i) => repainted.has(i) || i === found.on) === found.on && !repainted.has(found.on);
+      const code = ratio < UNREADABLE && certain && up(e, (i) => elements[i]!.tag === "a" || elements[i]!.tag === "button") >= 0 ? "contrast-unreadable" : "contrast-low";
       const [text, background] = [toHex(found.fg), toHex(found.bg)];
-      if (ratio >= needed || seen.has(text + background)) return;
-      seen.add(text + background);
-      report("contrast-low", e, { element: nameOf(e), text, background, where, ratio: Math.floor(ratio * 100) / 100, needed, use: readable(found.fg, found.bg, needed) });
+      if (seen.has(code + text + background)) return;
+      seen.add(code + text + background);
+      report(code, e, { element: nameOf(el), text, background, where: moment.where, ratio: Math.floor(ratio * 100) / 100, needed, use: readable(found.fg, found.bg, needed), because: page.because(e, found.on) });
     });
-  };
+  });
+}
 
-  const looks = cascade(false);
+/**
+ * Text in the slots, as the host draws it, that the page's colours make hard to read. What is no better with the host's
+ * own styles alone is the host's to change. `drawn` is the outline with everything in the slots, and `hidden` says which
+ * elements nobody sees.
+ */
+export function findHardToReadInSlots<TContext>(
+  drawn: readonly OutlineElement[],
+  host: StyleOutline,
+  css: StyleOutline,
+  spec: PageSpec<TContext>,
+  scopeClass: string,
+  inline: (style: string) => Map<string, StyleValue>,
+  options: { theme?: Theme | undefined; hidden: ReadonlySet<number> },
+): ReadingFinding[] {
+  if (!drawn.some((el) => el.byHost && el.text)) return [];
+  const reader = pageReader(drawn, css, spec, scopeClass, inline);
+  const moments = momentsOf(reader.rules, options.theme);
+  const bare = pageReader(drawn.map((el) => (el.byHost || el.style === undefined ? el : { ...el, style: undefined })), host, spec, scopeClass, inline);
+  const alone = moments.map((moment) => bare.read(bare.cascade(moment)));
+  const { findings, report } = collect(reader.elements);
+  checkContrast(reader, moments, report, (e, moment, ratio, needed) => {
+    if (!reader.elements[e]!.byHost || options.hidden.has(e)) return true;
+    const own = alone[moment]!.pair(e);
+    const before = own ? contrast(own.fg, own.bg) : needed;
+    return before < needed && ratio >= before - 0.01;
+  });
+  return findings;
+}
+
+export function findHardToRead<TContext>(
+  outline: readonly OutlineElement[],
+  css: StyleOutline,
+  spec: PageSpec<TContext>,
+  scopeClass: string,
+  inline: (style: string) => Map<string, StyleValue>,
+  options: { theme?: Theme | undefined; hidden?: ReadonlySet<number> } = {},
+): ReadingFinding[] {
+  const reader = pageReader(outline, css, spec, scopeClass, inline);
+  const { elements, matches, count, rules, up, inside, unsure, onScreens, cascade, read, drawing } = reader;
+  const { findings, report } = collect(elements);
+  const moments = momentsOf(rules, options.theme);
+  checkContrast(reader, moments, report, (e) => options.hidden?.has(e) ?? false);
+
+  const looks = cascade(moments[0]!);
   const page = read(looks);
-  // With color-scheme the browser picks other colours of its own, so nothing here is certain.
-  if (!schemes) checkContrast(page, "");
-  if (!schemes && rules.some((r) => r.dark)) checkContrast(read(cascade(true)), " when the visitor uses dark mode");
 
   const tiny = new Set<number>();
   elements.forEach((el, e) => {
@@ -277,7 +411,7 @@ export function findHardToRead<TContext>(
     const size = page.fontSize(e);
     if (size === null || size <= 1 || size >= TINY || tiny.has(size)) return;
     tiny.add(size);
-    report("text-tiny", e, { element: nameOf(e), size: Math.round(size * 10) / 10 });
+    report("text-tiny", e, { element: nameOf(elements[e]!), size: Math.round(size * 10) / 10 });
   });
 
   // A focus ring that is taken away, and nothing that takes its place.
@@ -292,7 +426,7 @@ export function findHardToRead<TContext>(
     const instead = own.filter((r, i) => r.states.some((s) => FOCUS.has(s)) && !strip(r) && (SHOWS_FOCUS.some((p) => r.declarations.has(p)) || (r.declarations.has("outline") && (r.specificity > rule.specificity || (i > at && byWeight(r, rule)))))).map(matches);
     const e = elements.findIndex((el, i) => FOCUSABLE.has(el.tag) && hit[i] && !instead.some((m) => m[i] || up(i, (o) => m[o] === 1) >= 0));
     if (e < 0) continue;
-    report("focus-invisible", e, { element: nameOf(e), line: rule.line });
+    report("focus-invisible", e, { element: nameOf(elements[e]!), line: rule.line });
     break;
   }
 
@@ -302,7 +436,7 @@ export function findHardToRead<TContext>(
   const tooWide = (e: number, what: string, fix: string) => {
     if (up(e, (i) => wide.has(i)) >= 0) return;
     wide.add(e);
-    report("wider-than-phone", e, { element: nameOf(e), what, fix });
+    report("wider-than-phone", e, { element: nameOf(elements[e]!), what, fix });
   };
   /** In vertical text a line runs down the page, and inline-size is a height. */
   const upright = (e: number) => /^(?:vertical|sideways)/.test(page.word(up(e, (i) => i === 0 || looks[i]!.has("writing-mode")), "writing-mode") ?? "");

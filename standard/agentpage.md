@@ -30,11 +30,12 @@ pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a p
 
 ## Limits of the check on readable pages
 
-On preview and publish, pagebyagent also warns about broken HTML, dead links, placeholder text, links and buttons without a name, skipped headings, low contrast, tiny text, a focus outline that is taken away, and content that is wider than a phone. These are warnings, so they never refuse a page. It reports only what is certain, so it does not see:
+On preview and publish, pagebyagent also warns about broken HTML, dead links, placeholder text, links and buttons without a name, skipped headings, low contrast, tiny text, a focus outline that is taken away, and content that is wider than a phone. These are warnings, so they never refuse a page, with one exception: a link or button whose text has a contrast below 2 with its background is refused. The message names the CSS rule that decided the colour when it won from another one. What you draw in the slots counts too, when the page's colours make it hard to read. It reports only what is certain, so it does not see:
 
-- contrast over an image or gradient, on a page that sets no background of its own, or with `color-mix()` or `color-scheme`;
-- colours that only a hover, another state or a screen size sets. Dark mode with `prefers-color-scheme: dark` is checked;
+- contrast over an image or gradient, on a page that sets no background of its own (in its CSS or your `baseCss`), or with `color-mix()`;
+- the browser's own colours for links, buttons and plain text on a page with a `color-scheme` other than `light`;
+- colours that only a hover, another state or a screen size sets. Dark mode with `prefers-color-scheme: dark` is checked, and so are the themes that `[data-theme="dark"]` and `[data-theme="light"]` on the page's root give it;
 - sizes and widths from `clamp()` or `calc()`, and long words or lines that make a box too wide;
-- anything inside the slots that the host draws.
+- in the slots that the host draws, anything but contrast, and that only when `resolveSlots` draws them during the check.
 
 All these checks run on preview and publish (`skipCardinalityChecks: false`), so pages that are already live keep rendering.

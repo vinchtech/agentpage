@@ -84,6 +84,18 @@ describe("sanitizeCss", () => {
     expect(res.usedFonts).toEqual(["Inter"]);
   });
 
+  it("keeps the weight of body and html in front of something else in a shadow root", () => {
+    const css = (text: string) => sanitizeCss(text, shadowSpec).css;
+    expect(css("body a,html > p{color:red}")).toBe(":where(.ls-design):not(a) a,:where(.ls-design):not(a)>p{color:red}");
+    // On its own it goes before the host's `.ls-design { … }`, and :root and a class weigh what they always did.
+    expect(css("body{color:red}")).toBe(".ls-design{color:red}");
+    expect(css("body:hover,:root a,.ls-design a{color:red}")).toBe(".ls-design:hover,.ls-design a,.ls-design a{color:red}");
+    const twice = sanitizeCss(css("body a{color:red}"), shadowSpec);
+    expect(twice).toMatchObject({ errors: [], css: css("body a{color:red}") });
+    const weight = (text: string) => sanitizeCss(text, shadowSpec).outline.rules[0]!.specificity;
+    expect([weight("body a{color:red}"), weight("body .b{color:red}"), weight(".b{color:red}")]).toEqual([2, 101, 100]);
+  });
+
   it("prefixes every selector in scoped-css mode and spares .button on bare links", () => {
     const res = sanitizeCss(
       `:scope { padding: 1rem; }

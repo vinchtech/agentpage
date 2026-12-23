@@ -118,7 +118,7 @@ describe("contrast", () => {
     ["opacity", '<p class="a">a</p>', `${page}.a{opacity:.4}`],
     ["a see-through panel", '<div class="p"><p class="a">a</p></div>', `.ap-page{background:#000}.p{background:rgba(255,255,255,.1)}.a{color:#444}`],
     ["a browser's own link blue", '<p>Go <a href="https://a.nl">there</a></p>', ".ap-page{background:#111;color:#eee}"],
-    ["a button's own black text", '<button type="button" class="a">a</button>', `${page}.a{background:#112}`],
+    ["a button's own black text", '<button type="button" class="a">a</button>', `${page}.a{background:#555}`],
     ["oklch", '<p class="a">a</p>', `${page}.a{color:oklch(80% 0.05 200)}`],
     ["a style attribute", '<p style="color:#ccc">a</p>', page],
     ["dark mode that forgets the text", "<p>a</p>", `${page}@media (prefers-color-scheme:dark){.ap-page{background:#111}}`],
@@ -144,6 +144,145 @@ describe("contrast", () => {
     ["a colour it cannot work out", '<p class="a">a</p>', `${page}.a{color:color-mix(in srgb,#fff,#eee)}`],
   ])("accepts %s", async (_, html, css) => {
     expect((await codes(html, css)).filter((c) => c === "contrast-low")).toEqual([]);
+  });
+
+  describe("with a colour scheme", () => {
+    it.each(["light", "dark", "light dark", "only light", "var(--s)"])("measures the page's own colours with %s", async (scheme) => {
+      expect(await codes('<p class="a">a</p>', `body{color-scheme:${scheme}}${page}.a{color:#aaa}`)).toEqual(["contrast-low"]);
+    });
+
+    const link = '<p>Go <a href="https://a.nl">there</a></p>';
+    const dark = ".ap-page{background:#111;color:#eee}";
+    it("leaves the browser's own colours alone when it may pick others", async () => {
+      expect(await codes(link, `body{color-scheme:dark}${dark}`)).toEqual([]);
+      expect(await codes(`<div style="color-scheme:dark">${link}</div>`, dark)).toEqual([]);
+      expect(await codes("<p>a</p>", "body{color-scheme:light dark;background:#111}")).toEqual([]);
+      expect(await codes("<p><mark>a</mark></p>", "body{color-scheme:dark;color:#eee}")).toEqual([]);
+      expect(await codes(link, dark, { baseCss: ".ap-page{color-scheme:dark}" })).toEqual([]);
+    });
+
+    it("knows them with a light one", async () => {
+      expect(await codes(link, `body{color-scheme:light}${dark}`)).toEqual(["contrast-low"]);
+    });
+  });
+
+  describe("a link or button", () => {
+    const all = async (html: string, css: string, options = {}) => {
+      const r = await renderPage(spec, { html, css }, { skipCardinalityChecks: false, ...options });
+      return [r.errors, r.warnings].map((list) => list.map((i) => i.code));
+    };
+    const button = '<a class="btn" href="https://a.nl"><span>Visit</span></a>';
+
+    it("is refused when its text cannot be read", async () => {
+      expect(await all(button, `${page}.btn{background:#222;color:#333}`)).toEqual([["contrast-unreadable"], []]);
+      expect(await all('<button type="button" class="btn">a</button>', `${page}.btn{background:#222;color:#333}`)).toEqual([["contrast-unreadable"], []]);
+    });
+
+    it("gets a warning when that is only hard", async () => {
+      expect(await all(button, `${page}.btn{background:#222;color:#777}`)).toEqual([[], ["contrast-low"]]);
+      expect(await all('<p class="btn">a</p>', `${page}.btn{background:#222;color:#333}`)).toEqual([[], ["contrast-low"]]);
+      // The same colours elsewhere on the page do not hide the refusal.
+      expect(await all(`<p class="btn">a</p>${button}`, `${page}.btn{background:#222;color:#333}`)).toEqual([["contrast-unreadable"], ["contrast-low"]]);
+    });
+
+    it("is not refused when a screen size changes its colours", async () => {
+      expect(await all(button, `${page}.btn{color:#fff}@media (min-width:600px){.btn{background:#111}}@media (max-width:599px){.btn{background:#00c}}`)).toEqual([[], ["contrast-low"]]);
+    });
+
+    it("is refused whatever a rule for a screen says about other elements and states", async () => {
+      const css = `${page}.btn{background:#222;color:#333}`;
+      expect(await all(button, css, { baseCss: "@media (prefers-reduced-motion:reduce){[data-b-reveal]{opacity:1!important}}" })).toEqual([["contrast-unreadable"], []]);
+      expect(await all(button, `${css}@media (min-width:600px){.btn:hover{color:#fff}.other{color:#fff}}`)).toEqual([["contrast-unreadable"], []]);
+    });
+
+    it("is not refused for text that is not shown, or on a page that is live", async () => {
+      expect(await all('<a class="btn" href="https://a.nl"><span class="t">Visit</span><img src="/a.png" alt="b"></a>', `${page}.btn{background:#222;color:#222}.t{display:none}`)).toEqual([[], ["text-hidden"]]);
+      expect(await all(button, `${page}.btn{background:#222;color:#333}`, { skipCardinalityChecks: true })).toEqual([[], []]);
+    });
+  });
+
+  describe("which rule decided", () => {
+    const button = '<div class="page"><a class="btn" href="https://a.nl">Visit</a></div>';
+    const message = async (html: string, input: { css: string; sharedCss?: string }, options = {}) => {
+      const r = await renderPage(spec, { html, ...input }, { skipCardinalityChecks: false, ...options });
+      return [...r.errors, ...r.warnings].map((i) => i.message).join("\n");
+    };
+
+    it.each([
+      ["a heavier rule", `${page}\n.btn{background:#222;color:#fff}\n.page a{color:inherit}`, "The text colour comes from line 3 of the CSS (.page a). It weighs more than line 2 of the CSS (.btn), which sets another one."],
+      ["a later rule", `${page}\n.btn{background:#222;color:#fff}\n.btn{color:#333}`, "The text colour comes from line 3 of the CSS (.btn). It comes after line 2 of the CSS (.btn)"],
+      ["a layer", `@layer low,high;\n${page}\n@layer high{a{color:#333}}\n@layer low{.btn.btn{color:#fff}}\n.btn{background:#222}`, "comes from line 3 of the CSS (a). Its layer goes before line 4 of the CSS (.btn.btn)"],
+      ["a background", `${page}\n.page .btn{background:#222}\n.btn{background:#fff;color:#333}`, "The background comes from line 2 of the CSS (.page .btn). It weighs more than line 3 of the CSS (.btn)"],
+      ["a colour that is passed on", `${page}\n.btn{background:#222}\n.page{color:#fff}\ndiv.page{color:#333}\na{color:inherit}`, "comes from line 4 of the CSS (div.page). It weighs more than line 3 of the CSS (.page)"],
+      ["the selector as it was written", `${page}\n.btn{background:#222;color:#fff}\nbody  a.btn{color:#333}`, "comes from line 3 of the CSS (body a.btn)"],
+    ])("names %s", async (_, css, expected) => {
+      expect(await message(button, { css })).toContain(expected);
+    });
+
+    it("names the style attribute and the shared CSS", async () => {
+      const styled = button.replace("<a ", '<a style="color:#333" ');
+      expect(await message(styled, { css: ".btn{background:#222}", sharedCss: `${page}\n.btn{color:#fff}` })).toContain("comes from the style attribute. It weighs more than line 2 of the shared CSS (.btn)");
+    });
+
+    it("says nothing when no other rule wanted something else", async () => {
+      expect(await message(button, { css: `${page}.btn{background:#222;color:#333}` })).not.toContain("comes from");
+      expect(await message(button, { css: `${page}.btn{background:#222;color:#333}.page .btn{color:#333333}` })).not.toContain("comes from");
+      expect(await message("<p>a</p>", { css: "body{color:#ccc;background:#fff}" }, { baseCss: ".ap-page{color:#111;background:#eee}" })).not.toContain("comes from");
+    });
+  });
+
+  describe("themes on the root", () => {
+    const themed = definePageSpec({
+      name: "t",
+      isolation: "shadow-dom",
+      css: { attributeSelectorNames: /^data-theme$/ },
+      slots: {},
+      links: { policy: "https-and-anchors" },
+      media: { images: { validateSrc: () => ({ ok: false }) } },
+    });
+    const warnings = async (css: string, input = {}, options = {}) => {
+      const r = await renderPage(themed, { html: '<div class="w"><p class="a">a</p></div>', css, ...input }, { skipCardinalityChecks: false, ...options });
+      expect(r.errors).toEqual([]);
+      return r.warnings.map((w) => `${w.code}${w.params?.["where"]}`);
+    };
+
+    it.each([
+      ["dark", `${page}[data-theme="dark"]{background:#111}`, ["contrast-low in the dark theme"]],
+      ["dark, for a part of the page", `${page}[data-theme=dark] .a{color:#ddd}`, ["contrast-low in the dark theme"]],
+      ["dark, as a variable", `:root{--bg:#fff}:root[data-theme="dark"]{--bg:#111}body{background:var(--bg);color:#222}`, ["contrast-low in the dark theme"]],
+      ["dark, with body", `${page}body[data-theme="dark"] .a{color:#ddd}`, ["contrast-low in the dark theme"]],
+      ["light", `body{background:#111;color:#eee}[data-theme="light"]{background:#fff}`, ["contrast-low in the light theme"]],
+      ["light, on a dark system", `${page}@media (prefers-color-scheme:dark){.a{color:#ddd}}[data-theme="dark"]{background:#111;color:#eee}`, ["contrast-low when the visitor uses dark mode"]],
+      ["not light", `${page}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){background:#111}}`, ["contrast-low when the visitor uses dark mode"]],
+    ])("measures %s", async (_, css, expected) => {
+      expect(await warnings(css)).toEqual(expected);
+    });
+
+    it.each([
+      ["both colours changed", `${page}[data-theme="dark"]{background:#111;color:#eee}`],
+      ["the usual pair", `${page}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){background:#111;color:#eee}}[data-theme="dark"]{background:#111;color:#eee}`],
+      ["a theme that is never set", `${page}[data-theme="sepia"]{background:#222}`],
+      ["an element that is not the root", `${page}.w[data-theme="dark"]{background:#222}`],
+      ["a hover in one theme", `${page}[data-theme="dark"] .a:hover{color:#eee}`],
+    ])("accepts %s", async (_, css) => {
+      expect(await warnings(css)).toEqual([]);
+    });
+
+    it("starts from the theme it is drawn in", async () => {
+      expect(await warnings(`[data-theme]{background:#111;color:#222}`, { theme: "dark" })).toEqual(["contrast-low in the dark theme"]);
+      expect(await warnings(`${page}[data-theme="dark"]{background:#111}`, { theme: "light" })).toEqual(["contrast-low in the dark theme"]);
+    });
+
+    it("reads the site's own theme rules, also on its html element", async () => {
+      const css = `${page}:root[data-theme="dark"]{background:#111}`;
+      expect(await warnings(css, {}, { baseCss: ':host([data-theme="dark"]){--ink:#eee}[data-theme="dark"] .a{color:#eee}' })).toEqual([]);
+      expect(await warnings(page, {}, { baseCss: ':host([data-theme="dark"]){color:#eee}:root{color:#eee}' })).toEqual([]);
+      const scoped = definePageSpec({ name: "t", isolation: "scoped-css", css: { attributeSelectorNames: /^data-theme$/ }, links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } } });
+      const run = async (baseCss: string) => (await renderPage(scoped, { html: '<p class="a">a</p>', css }, { skipCardinalityChecks: false, baseCss })).warnings.map((w) => w.code);
+      expect(await run(':root[data-theme="dark"] .a{color:#eee}')).toEqual([]);
+      expect(await run('html[data-theme="dark"]{color:#eee}')).toEqual(["contrast-low"]);
+      expect(await run(".a{color:#222}")).toEqual(["contrast-low"]);
+    });
   });
 
   it("says once what to use instead", async () => {

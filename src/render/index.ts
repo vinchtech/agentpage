@@ -29,7 +29,7 @@ import { findCovered } from "../sanitize/covered.js";
 import { drawnOutline, findDrawn } from "../sanitize/drawn.js";
 import { findFaded } from "../sanitize/faded.js";
 import { findHidden, findPartRules, mergeOutlines } from "../sanitize/hidden.js";
-import { findHardToRead } from "../sanitize/legibility.js";
+import { findHardToRead, findHardToReadInSlots } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
@@ -89,8 +89,8 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
   /** Defense-in-depth re-sanitization during render (default true). */
   reSanitize?: boolean;
   /**
-   * Skip the checks that only matter before a page goes live: slot counts, required links, and text or protected parts
-   * that the page's CSS hides (default true, so a stored page always renders).
+   * Skip the checks that only matter before a page goes live: slot counts, required links, text or protected parts that
+   * the page's CSS hides, and what is hard to read or use (default true, so a stored page always renders).
    */
   skipCardinalityChecks?: boolean;
 }
@@ -300,10 +300,11 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const [above, below] = [outside("above"), outside("below")];
 
   if (options.skipCardinalityChecks === false) {
-    const css = mergeOutlines(shared.outline, c.outline);
-    const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column, cssLine }) => {
+    const common = { ...shared.outline, rules: shared.outline.rules.map((r) => ({ ...r, origin: "shared" as const })) };
+    const css = mergeOutlines(common, c.outline);
+    const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column, cssLine, element }) => {
       const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
-      return { kind, line, column, cssLine, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
+      return { kind, element, line, column, cssLine, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
     });
     const covered = findCovered(h.outline, css, spec, scopeClass, inlineOutline).map(({ layer, screens, line, column }) => {
       const params = { layer, where: screens ? " on some screens" : "" };
@@ -311,7 +312,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     });
     h.errors.push(...formatIssues(covered, options.formatter));
     const theme = serializeThemeVars(input.themeVars);
-    const host = hostOutline(`${options.baseCss ?? ""}\n:host{${theme}}`, spec.isolation);
+    const host = hostOutline(`${options.baseCss ?? ""}\n${spec.isolation === "shadow-dom" ? ":host" : `.${scopeClass}`}{${theme}}`, spec.isolation);
     const known = found.filter((f) => f.kind === "slot").map(({ line, column, cssLine }) => ({ line, column, cssLine }));
     const hides = (list: Issue[], reason: string, line: number, column: number) =>
       list.push(...formatIssues([createIssue("protected-slot-hidden", line, column, enMessage("protected-slot-hidden", { reason }), { reason })], options.formatter));
@@ -326,15 +327,26 @@ export async function renderPage<TContext = Record<string, unknown>>(
     h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
     // The same again on what the host draws, for what the placeholders of the slots do not show.
     const drawn = drawnOutline(h.outline, { placed: slotHtml, above, below }, spec);
-    for (const { code, reason, line, column, cssLine } of findDrawn(drawn, host, [shared.outline, c.outline], spec, scopeClass, inlineOutline)) {
+    const gone = known.map(({ line, column }) => ({ line, column }));
+    for (const { code, reason, line, column, cssLine } of findDrawn(drawn, host, [common, c.outline], spec, scopeClass, inlineOutline)) {
       if (code === "protected-slot-disabled") h.errors.push(...formatIssues([createIssue(code, line, column, enMessage(code))], options.formatter));
       else if (!known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine))) hides(h.errors, reason, line, column);
+      if (code === "protected-slot-hidden") gone.push({ line, column });
     }
     h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
     // The host's own base styles count too: they may already keep images within the page.
-    const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline;
-    const reading = findHardToRead(h.outline, mergeOutlines(base, shared.outline, c.outline), spec, scopeClass, inlineOutline);
-    h.warnings.push(...formatIssues(reading.map(({ code, params, line, column }) => createIssue(code, line, column, enMessage(code, params), params)), options.formatter));
+    const all = mergeOutlines(host, common, c.outline);
+    const unseen = (list: readonly { kind: string; element: number }[]) => new Set(list.filter((f) => f.kind === "text").map((f) => f.element));
+    const reading = findHardToRead(h.outline, all, spec, scopeClass, inlineOutline, { theme: input.theme, hidden: unseen(found) });
+    const filled = drawnOutline(h.outline, { placed: slotHtml, above, below }, spec, true);
+    const inSlots = findHardToReadInSlots(filled, host, all, spec, scopeClass, inlineOutline, { theme: input.theme, hidden: unseen(findHidden(filled, all, spec, scopeClass, inlineOutline)) });
+    // A part in the colour of its background was reported as hidden, and what the author wrote in a slot is in both.
+    const told = (f: (typeof inSlots)[number]) =>
+      gone.some((k) => k.line === f.line && k.column === f.column) || reading.some((r) => r.code === f.code && r.params.text === f.params.text && r.params.background === f.params.background);
+    reading.push(...inSlots.filter((f) => !told(f)));
+    for (const { code, params, line, column } of reading) {
+      (code === "contrast-unreadable" ? h.errors : h.warnings).push(...formatIssues([createIssue(code, line, column, enMessage(code, params), params)], options.formatter));
+    }
   }
 
   const bodyChunks: string[] = [];

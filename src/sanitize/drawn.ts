@@ -11,6 +11,8 @@ import { decodeEntities } from "./html.js";
 
 /** Looked at per page. A slot that no longer fits is checked by its placeholder only. */
 const MAX_DRAWN = 4_000;
+/** The same for the check on readable text, which takes the first ones: the items of a long list look alike. */
+const MAX_READ = 2_000;
 
 const TOKEN_RE = /<!--[\s\S]*?-->|<(\/?)([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi;
 const ATTR_RE = /([^\s=>"'/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
@@ -34,6 +36,8 @@ interface DrawnElement {
   control: boolean;
   /** The host's HTML itself keeps it out of sight. */
   off: boolean;
+  /** The names of its attributes, to find a behaviour by. */
+  attributes: string[];
 }
 
 /** The elements of HTML that the host wrote. It is trusted, so this only has to follow ordinary markup. */
@@ -73,6 +77,7 @@ function readHtml(html: string): DrawnElement[] {
       shows: (control || PICTURES.has(tag)) && attrs.get("aria-hidden") !== "true",
       control,
       off: attrs.has("hidden") || (tag === "input" && attrs.get("type")?.toLowerCase() === "hidden") || (parent >= 0 && out[parent]!.off),
+      attributes: [...attrs.keys()],
     }) - 1;
     if (!VOID.has(tag) && !SEALED.has(tag) && !m[3]!.endsWith("/")) open.push(index);
   }
@@ -87,8 +92,11 @@ export interface DrawnSlots {
   below: readonly { name: string; html: string }[];
 }
 
-/** The page's elements with what the host draws in place of the slots, as far as that is or holds a protected part. */
-export function drawnOutline<TContext>(outline: readonly OutlineElement[], slots: DrawnSlots, spec: PageSpec<TContext>): OutlineElement[] {
+/**
+ * The page's elements with what the host draws in place of the slots, as far as that is or holds a protected part. With
+ * `everything` all of it, with its text: for the check on readable text.
+ */
+export function drawnOutline<TContext>(outline: readonly OutlineElement[], slots: DrawnSlots, spec: PageSpec<TContext>, everything = false): OutlineElement[] {
   const inSlot: boolean[] = [];
   const tops: number[] = [];
   outline.forEach((el, i) => {
@@ -97,7 +105,7 @@ export function drawnOutline<TContext>(outline: readonly OutlineElement[], slots
   });
 
   let placement = 0;
-  let room = MAX_DRAWN;
+  let room = everything ? MAX_READ : MAX_DRAWN;
   type Kept = { el: Omit<OutlineElement, "parent" | "previous" | "line" | "column">; parent: number };
   /** What to keep of one slot: each protected part whole, and around it only what a selector can reach it by. */
   const keep = (name: string, html: string | undefined): Kept[] | null => {
@@ -111,10 +119,16 @@ export function drawnOutline<TContext>(outline: readonly OutlineElement[], slots
       within[i] = own ?? (el.parent >= 0 ? within[el.parent]! : null) ?? (cls === undefined ? null : { slot: `.${cls}`, at: placement++ });
       if (cls !== undefined) for (let p = el.parent; p >= 0 && !around.has(p); p = els[p]!.parent) around.add(p);
     });
-    if (!within.some(Boolean)) return null;
+    if (!everything && !within.some(Boolean)) return null;
     const at = new Map<number, number>([[-1, -1]]);
     const kept: Kept[] = [];
-    els.forEach(({ tag, id, classes, style, parent, text, shows, control, off }, i) => {
+    els.forEach(({ tag, id, classes, style, parent, text, shows, control, off, attributes }, i) => {
+      if (everything) {
+        if (kept.length >= room) return;
+        const behaviour = attributes.some((a) => a.startsWith(`data-${spec.behaviourPrefix}-`));
+        at.set(i, kept.push({ el: { tag, ...(id ? { id } : {}), classes, ...(style ? { style } : {}), text: text && !off, hidden: false, behaviour, byHost: true, within: name }, parent: at.get(parent)! }) - 1);
+        return;
+      }
       if (!within[i] && !around.has(parent)) return;
       const part = within[i] && !off && (text || shows) ? { part: { ...within[i], text, control } } : {};
       at.set(i, kept.push({ el: { tag, ...(id ? { id } : {}), classes, ...(style ? { style } : {}), text: false, hidden: false, behaviour: false, byHost: true, ...part }, parent: at.get(parent)! }) - 1);
@@ -153,7 +167,7 @@ export function drawnOutline<TContext>(outline: readonly OutlineElement[], slots
     const parent = el.parent < 0 ? -1 : moved[el.parent]!;
     const kept = drawn.get(i);
     if (kept) put(kept, parent, el.line, el.column);
-    else moved[i] = add({ ...el, text: false, parent });
+    else moved[i] = add({ ...el, text: everything && el.text, parent });
   });
   outside(slots.below);
   return out;

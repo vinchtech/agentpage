@@ -34,6 +34,8 @@ export interface OutlineElement {
   part?: DrawnPart;
   /** Drawn by the host, not written by the author. */
   byHost?: boolean;
+  /** Name of the slot that the host drew it in. */
+  within?: string;
   line: number;
   column: number;
 }
@@ -57,7 +59,21 @@ export interface SelectorPart {
   classes: string[];
   /** Its :is(), :where() and :not(). */
   tests?: SelectorTest[];
+  /** Only the page's root. */
+  root?: boolean;
 }
+
+/** A test on the theme that stands on the page's root: `[data-theme="dark"]`, `[data-theme]` or `:not()` with one of them. */
+export interface ThemeTest {
+  /** Which part of the selector has it; -1 for one outside the page. */
+  part: number;
+  /** Any theme when it is left out. */
+  is?: string;
+  not: boolean;
+}
+
+/** How `states` lists a theme test. */
+export const THEME_STATE = "[data-theme]";
 
 /** Whether an element matches one of these selectors, or none of them. */
 export interface SelectorTest {
@@ -82,8 +98,9 @@ export interface StyleRule {
   state: boolean;
   /** That state can come and go, such as :hover. False for one that follows from the HTML, such as :first-child. */
   dynamic: boolean;
-  /** The states it asks for: pseudo-class names, and "[" for an attribute test. */
+  /** The states it asks for: pseudo-class names, `THEME_STATE`, and "[" for any other attribute test. */
   states: readonly string[];
+  themes?: readonly ThemeTest[];
   /** Only :host, the element around the page's root. */
   host: boolean;
   /** Only when the visitor asked for dark colours; such a rule also has `screen`. */
@@ -101,6 +118,10 @@ export interface StyleRule {
   specificity: number;
   declarations: Map<string, StyleValue>;
   line: number;
+  /** As the author wrote it. */
+  selector: string;
+  /** Whose CSS it is, when it is not the page's own. */
+  origin?: "host" | "shared";
 }
 
 export interface StyleOutline {
@@ -112,6 +133,9 @@ export interface StyleOutline {
   /** Every @layer in the order it was first named. */
   layers: string[];
 }
+
+/** What one step between layers adds to the specificity of a rule. */
+export const LAYER = 1e9;
 
 /** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
 export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline {
@@ -127,7 +151,7 @@ export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline 
   });
   const rank = new Map(ranked.map((l, i) => [l, i]));
   return {
-    rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => ({ ...r, specificity: r.specificity + 1e9 * (r.layer === undefined ? layers.length : rank.get(own(i, r.layer))!) })))),
+    rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => (r.host ? r : { ...r, specificity: r.specificity + LAYER * (r.layer === undefined ? layers.length : rank.get(own(i, r.layer))!) })))),
     keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
     frames: new Map(sheets.flatMap((s) => [...s.frames])),
     layers,
@@ -241,7 +265,7 @@ function hides(group: Group, look: Look, strict: boolean): string | null {
 
 /** By its names alone, without its `tests`. */
 const partMatches = (p: SelectorPart, el: OutlineElement): boolean =>
-  (p.tag === undefined || p.tag === el.tag) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
+  (p.tag === undefined || p.tag === el.tag) && (!p.root || el.parent < 0) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
 
 /** For each element, whether the selector matches it. One pass over the page: bit i means "matches the first i+1 parts". */
 export function matchAll(parts: readonly SelectorPart[], elements: readonly OutlineElement[]): Uint8Array {

@@ -2,6 +2,31 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## Unreleased
+
+### Stricter
+
+- **A link or button that cannot be read is refused:** `contrast-unreadable`, for text with a contrast below 2 with its background. Until now it only gave a warning. Where a screen size changes the colours it still does.
+
+### Better
+
+- **Contrast in your slots.** What `resolveSlots` and `renderFallback` draw is measured too, such as a count inside a button. Only what the page's CSS makes worse is reported, not what your own styles already do.
+- **Contrast in themes.** `[data-theme="dark"]` and `[data-theme="light"]` on the page's root are measured, also in a `:not()`. Pages can use them when `css.attributeSelectorNames` allows it.
+- **Contrast with `color-scheme`.** Such a page was skipped. Now only the browser's own colours are left out, and with `light` those count too.
+- The message says which CSS rule decided the colour, and which one lost from it.
+
+### Fixed
+
+- In a shadow root `body a { … }` and `html a { … }` weighed as much as a class, so `body a { color: inherit }` won from `.button { color: #fff }`. They weigh what they do on an ordinary page now. `body { … }` on its own still goes before your base styles.
+- `links.resolve` is asked once for each link. On preview and publish it was asked twice about links to a place on the page, so a resolver that counts went wrong.
+- The check on readable pages reads your `baseCss` and `themeVars` as the browser does, and not as if they were the page's CSS.
+
+### When you update
+
+- Pass the colours of what you draw in `baseCss`, or a page may get a message about a part that has its own background.
+- The weight of `body a` also changes on live pages. A page that needed it to win from a class shows the class's colour now.
+- If you translate the messages yourself: `contrast-unreadable` is new, and `contrast-low` has a `because`.
+
 ## 0.9.0, 23 December 2026
 
 ### New

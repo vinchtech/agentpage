@@ -877,6 +877,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
   // For the author, so not each time the page is served.
   const missingAnchors: SanitizeHtmlResult["missingAnchors"] = [];
+  const missingAt: number[] = [];
+  /** Where the host's own rule had no answer for a link. It is asked once per link, so it can count them. */
+  const unanswered = new Set<number>();
   if (!options.skipCardinalityChecks) {
     for (const { pos, what } of brokenTags) pushWarn(pos, "html-broken-tag", { what });
     const { findings, ids, anchors } = checkStructure(tokens, {
@@ -887,8 +890,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     });
     for (const { pos, code, params } of findings) pushWarn(pos, code, params);
     for (const { id, pos } of anchors) {
-      if (ids.has(id) || spec.links.requiredAnchors?.some((a) => a.href === `#${id}`) || spec.links.resolve?.(`#${id}`, ctx)) continue;
+      if (ids.has(id) || spec.links.requiredAnchors?.some((a) => a.href === `#${id}`)) continue;
       missingAnchors.push({ id, ...locAt(pos) });
+      missingAt.push(pos);
     }
   }
 
@@ -1332,6 +1336,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           }
           linkHost = web?.hostname;
           const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
+          if (!answer) unanswered.add(tok.pos);
           if (answer) {
             if ("refuse" in answer) {
               pushErr(tok.pos, "link-invalid", { href, reason: answer.refuse });
@@ -1659,6 +1664,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     text,
     toc,
     outline,
-    missingAnchors,
+    // A link that the host's own rule answers is the host's to know.
+    missingAnchors: spec.links.resolve ? missingAnchors.filter((_, i) => unanswered.has(missingAt[i]!)) : missingAnchors,
   };
 }

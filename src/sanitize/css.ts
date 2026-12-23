@@ -7,7 +7,8 @@
 //   can never break out of a `<style>` element.
 // - Shadow DOM mode: `:host` is allowed only on its own and may set custom properties (`--*`) only
 //   (protecting outer host `contain: paint; isolation: isolate` from `:host { contain: none !important }`).
-//   `html`, `body`, and `:root` rewrite cleanly to `.${rootClass}`.
+//   `html`, `body`, and `:root` rewrite cleanly to `.${rootClass}`. In `body a` the root keeps the weight of an
+//   element, so the rule does not suddenly outweigh `.button`.
 // - Scoped-CSS mode: every selector is prefixed with `.${rootClass}` (`:scope`, `:host`, `html`,
 //   `body`, `:root` at selector start become `.${rootClass}`). Optional `spareLinkSelectorClass`
 //   protects primary buttons from bare `a` rules via `:where(:not(.button))`.
@@ -23,7 +24,7 @@ import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
 import { COVERING_PROPERTIES } from "./covered.js";
-import { HIDING_PROPERTIES, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { HIDING_PROPERTIES, THEME_STATE, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
 import { READING_PROPERTIES, TEXT_PROPERTIES } from "./legibility.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
@@ -300,6 +301,11 @@ function spareButtonNode(cls: string): PlainNode {
   if (!node) throw new Error("spareLinkSelectorClass failed to parse");
   if (cls === "button") cachedSpareButtonNode = node;
   return structuredClone(node);
+}
+
+/** The page's root with the weight of one element, whatever element the host made it: `:where()` counts for nothing. */
+function lightRootNodes(scopeClass: string): PlainNode[] {
+  return listChildren(convertor.toPlainObject(parse(`:where(.${scopeClass}):not(a)`, { context: "selector" })) as PlainNode);
 }
 
 interface SanitizerCtx<TContext> {
@@ -1100,6 +1106,8 @@ function checkAndRewriteSelector<TContext>(
     if (isHostOrScope(nodes[0]!) && String(nodes[0]!.name ?? "").toLowerCase() === "scope") {
       nodes[0] = { type: "ClassSelector", name: s.scopeClass };
     }
+    // On its own `body` keeps the weight of the class, so it goes before what the host's base styles give the root.
+    if (first.type === "TypeSelector" && isDocRoot && compounds.length > 1) nodes.splice(0, 1, ...lightRootNodes(s.scopeClass));
   }
 
   sel.children = nodes;
@@ -1405,15 +1413,34 @@ function hidingDeclarations(written: readonly PlainNode[]): Map<string, StyleVal
   return out;
 }
 
-function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "states" | "host" | "pseudo" | "specificity"> | null {
+/** Whether this tests the theme on the page's root, itself or in a `:not()`. */
+function themeTest(n: PlainNode): Omit<ThemeTest, "part"> | null {
+  if (n.type === "PseudoClassSelector" && String(n.name ?? "").toLowerCase() === "not") {
+    const written = listChildren(n).flatMap((arg) => (arg.type === "SelectorList" ? listChildren(arg) : [arg]));
+    const [only, ...more] = written.length === 1 ? listChildren(written[0]) : [];
+    const inner = only && only.type === "AttributeSelector" && more.length === 0 ? themeTest(only) : null;
+    return inner && { ...inner, not: true };
+  }
+  if (n.type !== "AttributeSelector" || String((n.name as PlainNode | undefined)?.name ?? "").toLowerCase() !== "data-theme" || n.flags) return null;
+  if (!n.matcher) return { not: false };
+  const value = n.value as PlainNode | undefined;
+  return n.matcher === "=" ? { is: String(value?.value ?? value?.name ?? ""), not: false } : null;
+}
+
+/** `:host` is the element around the root: what the root itself has always wins from it, whatever the weights. */
+const AROUND_ROOT = 1e-20;
+
+function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "states" | "themes" | "host" | "pseudo" | "specificity"> | null {
   const parts: SelectorPart[] = [{ combinator: " ", ids: [], classes: [] }];
   let state = false;
   let dynamic = false;
   let host = false;
   const states: string[] = [];
+  const themes: ThemeTest[] = [];
   let pseudo: StyleRule["pseudo"];
   let specificity = 0;
   let test: ReturnType<typeof selectorTest>;
+  let theme: ReturnType<typeof themeTest>;
   for (const n of listChildren(sel)) {
     const part = parts[parts.length - 1]!;
     const name = String(n.name ?? "");
@@ -1434,6 +1461,12 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
     } else if (n.type === "ClassSelector") {
       part.classes.push(name);
       specificity += 100;
+    } else if ((theme = themeTest(n))) {
+      themes.push({ part: parts.length - 1, ...theme });
+      state = true;
+      states.push(THEME_STATE);
+      dynamic ||= !theme.not;
+      specificity += 100;
     } else if (n.type === "PseudoClassSelector" && ["is", "where", "not", "link"].includes(name.toLowerCase()) && (test = selectorTest(n))) {
       (part.tests ??= []).push(test);
       specificity += test.specificity;
@@ -1444,11 +1477,21 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
         states.push(n.type === "PseudoClassSelector" ? name.toLowerCase() : "[");
         if (n.type !== "PseudoClassSelector" || !STRUCTURAL_RE.test(name.toLowerCase())) dynamic = true;
       }
-      else host = true;
+      else {
+        host = true;
+        // `:host(…)`: only when that element also matches what is in it.
+        for (const inner of listChildren(n).flatMap((arg) => (arg.type === "Selector" ? listChildren(arg) : [arg]))) {
+          const on = themeTest(inner);
+          if (on) themes.push({ part: -1, ...on });
+          states.push(on ? THEME_STATE : "host");
+          state = dynamic = true;
+        }
+      }
       specificity += 100;
     }
   }
-  return { parts, state, dynamic, states, host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
+  const alone = host && parts.length === 1;
+  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: alone, ...(pseudo ? { pseudo } : {}), specificity: alone ? specificity * AROUND_ROOT : specificity };
 }
 
 /** Above every other weight. Only the host's own styles have it: it is taken out of a page's CSS. */
@@ -1467,8 +1510,15 @@ function selectorTest(n: PlainNode): (SelectorTest & { specificity: number }) | 
   return { not: name === "not", any: inner.map((s) => s!.parts), specificity: name === "where" ? 0 : Math.max(...inner.map((s) => s!.specificity)) };
 }
 
+/** A selector as it was written, before it was rewritten; the start of a long one. */
+function writtenAt(sel: PlainNode, source: string): string {
+  const loc = sel.loc as { start?: { offset?: number }; end?: { offset?: number } } | null | undefined;
+  const text = source.slice(loc?.start?.offset ?? 0, loc?.end?.offset ?? 0).replace(/\s+/g, " ").trim();
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
+
 /** The checked rules that can hide something, with the place they were written. */
-function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline(), at: Pick<StyleRule, "screen" | "print" | "dark" | "starting" | "layer"> = { screen: false, print: false, dark: false }): StyleOutline {
+function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOutline = noOutline(), at: Pick<StyleRule, "screen" | "print" | "dark" | "starting" | "layer"> = { screen: false, print: false, dark: false }): StyleOutline {
   for (const node of nodes) {
     const block = node.block as PlainNode | undefined;
     if (node.type === "Rule") {
@@ -1478,7 +1528,7 @@ function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline
         if (declarations.size === 0) continue;
         for (const sel of listChildren(node.prelude as PlainNode)) {
           const parsed = selectorOutline(sel);
-          if (parsed) out.rules.push({ ...parsed, ...at, declarations, line: locOf(sel).line, specificity: parsed.specificity + (important ? IMPORTANT : 0) });
+          if (parsed) out.rules.push({ ...parsed, ...at, declarations, line: locOf(sel).line, selector: writtenAt(sel, source), specificity: parsed.specificity + (important ? IMPORTANT * (parsed.host ? AROUND_ROOT : 1) : 0) });
         }
       }
     } else if (node.type === "Atrule") {
@@ -1498,17 +1548,17 @@ function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline
         // One without a name stands apart from every other.
         const paths = (names.length ? names : [`?${out.layers.length}`]).map((n) => (at.layer ? `${at.layer}.${n}` : n));
         for (const path of paths) path.split(".").forEach((_, i, all) => out.layers.push(all.slice(0, i + 1).join(".")));
-        if (block) styleOutline(listChildren(block), out, { ...at, layer: paths[0] });
+        if (block) styleOutline(listChildren(block), source, out, { ...at, layer: paths[0] });
         continue;
       }
       if (name === "starting-style") {
-        styleOutline(listChildren(block), out, { ...at, starting: true });
+        styleOutline(listChildren(block), source, out, { ...at, starting: true });
         continue;
       }
       const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(node.prelude) as CssNodePlain) as CssNode) : "";
       const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
       const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
-      styleOutline(listChildren(block), out, { ...at, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
+      styleOutline(listChildren(block), source, out, { ...at, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
     }
   }
   return out;
@@ -1516,7 +1566,8 @@ function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline
 
 /**
  * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
- * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page.
+ * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
+ * they stand in front of can be in it. In a shadow root there is no `html`, `body` or `:root` to match.
  */
 export function hostOutline(css: string, isolation: PageSpec["isolation"]): StyleOutline {
   let ast: PlainNode;
@@ -1525,9 +1576,20 @@ export function hostOutline(css: string, isolation: PageSpec["isolation"]): Styl
   } catch {
     return noOutline();
   }
-  const out = styleOutline(listChildren(ast));
-  const behind = (r: StyleRule) => isolation === "scoped-css" && r.parts.length === 1 && (/^(?:html|body)$/.test(r.parts[0]!.tag ?? "") || (r.states.length === 1 && r.states[0] === "root"));
-  return { ...out, rules: out.rules.map((r) => (behind(r) ? { ...r, host: true, state: false, dynamic: false, states: [] } : r)) };
+  const out = styleOutline(listChildren(ast), css);
+  const place = (r: StyleRule): StyleRule[] => {
+    const [head, next] = r.parts;
+    const byState = r.states[0] === "root" || (r.themes?.[0]?.part === 0 && r.states[1] === "root");
+    const outside = byState || head!.tag === "html" || head!.tag === "body";
+    if (!outside) return [r];
+    if (isolation !== "scoped-css") return [];
+    if (head!.classes.length || head!.ids.length || head!.tests || (next && next.combinator !== " ")) return [r];
+    const states = r.states.filter((s) => s !== "root");
+    const known = { states, state: states.length > 0, dynamic: states.length > 0 && r.dynamic };
+    if (!next) return [{ ...r, ...known, host: true, specificity: r.specificity * AROUND_ROOT - (head!.tag === "body" ? 0 : 1) }];
+    return place({ ...r, ...known, parts: r.parts.slice(1), ...(r.themes ? { themes: r.themes.map((t) => ({ ...t, part: Math.max(-1, t.part - 1) })) } : {}) });
+  };
+  return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })) };
 }
 
 /** What a checked `style` attribute sets, for `findHidden`. */
@@ -1611,7 +1673,7 @@ export function sanitizeCss<TContext = Record<string, unknown>>(
   if (s.importantCount >= DEFAULTS.importantWarning) {
     s.warn(null, "css-important-many", { count: s.importantCount });
   }
-  const outline = ast.type === "StyleSheet" ? styleOutline(listChildren(ast)) : noOutline();
+  const outline = ast.type === "StyleSheet" ? styleOutline(listChildren(ast), raw) : noOutline();
 
   let out = "";
   try {

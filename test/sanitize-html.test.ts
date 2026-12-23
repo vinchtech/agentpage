@@ -345,6 +345,21 @@ describe("link, contact and video options", () => {
     },
   });
 
+  it("asks the host's own link rule once for each link", () => {
+    for (const skipCardinalityChecks of [true, false]) {
+      const asked: string[] = [];
+      const spec = definePageSpec({
+        name: "count",
+        isolation: "shadow-dom",
+        links: { policy: "https-and-anchors", resolve: (href) => { asked.push(href); return href === "#visit" ? { href: "https://a.nl" } : href === "#no" ? { refuse: "no" } : undefined; } },
+        media: { images: { validateSrc: () => ({ ok: false }) } },
+      });
+      const r = sanitizeHtml('<a href="#visit">a</a><a href="https://b.nl">b</a><a href="#gone">c</a><a href="#no">d</a><a href="#visit">e</a><a href="#here">f</a><p id="here">g</p>', spec, { skipCardinalityChecks });
+      expect(asked).toEqual(["#visit", "https://b.nl", "#gone", "#no", "#visit", "#here"]);
+      expect(r.missingAnchors.map((a) => a.id)).toEqual(skipCardinalityChecks ? [] : ["gone"]);
+    }
+  });
+
   it("leaves an app's own link attribute to the app", () => {
     const own = definePageSpec({
       name: "own",
