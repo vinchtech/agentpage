@@ -23,7 +23,7 @@ pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a p
 
 - text under another element;
 - a protected part under a small layer, or under a layer whose size or place comes from its content, `var()` or `calc()`. Large layers, blocks pulled up over a part, and shared grid cells are refused;
-- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `color-mix()` or a blend mode, or that gets them only on some screens or in some state. See-through text, and text in the colour of a known background, are refused;
+- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), that a `backdrop-filter` changes the background of, or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()` or `mix-blend-mode` makes it so;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
 - sizes and places set with `var()` or `calc()`;
 - text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
@@ -32,7 +32,7 @@ pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a p
 
 On preview and publish, pagebyagent also warns about broken HTML, dead links, placeholder text, links and buttons without a name, skipped headings, low contrast, tiny text, a focus outline that is taken away, and content that is wider than a phone. These are warnings, so they never refuse a page, with one exception: a link or button whose text has a contrast below 2 with its background is refused. The message names the CSS rule that decided the colour when it won from another one. What you draw in the slots counts too, when the page's colours make it hard to read. It reports only what is certain, so it does not see:
 
-- contrast over an image or gradient, on a page that sets no background of its own (in its CSS or your `baseCss`), or with `color-mix()`;
+- contrast over an image or gradient, on a page that sets no background of its own (in its CSS or your `baseCss`), inside a `mix-blend-mode`, or with a colour from `light-dark()`, `calc()`, `currentcolor` in a mix, or another colour (`rgb(from …)`);
 - the browser's own colours for links, buttons and plain text on a page with a `color-scheme` other than `light`;
 - colours that only a hover, another state or a screen size sets. Dark mode with `prefers-color-scheme: dark` is checked, and so are the themes that `[data-theme="dark"]` and `[data-theme="light"]` on the page's root give it;
 - sizes and widths from `clamp()` or `calc()`, and long words or lines that make a box too wide;

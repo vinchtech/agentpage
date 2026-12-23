@@ -141,7 +141,7 @@ describe("contrast", () => {
     ["a hover colour", '<a class="a" href="https://a.nl">a</a>', `${page}.a{color:#333}.a:hover{color:#eee}`],
     ["dark mode that changes both", "<p>a</p>", `${page}@media (prefers-color-scheme:dark){.ap-page{background:#111;color:#eee}}`],
     ["a variable of the host", '<p class="a">a</p>', `${page}.a{color:var(--brand,#eee)}`],
-    ["a colour it cannot work out", '<p class="a">a</p>', `${page}.a{color:color-mix(in srgb,#fff,#eee)}`],
+    ["a colour it cannot work out", '<p class="a">a</p>', `${page}.a{color:color-mix(in srgb,currentcolor,#eee)}`],
   ])("accepts %s", async (_, html, css) => {
     expect((await codes(html, css)).filter((c) => c === "contrast-low")).toEqual([]);
   });

@@ -13,12 +13,12 @@ import { LAYER, pageElements, THEME_STATE, type OutlineElement, type StyleOutlin
 export const TEXT_PROPERTIES: ReadonlySet<string> = new Set([
   "color", "background", "background-color", "background-image", "font", "font-size", "font-weight", "width", "min-width", "max-width", "inline-size", "block-size",
   "grid-template-columns", "grid-template", "white-space", "outline", "outline-style", "outline-width", "text-shadow", "-webkit-text-fill-color", "color-scheme",
-  "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image",
+  "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", "mix-blend-mode",
 ]);
 /** What this check reads, on top of the properties of the other checks. */
 export const READING_PROPERTIES = [
   ...TEXT_PROPERTIES, "outline-color", "box-shadow", "border", "border-color", "border-width", "border-style", "border-bottom", "border-bottom-color",
-  "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-thickness", "text-underline-offset",
+  "text-decoration", "text-decoration-line", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "contain", "rotate",
 ] as const;
 
 export interface ReadingFinding {
