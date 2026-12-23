@@ -48,7 +48,7 @@ export interface SanitizeCssResult {
   outline: StyleOutline;
 }
 
-const noOutline = (): StyleOutline => ({ rules: [], keyframes: new Map() });
+const noOutline = (): StyleOutline => ({ rules: [], keyframes: new Map(), frames: new Map(), layers: [] });
 
 const DEFAULTS = {
   selectorsPerRule: 20,
@@ -121,6 +121,11 @@ const ALLOWED_PROPERTIES = words(`
   transition transition-property transition-duration transition-timing-function transition-delay
   animation animation-name animation-duration animation-timing-function animation-delay
   animation-iteration-count animation-direction animation-fill-mode animation-play-state
+  animation-timeline animation-range animation-range-start animation-range-end
+  scroll-timeline scroll-timeline-name scroll-timeline-axis view-timeline view-timeline-name view-timeline-axis view-timeline-inset timeline-scope
+  interpolate-size corner-shape text-box text-box-trim text-box-edge initial-letter
+  scrollbar-color scrollbar-width scrollbar-gutter shape-outside shape-margin shape-image-threshold
+  -webkit-text-stroke -webkit-text-stroke-width -webkit-text-stroke-color
   counter-reset counter-increment
   list-style list-style-type list-style-position table-layout caption-side empty-cells
   cursor pointer-events user-select content quotes image-rendering color-scheme isolation will-change
@@ -1270,10 +1275,35 @@ function cleanKeyframes<TContext>(node: PlainNode, s: SanitizerCtx<TContext>): P
   return node;
 }
 
+const LAYER_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}(?:\.[a-zA-Z][a-zA-Z0-9_-]{0,47}){0,3}$/;
+
+/** `@layer a, b;`, `@layer a { … }` and `@layer { … }`. */
+function cleanLayer<TContext>(node: PlainNode, depth: number, s: SanitizerCtx<TContext>): PlainNode | null {
+  const names = listChildren(node.prelude as PlainNode | undefined).flatMap((list) => listChildren(list));
+  const block = node.block as PlainNode | undefined;
+  if (names.some((n) => n.type !== "Layer" || hasEscape(n.name) || !LAYER_RE.test(String(n.name)) || RESERVED_ANIMATION_NAMES.has(String(n.name).toLowerCase())) || (block ? names.length > 1 : names.length === 0)) {
+    s.err(node, "layer-name");
+    return null;
+  }
+  // Without a shadow root the site's own layers are in the same list, so the page's get names of their own.
+  if (s.spec.isolation === "scoped-css") for (const n of names) n.name = `${s.scopeClass}-${String(n.name)}`;
+  if (!block) return node;
+  const kept = cleanNodeList(listChildren(block), depth + 1, s);
+  // An empty named layer still sets the order.
+  if (kept.length === 0 && names.length === 0) return null;
+  block.children = kept;
+  return node;
+}
+
 function cleanAtRule<TContext>(atrule: PlainNode, depth: number, s: SanitizerCtx<TContext>): PlainNode | null {
   const name = String(atrule.name ?? "").toLowerCase();
+  if (name === "property") {
+    s.err(atrule, "at-rule-property");
+    return null;
+  }
+  const plain = name === "layer" || name === "starting-style";
   const allowContainer = s.spec.css.allowContainerQueries && name === "container";
-  if (name !== "media" && name !== "supports" && name !== "keyframes" && !allowContainer) {
+  if (name !== "media" && name !== "supports" && name !== "keyframes" && !plain && !allowContainer) {
     s.err(atrule, "at-rule-not-allowed", { name });
     return null;
   }
@@ -1288,9 +1318,12 @@ function cleanAtRule<TContext>(atrule: PlainNode, depth: number, s: SanitizerCtx
     s.err(atrule, "at-rule-too-deep", { max: DEFAULTS.atRuleDepth });
     return null;
   }
+  if (name === "layer") return cleanLayer(atrule, depth, s);
   const prelude = atrule.prelude as PlainNode | undefined;
   const ok =
-    name === "media"
+    name === "starting-style"
+      ? !prelude
+    : name === "media"
       ? checkMediaPrelude(prelude)
       : name === "container"
         ? checkContainerPrelude(prelude)
@@ -1414,7 +1447,7 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
 }
 
 /** The checked rules that can hide something, with the place they were written. */
-function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline(), at = { screen: false, print: false, dark: false }): StyleOutline {
+function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline(), at: Pick<StyleRule, "screen" | "print" | "dark" | "starting" | "layer"> = { screen: false, print: false, dark: false }): StyleOutline {
   for (const node of nodes) {
     const block = node.block as PlainNode | undefined;
     if (node.type === "Rule") {
@@ -1427,14 +1460,31 @@ function styleOutline(nodes: readonly PlainNode[], out: StyleOutline = noOutline
     } else if (node.type === "Atrule") {
       const name = String(node.name ?? "").toLowerCase();
       if (name === "keyframes") {
+        const name = String(listChildren(node.prelude as PlainNode)[0]?.name ?? "");
         const props = new Set(listChildren(block).flatMap((frame) => [...hidingDeclarations(frame.block as PlainNode | undefined).keys()]));
-        out.keyframes.set(String(listChildren(node.prelude as PlainNode)[0]?.name ?? ""), props);
+        out.keyframes.set(name, props);
+        out.frames.set(name, listChildren(block).map((frame) => ({
+          last: listChildren(frame.prelude as PlainNode).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
+          declarations: hidingDeclarations(frame.block as PlainNode | undefined),
+        })));
+        continue;
+      }
+      if (name === "layer") {
+        const names = listChildren(node.prelude as PlainNode | undefined).flatMap((list) => listChildren(list)).map((n) => String(n.name));
+        // One without a name stands apart from every other.
+        const paths = (names.length ? names : [`?${out.layers.length}`]).map((n) => (at.layer ? `${at.layer}.${n}` : n));
+        for (const path of paths) path.split(".").forEach((_, i, all) => out.layers.push(all.slice(0, i + 1).join(".")));
+        if (block) styleOutline(listChildren(block), out, { ...at, layer: paths[0] });
+        continue;
+      }
+      if (name === "starting-style") {
+        styleOutline(listChildren(block), out, { ...at, starting: true });
         continue;
       }
       const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(node.prelude) as CssNodePlain) as CssNode) : "";
       const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
       const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
-      styleOutline(listChildren(block), out, { screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
+      styleOutline(listChildren(block), out, { ...at, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
     }
   }
   return out;

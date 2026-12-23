@@ -26,7 +26,7 @@ import {
 } from "../sanitize/index.js";
 import { inlineOutline } from "../sanitize/css.js";
 import { findCovered } from "../sanitize/covered.js";
-import { findHidden } from "../sanitize/hidden.js";
+import { findHidden, mergeOutlines } from "../sanitize/hidden.js";
 import { findHardToRead } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
@@ -242,7 +242,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
 
   if (options.skipCardinalityChecks === false) {
-    const css = { rules: [...shared.outline.rules, ...c.outline.rules], keyframes: new Map([...shared.outline.keyframes, ...c.outline.keyframes]) };
+    const css = mergeOutlines(shared.outline, c.outline);
     const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column }) => {
       const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
       return { kind, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
@@ -255,8 +255,8 @@ export async function renderPage<TContext = Record<string, unknown>>(
     h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
     h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
     // The host's own base styles count too: they may already keep images within the page.
-    const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline.rules;
-    const reading = findHardToRead(h.outline, { ...css, rules: [...base, ...css.rules] }, spec, scopeClass, inlineOutline);
+    const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline;
+    const reading = findHardToRead(h.outline, mergeOutlines(base, shared.outline, c.outline), spec, scopeClass, inlineOutline);
     h.warnings.push(...formatIssues(reading.map(({ code, params, line, column }) => createIssue(code, line, column, enMessage(code, params), params)), options.formatter));
   }
 

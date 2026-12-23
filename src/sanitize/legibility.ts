@@ -63,7 +63,7 @@ export function findHardToRead<TContext>(
   const count = elements.length;
   const onlyRoot = Uint8Array.from(elements, (_, e) => (e === 0 ? 1 : 0));
   const matches = (rule: StyleRule): Uint8Array => (rule.host ? onlyRoot : matching(rule));
-  const rules = css.rules.filter((r) => !r.print);
+  const rules = css.rules.filter((r) => !r.print && !r.starting);
 
   /** What each element is set to by the rules that hold, with `background` split into its colour and its image. */
   const cascade = (dark: boolean): Look[] => {

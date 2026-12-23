@@ -52,7 +52,7 @@ export function findCovered<TContext>(
   inline: (style: string) => Map<string, StyleValue>,
 ): CoveredFinding[] {
   if (!outline.some((el) => el.slot !== undefined && spec.protectedSlotNames.has(el.slot))) return [];
-  const rules = css.rules.filter((r) => !r.print && !r.dynamic);
+  const rules = css.rules.filter((r) => !r.print && !r.dynamic && !r.starting);
   const usual = coveredBy(outline, rules.filter((r) => !r.screen), spec, scopeClass, inline);
   const some = rules.some((r) => r.screen) ? coveredBy(outline, rules, spec, scopeClass, inline) : usual;
   return [...new Set([...usual.keys(), ...some.keys()])].map((slot) => {

@@ -63,6 +63,10 @@ export interface StyleRule {
   host: boolean;
   /** Only when the visitor asked for dark colours; such a rule also has `screen`. */
   dark: boolean;
+  /** Only the moment the element appears, as the start of a transition (@starting-style). */
+  starting?: boolean;
+  /** Its @layer, as `outer.inner`. */
+  layer?: string;
   /** Styles this part of the element instead of the element itself. */
   pseudo?: "before" | "after";
   /** Inside @media or @container: holds on some screens. */
@@ -78,6 +82,31 @@ export interface StyleOutline {
   rules: StyleRule[];
   /** Per @keyframes name: the properties it sets. */
   keyframes: Map<string, Set<string>>;
+  /** Per @keyframes name: what each frame sets, and whether it is the last one. */
+  frames: Map<string, { last: boolean; declarations: Map<string, StyleValue> }[]>;
+  /** Every @layer in the order it was first named. */
+  layers: string[];
+}
+
+/** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
+export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline {
+  const own = (sheet: number, path: string) => path.replace(/\?/g, `?${sheet}-`);
+  const layers = [...new Set(sheets.flatMap((s, i) => s.layers.map((l) => own(i, l))))];
+  const place = new Map(layers.map((l, i) => [l, i]));
+  const steps = (path: string) => path.split(".").map((_, i, all) => place.get(all.slice(0, i + 1).join("."))!);
+  // Later layers win. Rules directly in a layer win over the layers inside it, and rules in no layer over all of them.
+  const ranked = [...layers].sort((a, b) => {
+    const [x, y] = [steps(a), steps(b)];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
+    return y.length - x.length;
+  });
+  const rank = new Map(ranked.map((l, i) => [l, i]));
+  return {
+    rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => ({ ...r, specificity: r.specificity + 1e9 * (r.layer === undefined ? layers.length : rank.get(own(i, r.layer))!) })))),
+    keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
+    frames: new Map(sheets.flatMap((s) => [...s.frames])),
+    layers,
+  };
 }
 
 /** The properties that can hide an element, grouped by what else could bring it back. */
@@ -92,7 +121,13 @@ const GROUPS = {
 } as const;
 type Group = keyof typeof GROUPS;
 
-export const HIDING_PROPERTIES: ReadonlySet<string> = new Set([...Object.values(GROUPS).flat(), "font", "animation", "animation-name"]);
+export const HIDING_PROPERTIES: ReadonlySet<string> = new Set([
+  ...Object.values(GROUPS).flat(), "font",
+  "animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline",
+  "transition", "transition-duration", "transition-delay",
+]);
+/** States that last only while the visitor does something. */
+const PASSING = new Set(["hover", "active", "focus", "focus-visible", "focus-within"]);
 const FAR = 900;
 
 type Look = Map<string, { value: StyleValue; line: number; specificity: number }>;
@@ -226,7 +261,7 @@ export function findHidden<TContext>(
   const looks: Look[] = elements.map(() => new Map());
   const sometimes: StyleRule[] = [];
   for (const rule of css.rules) {
-    if (rule.print || rule.pseudo) continue;
+    if (rule.print || rule.pseudo || rule.starting) continue;
     if (rule.state || rule.screen) {
       sometimes.push(rule);
       continue;
@@ -244,15 +279,17 @@ export function findHidden<TContext>(
     if (el.style) for (const [prop, value] of inline(el.style)) looks[e]!.set(prop, { value, line: 0, specificity: Number.POSITIVE_INFINITY });
   });
 
-  /** Whether a state, a screen size or an animation can undo this on the element. */
-  const broughtBack = (e: number, group: Group): boolean => {
+  /** Whether a state, a screen size or an animation can undo this on the element; for a protected part (`strict`) only for good. */
+  const broughtBack = (e: number, group: Group, strict: boolean): boolean => {
     const props: readonly string[] = GROUPS[group];
     const el = elements[e]!;
-    for (const name of [...(looks[e]!.get("animation")?.value.words ?? []), ...(looks[e]!.get("animation-name")?.value.words ?? [])]) {
+    const words = ["animation", "animation-name", "animation-fill-mode"].flatMap((p) => looks[e]!.get(p)?.value.words ?? []);
+    for (const name of strict && !words.some((w) => w === "forwards" || w === "both" || w === "infinite") ? [] : words) {
       if (props.some((p) => css.keyframes.get(name)?.has(p))) return true;
     }
     return sometimes.some((rule) => {
       if (!props.some((p) => rule.declarations.has(p)) || !partMatches(rule.parts[rule.parts.length - 1]!, el)) return false;
+      if (strict && rule.states.some((s) => PASSING.has(s))) return false;
       const then: Look = new Map(looks[e]);
       for (const [p, value] of rule.declarations) then.set(p, { value, line: rule.line, specificity: 0 });
       return hides(group, then, false) === null;
@@ -275,7 +312,7 @@ export function findHidden<TContext>(
       const prop = hides(group, looks[e]!, strict);
       // A behaviour can undo what is not displayed or see-through, not text without a size or off the screen.
       if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e]!.behaviour)) continue;
-      if (broughtBack(e, group)) continue;
+      if (broughtBack(e, group, strict)) continue;
       reason = describe(e, prop, looks[e]!);
       break;
     }
@@ -304,6 +341,35 @@ export function findHidden<TContext>(
     return inherited(e, "visibility", strict) ?? inherited(e, "size", strict);
   };
 
+  const LAST = 10_000;
+  /** Longest this look takes to run through its animation or transition, in ms. */
+  const time = (look: Look, ...props: string[]): number => {
+    const values = props.map((p) => look.get(p)?.value).filter((v) => v !== undefined);
+    if (values.some((v) => v.words.includes("var") || v.words.includes("calc"))) return Number.POSITIVE_INFINITY;
+    return values.flatMap((v) => v.numbers).reduce((sum, { value, unit }) => sum + (unit === "s" ? value * 1000 : unit === "ms" ? value : 0), 0);
+  };
+  /** Why an animation or transition around a protected part can keep it out of sight. A short fade in is fine. */
+  const hiddenInTime = (e: number): string | null => {
+    const hiding = (declarations: Map<string, StyleValue>): boolean => {
+      const look: Look = new Map([...declarations].map(([p, value]) => [p, { value, line: 0, specificity: 0 }]));
+      return ([...WHOLE, "visibility", "size"] as const).some((g) => hides(g, look, true) !== null || (g === "place" && hides(g, new Map([["position", { value: { numbers: [], words: ["relative"], scales: [] }, line: 0, specificity: 0 }], ...look]), true) !== null));
+    };
+    for (let i = e; i >= 0; i = elements[i]!.parent) {
+      const settings = [looks[i]!, ...sometimes.filter((r) => matches(r)[i]).map((r): Look => new Map([...looks[i]!, ...[...r.declarations].map(([p, value]) => [p, { value, line: r.line, specificity: 0 }] as const)]))];
+      for (const look of settings) {
+        const words = ["animation", "animation-name", "animation-direction", "animation-iteration-count", "animation-play-state"].flatMap((p) => look.get(p)?.value.words ?? []);
+        for (const name of new Set(words)) {
+          const frames = css.frames.get(name)?.filter((f) => hiding(f.declarations));
+          if (!frames?.length) continue;
+          const stays = frames.some((f) => f.last) || words.some((w) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/.test(w)) || look.has("animation-timeline") || time(look, "animation", "animation-duration", "animation-delay") > LAST;
+          if (stays) return `the animation ${name}`;
+        }
+      }
+      if (css.rules.some((r) => r.starting && matches(r)[i] && hiding(r.declarations)) && time(looks[i]!, "transition", "transition-duration", "transition-delay") > LAST) return "a slow transition from @starting-style";
+    }
+    return null;
+  };
+
   const findings: HiddenFinding[] = [];
 
   for (const e of protectedAt) {
@@ -324,6 +390,7 @@ export function findHidden<TContext>(
         if (reason) break;
       }
     }
+    reason ??= hiddenInTime(e);
     if (reason) findings.push({ kind: "slot", reason, line: el.line, column: el.column });
   }
 

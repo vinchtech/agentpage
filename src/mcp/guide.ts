@@ -418,7 +418,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
 
   const refused = [
     "position: fixed",
-    "@import, @font-face, @layer, @property, @page and other at-rules",
+    "@import, @font-face, @property, @page and other at-rules",
     "url() outside the host's media rules",
     `z-index beyond ±${spec.css.zIndexLimit}`,
     "backslash escapes in selectors and values",
@@ -443,7 +443,8 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
       ? `only the page's documented classes: every selector starts at one of them (${hooks.slice(0, 6).join(", ")}${hooks.length > 6 ? ", …" : ""}) or is :host; no ids, and [open] is the only attribute selector`
       : `classes, ids, elements, the usual pseudo-classes (including :is(), :where(), :not()${css.allowHas === true ? " and :has()" : ""}) and attribute tests on data-${spec.behaviourPrefix}-*, a behaviour's stateAttributes, aria-*, open, hidden, disabled, role, lang and dir`,
     "::before, ::after, ::marker, ::placeholder, ::first-line, ::first-letter, ::selection",
-    "@media, @supports and @keyframes",
+    "@media, @supports, @keyframes, @layer and @starting-style",
+    "animations that follow the scroll: animation-timeline (after animation) with scroll() or view(), and animation-range",
     ...(spec.css.allowContainerQueries ? ["@container with container-type / container-name"] : []),
     `custom properties and var(), calc(), clamp(), min(), max(), gradients, grid, flexbox, position ${positions.filter((p) => p !== "static" && p !== "relative").join("/") || "relative"}`,
   ];
