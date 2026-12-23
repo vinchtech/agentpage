@@ -4,6 +4,7 @@
 import { canJoin, checkPage, checkSite, EXAMPLES, type Result } from "./check.ts";
 import { add, findListed, list, one, refresh, site } from "./directory.ts";
 import { get, isOwn, readAddress, type Get } from "./fetch.ts";
+import film from "./generated/film.json";
 import entries from "./generated/search.json";
 import { HEADERS } from "./headers.ts";
 import { added, checkForm, checkResult, checkText } from "./pages/check.ts";
@@ -40,7 +41,7 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
   }
   if (request.method !== "GET" && request.method !== "HEAD") return answer("Only GET works here.", 405, "text/plain", { allow: "GET, HEAD" });
 
-  if (path === "/film.mp4") return ranged(request, await env.ASSETS.fetch(new Request(url, { method: request.method })));
+  if (path === "/film.mp4") return ranged(request, await env.ASSETS.fetch(new Request(url, { method: request.method })), film.size);
   if (path === "/check" || path === "/check.md") {
     const input = url.searchParams.get("address") ?? "";
     if (!input.trim()) return answer(checkForm(), 200, "text/html", cached);

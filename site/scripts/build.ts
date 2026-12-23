@@ -1,7 +1,7 @@
 // Makes every page that is the same for everyone into public/, and the search index the Worker reads. The Worker
 // (src/index.ts) makes the rest: check, directory and search results.
 
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { SOURCE } from "../../film/pages.js";
 import { html, raw } from "../src/html.ts";
@@ -272,6 +272,7 @@ const { HEADERS, EXAMPLE_POLICY } = await import("../src/headers.ts");
 write("/_headers", `/*\n${Object.entries(HEADERS).map(([k, v]) => `  ${k}: ${v}`).join("\n")}\n/examples/*\n  ! content-security-policy\n  content-security-policy: ${EXAMPLE_POLICY}\n/*.md\n  content-type: text/markdown; charset=utf-8\n  access-control-allow-origin: *\n${V}/*.json\n  access-control-allow-origin: *\n/fonts/*\n  cache-control: public, max-age=31536000, immutable\n`);
 
 mkdirSync(`${root}src/generated`, { recursive: true });
+writeFileSync(`${root}src/generated/film.json`, JSON.stringify({ size: statSync(`${root}assets/film.mp4`).size }));
 writeFileSync(`${root}src/generated/search.json`, JSON.stringify(entries));
 
 // ---------- Every menu item and every link must lead somewhere

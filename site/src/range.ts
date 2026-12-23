@@ -1,16 +1,16 @@
 /**
  * Sends a part of a file when the browser asks for one. Static assets always come whole, and Safari doesn't play a film
- * without this. `whole` is the answer with the complete file.
+ * without this. `whole` is the answer with the complete file, and `size` its length: online, that answer doesn't say it.
  */
-export function ranged(request: Request, whole: Response): Response {
-  const size = Number(whole.headers.get("content-length"));
-  if (whole.status !== 200 || !size) return whole;
+export function ranged(request: Request, whole: Response, size: number): Response {
+  if (whole.status !== 200) return whole;
   const headers = new Headers(whole.headers);
   headers.set("accept-ranges", "bytes");
+  headers.set("content-length", String(size));
   const asked = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range")?.trim() ?? "");
   const same = request.headers.get("if-range");
   // No range, several ranges, or a range of an older version of the file: the whole file, as the rules of HTTP allow.
-  if (request.method !== "GET" || !asked || (!asked[1] && !asked[2]) || (same && same !== whole.headers.get("etag"))) return new Response(whole.body, { status: 200, headers });
+  if (request.method !== "GET" || !asked || (!asked[1] && !asked[2]) || (same && same !== whole.headers.get("etag"))) return new Response(whole.body?.pipeThrough(new FixedLengthStream(size)) ?? null, { status: 200, headers });
   // "bytes=-500" means the last 500.
   const start = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2]));
   const end = asked[1] && asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1;

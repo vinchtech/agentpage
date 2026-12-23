@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { ranged } from "../src/range.ts";
 
 const file = Uint8Array.from({ length: 1000 }, (_, i) => i % 251);
-/** The file in uneven pieces, as it comes from storage. */
+/** The file in uneven pieces and without its length, as it comes online. */
 const whole = () => {
   let at = 0;
   const body = new ReadableStream({
@@ -11,9 +11,9 @@ const whole = () => {
       c.enqueue(file.slice(at, (at += 333)));
     },
   });
-  return new Response(body, { headers: { "content-length": "1000", "content-type": "video/mp4", etag: '"a"' } });
+  return new Response(body, { headers: { "content-type": "video/mp4", etag: '"a"' } });
 };
-const ask = (range?: string, more: Record<string, string> = {}) => ranged(new Request("https://madebyagent.page/film.mp4", { headers: { ...(range ? { range } : {}), ...more } }), whole());
+const ask = (range?: string, more: Record<string, string> = {}) => ranged(new Request("https://madebyagent.page/film.mp4", { headers: { ...(range ? { range } : {}), ...more } }), whole(), 1000);
 
 test.each([
   ["bytes=0-1", 0, 1],
