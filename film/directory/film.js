@@ -34,10 +34,12 @@ const streetEl = $("#street");
 streetEl.innerHTML = `<g>${street()}</g>`;
 const flames = [...streetEl.querySelectorAll(".flame")], waves = [...streetEl.querySelectorAll(".wave")];
 const STREET = [
-  [-1, 0.01, { x: 250, y: tall ? -330 : -215, s: tall ? 1.75 : 1.72 }],
-  [0, 2.3, { x: 250, y: tall ? -330 : -215, s: tall ? 1.6 : 1.55 }, (k) => k],
-  [T.street, 1.3, { x: 250, y: -640, s: tall ? 0.76 : 0.55 }],
-  [T.street + 1.3, 1.4, { x: 250, y: -640, s: tall ? 0.72 : 0.52 }, (k) => k],
+  [0, 0.01, { x: tall ? -700 : -420, y: tall ? -560 : -330, s: 0.85 }],
+  [0, T.town + 0.1, { x: tall ? 500 : 640, y: tall ? -560 : -330, s: 0.85 }, (k) => k],
+  [T.town, 1.2, { x: 250, y: -640, s: tall ? 0.76 : 0.55 }],
+  [T.town + 1.2, 1.2, { x: 250, y: -640, s: tall ? 0.72 : 0.52 }, (k) => k],
+  [T.nonna - 0.2, 0.8, { x: 250, y: tall ? -330 : -215, s: tall ? 1.52 : 1.48 }],
+  [T.nonna + 0.6, 2.6, { x: 250, y: tall ? -330 : -215, s: tall ? 1.6 : 1.55 }, (k) => k],
 ];
 function drawStreet(t) {
   const live = t < T.form + 0.4;
@@ -57,7 +59,7 @@ const shouts = SHOUTS.map(([, words], i) => {
 });
 function drawShouts(t) {
   shouts.forEach((el, i) => {
-    const at = SHOUTS[i][0], off = i < 3 ? T.street : T.noBox - 0.25;
+    const at = SHOUTS[i][0], off = i < 3 ? T.form - 0.15 : T.noBox - 0.25;
     const live = between(t, at, off + 0.2);
     show_(el, live);
     if (live) el.style.transform = `rotate(${SPOTS[i][2] + Math.sin((t - at) * 30) * 3 * Math.max(0, 1 - (t - at) * 2)}deg) scale(${back(go(t, at, 0.28)) * (1 - io(go(t, off, 0.18)))})`;
@@ -124,8 +126,8 @@ function drawDirectory(t) {
   $("#dir").style.filter = t > T.neighbours ? `grayscale(${clamp(go(t, T.neighbours, 24))})` : "";
   const up = back(go(t, T.template + 0.25, 0.45));
   cards[0].style.transform = t < T.nice ? `translateY(${(1 - up) * 1100}px)` : `scale(${1 + 0.05 * Math.sin(Math.PI * go(t, T.nice, 0.35))})`;
-  parts.forEach((p, i) => { p.style.visibility = t >= (LAND[i] ?? 15.75) + 0.35 ? "inherit" : "hidden"; });
-  holes.forEach((p, i) => { p.style.visibility = t >= (LAND[i] ?? 15.75) + 0.35 ? "hidden" : "inherit"; });
+  parts.forEach((p, i) => { p.style.visibility = t >= (LAND[i] ?? T.template + 3.5) + 0.35 ? "inherit" : "hidden"; });
+  holes.forEach((p, i) => { p.style.visibility = t >= (LAND[i] ?? T.template + 3.5) + 0.35 ? "hidden" : "inherit"; });
   const same = [[T.same1, 1], [T.same2, 2], [T.same3, 3]].find(([at]) => between(t, at, at + 1.2));
   show_(wires, same);
   if (same) {
@@ -180,38 +182,55 @@ function drawForm(t) {
   });
 }
 
-// ---------------------------------------------------------------- 3. the template falls apart
-const tpl = $("#tpl");
+// ---------------------------------------------------------------- 3. the template goes, except for what has to be yours
+const tpl = $("#tpl"), rules = $("#rules"), code = rules.firstElementChild;
+const R = tall ? { code: [40, 40, W - 80, 540], sheet: { x: W / 2, y: 985, s: 0.9 } } : { code: [40, 40, 860, VIEW - 80], sheet: { x: 1410, y: VIEW / 2, s: 0.94 } };
+rules.style.setProperty("--code", tall ? "36px" : "50px");
+place(code, R.code);
 const sheet = make(tpl, "card"), pieces = SLOTS.map((r) => { const el = make(sheet, "ph"); place(el, r); return el; });
-Object.assign(sheet.style, { left: `${W / 2 - 400}px`, top: `${VIEW / 2 - 430}px` });
-function drawTemplate(t) {
-  const live = between(t, T.noTemplate - 0.6, T.chat + 0.4);
-  show_(tpl, live);
+const free = make(sheet, "free", "theirs"), booking = make(sheet, "own", "Book a table"), reporting = make(sheet, "own", "Report this page");
+place(free, [40, 124, 720, 590]); place(booking, SLOTS[7]); place(reporting, [430, 36, 330, 64]);
+reporting.style.fontSize = "30px";
+Object.assign(sheet.style, { left: "-400px", top: "-430px" });
+const RULES = "slots: {\n  book: {\n    protected: true,\n  },\n  report: {\n    protected: true,\n  },\n},";
+function drawRules(t) {
+  const live = between(t, T.throwOut - 0.6, T.chat + 0.4);
+  show_(tpl, live); show_(rules, live && t > T.keep - 0.4);
   if (!live) return;
-  const fall = (at) => Math.max(0, t - at) ** 2 * 5200;
-  pieces.forEach((p, i) => { const f = fall(FALL[i]); p.style.transform = `translate(${f * (i % 2 ? 0.08 : -0.08)}px,${f}px) rotate(${f * (i % 2 ? 0.03 : -0.03)}deg)`; });
-  sheet.style.transform = `scale(${FIT}) translateY(${fall(T.chat - 0.3)}px) rotate(${fall(T.chat - 0.3) * -0.01}deg)`;
+  const fall = (at) => Math.max(0, t - at) ** 2 * 5200, gone = fall(T.chat - 0.3);
+  pieces.forEach((p, i) => { const f = i < 7 ? fall(FALL[i]) : 0; p.style.transform = `translate(${f * (i % 2 ? 0.08 : -0.08)}px,${f}px) rotate(${f * (i % 2 ? 0.03 : -0.03)}deg)`; });
+  show_(pieces[7], t < T.booking);
+  const k = io(go(t, T.keep - 0.3, 0.6)), at = { x: lerp(W / 2, R.sheet.x, k), y: lerp(VIEW / 2, R.sheet.y, k), s: lerp(FIT, R.sheet.s, k) };
+  sheet.style.transform = `translate(${at.x}px,${at.y + gone}px) scale(${at.s}) rotate(${gone * -0.01}deg)`;
+  code.style.transform = `translate(${tall ? 0 : (1 - k) * -W}px,${(tall ? (1 - k) * -VIEW : 0) - gone}px)`;
+  const typed = RULES.slice(0, Math.round(RULES.length * go(t, T.keep + 0.2, 2)));
+  const lit = t >= T.theirs ? "" : t >= T.report ? "report" : t >= T.booking ? "book" : "";
+  const html = typed.split("\n").map((l) => (lit && l.trim().startsWith(lit) ? `  <mark>${l.trim()}</mark>` : l)).join("\n");
+  if (code.lastElementChild.dataset.html !== html) { code.lastElementChild.dataset.html = html; code.lastElementChild.innerHTML = html; }
+  [[booking, T.booking], [reporting, T.report], [free, T.theirs + 0.35]].forEach(([el, when]) => { show_(el, t >= when); el.style.transform = `scale(${lerp(el === free ? 0.9 : 1.25, 1, back(go(t, when, 0.35)))})`; });
 }
 
 // ---------------------------------------------------------------- 4. the agent makes a page
-const chat = $("#chat");
+const chat = $("#chat"), chatText = chat.querySelector("p");
 const chatSize = { w: tall ? 960 : 1560, h: 0 };
 function drawChat(t) {
   const live = between(t, T.chat - 0.2, T.send + 0.4);
   show_(chat, live);
   if (!live) return;
-  chat.firstElementChild.textContent = typedAt(typing.chat, t) + (t % 0.4 < 0.25 && t < T.send - 0.3 ? "|" : "");
+  chatText.textContent = typedAt(typing.chat, t) + (t % 0.4 < 0.25 && t < T.send - 0.3 ? "|" : "");
   chat.style.transform = `translateY(${(1 - back(go(t, T.chat - 0.1, 0.4))) * VIEW}px) scale(${1 - io(go(t, T.send + 0.1, 0.2))})`;
   chat.lastElementChild.style.background = t >= T.send ? "#ff4a26" : "";
 }
 
 const D = tall
-  ? { html: [40, 620, W - 80, 270], css: [40, 884, W - 80, VIEW - 924], view: [40, 40, W - 80, 560] }
-  : { html: [40, 40, 820, 340], css: [40, 374, 820, VIEW - 414], view: [900, 40, W - 940, VIEW - 80] };
+  ? { html: [40, 620, W - 80, 270], css: [40, 884, W - 80, VIEW - 924], view: [40, 96, W - 80, 504] }
+  : { html: [40, 40, 820, 340], css: [40, 374, 820, VIEW - 414], view: [900, 96, W - 940, VIEW - 136] };
 const desk = $("#desk"), [htmlField, cssField] = desk.querySelectorAll(".field");
 place(htmlField, D.html); place(cssField, D.css);
 const draft = pageFrame(SITE);
 desk.append(draft.el);
+const addr = make(desk, "addr", "your-directory.example/da-rosa");
+place(addr, [D.view[0], D.view[1] - 56, D.view[2], 56]);
 const last = { page: "", html: "", css: "" };
 const scroll = (field, text, h) => { field.lastElementChild.textContent = text; field.lastElementChild.style.transform = `translateY(${-33 * Math.max(0, text.split("\n").length - Math.floor((h - 40) / 33))}px)`; };
 function drawDesk(t) {
@@ -221,7 +240,7 @@ function drawDesk(t) {
   const open = (i) => out5(go(t, T.send + 0.2 + i * 0.12, 0.5));
   htmlField.style.transform = `translateX(${(1 - open(0)) * -W}px)`;
   cssField.style.transform = `translateX(${(1 - open(1)) * -W}px)`;
-  const wroteHtml = go(t, T.html - 0.75, T.css - T.html + 0.4), wroteCss = go(t, T.css - 0.25, T.zoom - T.css - 0.1);
+  const wroteHtml = go(t, T.send + 1.2, T.css - T.send - 0.8), wroteCss = go(t, T.css - 0.25, T.zoom - T.css - 0.1);
   const html = SOURCE.html.slice(0, Math.round(SOURCE.html.length * wroteHtml)), css = SOURCE.css.slice(0, Math.round(SOURCE.css.length * wroteCss));
   if (html !== last.html) { last.html = html; scroll(htmlField, html, D.html[3]); }
   if (css !== last.css) { last.css = css; scroll(cssField, css, D.css[3]); }
@@ -232,6 +251,8 @@ function drawDesk(t) {
   const z = io(go(t, T.zoom - 0.1, 0.6)), r = D.view.map((n, i) => lerp(n, [0, 0, W, VIEW][i], z));
   const near = io(go(t, T.tickets, 0.7)) - io(go(t, T.shout, 0.5));
   place(draft.el, r);
+  show_(addr, z === 0);
+  addr.style.transform = `translateX(${(1 - open(2)) * W}px)`;
   Object.assign(draft.el.style, { border: `${lerp(6, 0, z)}px solid var(--ink)`, transformOrigin: "0 6%", transform: z < 1 ? `translateX(${(1 - open(2)) * W}px)` : `scale(${1 + near * (tall ? 0.9 : 0.75)}) translateX(${-near * W * (tall ? 0.24 : 0.2) * go(t, T.tickets + 0.3, 1.9)}px)` });
 }
 
@@ -244,12 +265,21 @@ const shots = [["sushi", T.quiet], ["steak", T.loud], ["soup", T.soupPage]].map(
   gallery.append(page.el);
   return { el: page.el, at };
 });
+// And all four together: nobody had to design them for you.
+const quads = ["rosa", "sushi", "steak", "soup"].map((name, i) => {
+  const page = pageFrame(SITE, PAGES[name]);
+  place(page.el, [(i % 2) * W / 2, Math.floor(i / 2) * VIEW / 2, W / 2, VIEW / 2]);
+  page.el.style.zIndex = 10 + i;
+  gallery.append(page.el);
+  return page.el;
+});
 function drawGallery(t) {
   const live = between(t, T.quiet, T.strangers + 0.5);
   show_(gallery, live);
   gallery.style.filter = t >= T.wait ? "grayscale(1) contrast(.8)" : "";
+  quads.forEach((q, i) => { const at = T.design + i * 0.25; q.style.visibility = live && t >= at ? "inherit" : "hidden"; q.style.transform = `scale(${lerp(1.35, 1, out5(go(t, at, 0.3)))})`; });
   shots.forEach((s, i) => {
-    const seen = live && t >= s.at && t < (shots[i + 1]?.at ?? LENGTH) + 0.6;
+    const seen = live && t < T.design + 1.2 && t >= s.at && t < (shots[i + 1]?.at ?? LENGTH) + 0.6;
     s.el.style.visibility = seen ? "inherit" : "hidden";
     if (!seen) return;
     s.el.style.transform = i === 0 ? `translateY(${(io(go(t, s.at, 1)) - 1) * VIEW}px)` : i === 1 ? `scale(${lerp(1.9, 1, out5(go(t, s.at, 0.22)))})` : `translateY(${(1 - out5(go(t, s.at, 0.6))) * VIEW}px)`;
@@ -392,7 +422,7 @@ function drawGrid(t) {
   if (!live) return;
   const r = ORDER.indexOf("rosa");
   grid.style.transformOrigin = `${((r % across) + 0.5) * gw}px ${(Math.floor(r / across) + 0.5) * gh}px`;
-  grid.style.transform = `translateY(${(1 - out5(go(t, T.same - 0.4, 0.45))) * VIEW}px) scale(${1 + 0.05 * io(go(t, T.nobody, 4.5))})`;
+  grid.style.transform = `translateY(${(1 - out5(go(t, T.same - 0.4, 0.45))) * VIEW}px) scale(${1 + 0.05 * io(go(t, T.nobody, 8))})`;
   cells.forEach((c) => {
     const k = go(t, c.at, 0.36);
     show_(c.front, k < 0.5); c.page.style.visibility = k >= 0.5 ? "inherit" : "hidden";
@@ -434,7 +464,7 @@ function sizeLines() {
 }
 const RED = [[T.wait, T.strangers], [T.refused1, T.login - 0.15], [T.refused2, T.hide - 0.15], [T.refused3, T.why], [T.not, T.same]];
 function drawBar(t) {
-  const grow = clamp(io(go(t, T.butNow - 0.25, 0.4)) - io(go(t, T.noTemplate - 0.4, 0.4)) + io(go(t, T.end - 0.25, 0.45)));
+  const grow = clamp(io(go(t, T.butNow - 0.25, 0.4)) - io(go(t, T.throwOut - 0.4, 0.4)) + io(go(t, T.end - 0.25, 0.45)));
   const height = lerp(BAR, H, grow);
   bar.style.height = `${height}px`;
   const grey = clamp(go(t, T.neighbours + 1, 22)) * (1 - go(t, T.butNow - 0.2, 0.2));
@@ -480,7 +510,7 @@ function layoutEnd() {
 
 export function show(t) {
   t = clamp(t, 0, LENGTH);
-  for (const draw of [drawStreet, drawShouts, drawDirectory, drawForm, drawTemplate, drawChat, drawDesk, drawGallery, drawWall, drawCheck, drawJudge, drawGrid, drawCursor, drawBar, drawEnd]) draw(t);
+  for (const draw of [drawStreet, drawShouts, drawDirectory, drawForm, drawRules, drawChat, drawDesk, drawGallery, drawWall, drawCheck, drawJudge, drawGrid, drawCursor, drawBar, drawEnd]) draw(t);
   // The agent pages bring their own CSS animation. It follows the film's clock, and stops when the film does.
   setClock(between(t, T.wait, T.strangers) ? T.wait : t);
 }
@@ -490,8 +520,8 @@ async function start() {
   sizeLines();
   layoutEnd();
   Object.assign(chat.style, { width: `${chatSize.w}px`, left: `${(W - chatSize.w) / 2}px` });
-  chat.firstElementChild.textContent = CHAT;
-  chat.firstElementChild.style.minHeight = `${chat.firstElementChild.offsetHeight}px`;
+  chatText.textContent = CHAT;
+  chatText.style.minHeight = `${chatText.offsetHeight}px`;
   chatSize.h = chat.offsetHeight;
   chat.style.top = `${(VIEW - chatSize.h) / 2}px`;
   await play({ show, size: [W, H] });

@@ -8,7 +8,7 @@ export interface Film {
 }
 
 export const FILMS: Record<"directory" | "forms", Film> = {
-  directory: { slug: "directory", name: "Same directory, different pages", about: "A pizza restaurant joins a directory where every page comes from one template. Then it gets a page of its own.", length: "2:15" },
+  directory: { slug: "directory", name: "Same directory, different pages", about: "You run a directory, and your template makes every place look the same. Throw it out, and keep only what has to be yours.", length: "2:35" },
   forms: { slug: "forms", name: "Why forms got boring", about: "Forms and templates got simple because people had to fill them in. Now their agents do.", length: "1:00" },
 };
 

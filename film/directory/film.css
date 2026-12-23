@@ -2,8 +2,8 @@
 html, body { height: 100%; background: #14143a; overflow: hidden; }
 #stage { --ink: #1d2bd1; --paper: #ffc3d6; position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); transform-origin: 0 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: Archivo, sans-serif; }
 #stage > * { position: absolute; }
-#gallery, #desk, #wall, #check, #judge, #grid, #dir, #form, #movers, #shouts, #tpl { left: 0; top: 0; width: 100%; height: var(--view); overflow: hidden; isolation: isolate; }
-#dir > *, #tpl > *, #form > *, #movers > *, #desk > *, #wall > *, #check > *, #judge > *, #grid > *, #shouts > * { position: absolute; }
+#gallery, #desk, #rules, #wall, #check, #judge, #grid, #dir, #form, #movers, #shouts, #tpl { left: 0; top: 0; width: 100%; height: var(--view); overflow: hidden; isolation: isolate; }
+#dir > *, #tpl > *, #rules > *, #form > *, #movers > *, #desk > *, #wall > *, #check > *, #judge > *, #grid > *, #shouts > * { position: absolute; }
 
 /* the street */
 #street { left: 0; top: 0; width: 100%; height: var(--view); overflow: hidden; }
@@ -39,7 +39,8 @@ html, body { height: 100%; background: #14143a; overflow: hidden; }
 #picker .picked i { border-color: #1d2bd1; }
 
 /* the agent */
-#chat { background: #ffd93d; border: 6px solid var(--ink); padding: 48px 52px 40px; display: flex; flex-direction: column; gap: 32px; align-items: flex-end; }
+#chat { background: #ffd93d; border: 6px solid var(--ink); padding: 104px 52px 40px; display: flex; flex-direction: column; gap: 32px; align-items: flex-end; }
+#chat label { position: absolute; left: 0; top: 0; background: var(--ink); color: #fff; font: 700 30px/1 Archivo; padding: 14px 22px 16px; }
 #chat p { width: 100%; font-weight: 700; font-size: 72px; line-height: 1.08; letter-spacing: -.02em; }
 #chat b { background: var(--ink); color: #fff; font-size: 40px; padding: 18px 44px; }
 .field { border: 6px solid var(--ink); overflow: hidden; }
@@ -47,6 +48,11 @@ html, body { height: 100%; background: #14143a; overflow: hidden; }
 .field.html { background: #ffd93d; }
 .field.css { background: #a9c7ff; }
 .field pre { position: absolute; left: 28px; top: 20px; font: 600 23px/33px "Martian Mono"; font-stretch: 78%; }
+.addr { background: var(--ink); color: #fff; font: 700 27px/56px "Martian Mono"; font-stretch: 78%; padding: 0 22px; white-space: nowrap; }
+#rules pre { font-size: var(--code); line-height: 1.5; left: 44px; top: 56px; }
+#rules mark { background: var(--ink); color: #fff; padding: .1em .3em; margin-left: -.3em; }
+.card .own { position: absolute; display: grid; place-items: center; background: #1d2bd1; color: #fff; font: 800 36px/1 Archivo; border-radius: 14px; }
+.card .free { position: absolute; border: 8px dashed #ff4a26; border-radius: 14px; display: grid; place-items: center; color: #ff4a26; font: 880 120px/1 Archivo; font-stretch: 112%; letter-spacing: -.04em; }
 .page { position: absolute; overflow: hidden; background: #fff; }
 .page > div { width: 100%; height: 100%; }
 

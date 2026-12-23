@@ -1,15 +1,16 @@
 // Every moment both the picture and the sound need, in seconds. 120 beats a minute, so half a second is one beat.
-export const LENGTH = 134.5;
+export const LENGTH = 154.5;
 
 export const T = {
-  street: 2.25, form: 4.75, name: 7, address: 8, menu: 9.25, pictures: 10.75, template: 12.25, nice: 16.25,
-  neighbours: 17.5, sushi: 20, same1: 21.25, steak: 22.75, same2: 24, soup: 25.5, same3: 28, withSoup: 29.5,
-  standOut: 31, dont: 34, colour: 35.25, mess: 37.5, boring: 40,
-  butNow: 45.5, agentPages: 47, noTemplate: 49, chat: 51, send: 54.5, html: 56.75, css: 58.5, zoom: 61, tickets: 62, shout: 64.5, noBox: 67.75,
-  quiet: 70.5, steakhouse: 75, loud: 76, soupPage: 78.5,
-  wait: 83.5, strangers: 85, checked: 88.5, script: 91.25, refused1: 93.5, login: 94.75, refused2: 96.5, hide: 97.75, refused3: 100.5, why: 102, fix: 103.75, passed: 105,
-  model: 106.5, guidelines: 110.5, fine: 113, poison: 115.5, not: 118.5,
-  same: 120.5, nobody: 123.5, end: 128, last: 129.5, install: 131,
+  town: 2.5, nonna: 5, form: 7.75, name: 10.25, address: 11.25, menu: 12.5, pictures: 14, template: 15.5, nice: 19.5,
+  neighbours: 20.75, sushi: 23.25, same1: 24.5, steak: 26, same2: 27.25, soup: 28.75, same3: 31.25, withSoup: 32.75,
+  standOut: 34.25, dont: 37.25, colour: 38.5, mess: 40.75, boring: 43.5,
+  butNow: 49, agentPages: 50.5, throwOut: 52.5, keep: 55, booking: 57.75, report: 59, theirs: 60.5,
+  chat: 63, send: 66.75, html: 70.75, css: 72.5, zoom: 75, tickets: 76, shout: 78.5, noBox: 81.75,
+  quiet: 84.5, steakhouse: 89, loud: 90, soupPage: 92.5, design: 96.75,
+  wait: 100.5, strangers: 102, checked: 105.5, script: 108.25, refused1: 110.5, login: 111.75, refused2: 113.5, hide: 114.75, refused3: 117.5, why: 119, fix: 120.75, passed: 122,
+  model: 123.5, guidelines: 127, fine: 129.5, poison: 132, not: 135,
+  same: 137, nobody: 140, people: 142.75, end: 148, last: 149.5, install: 151,
 };
 
 export const NAME = "Da Rosa", ADDRESS = "Pizzakade 12, Amsterdam";
@@ -26,24 +27,25 @@ export const typing = {
 };
 export const typedAt = ({ at, every, text }, t) => text.slice(0, Math.max(0, Math.min(text.length, Math.floor((t - at) / every) + 1)));
 
-/** When each piece of the form lands in the template: two pictures, name, address, three dishes. */
-export const LAND = [13.25, 13.5, 14, 14.5, 15, 15.25, 15.5];
-/** When each piece of the template falls away. */
-export const FALL = [49.5, 49.625, 49.75, 49.875, 50, 50.125, 50.25, 50.5];
-export const SHOUTS = [[0.4, "Due Margherite!"], [1, "Una Diavola!"], [1.6, "Subito!"], [T.shout + 0.5, "Due Margherite!"], [T.shout + 1.25, "Una Diavola!"], [T.shout + 2, "Tre Bufale!"]];
+/** When each piece of the form lands in the template: two pictures, name, address, three dishes. The button follows. */
+export const LAND = [1, 1.25, 1.75, 2.25, 2.75, 3, 3.25].map((s) => T.template + s);
+/** When each piece of the template falls away. Only the button stays. */
+export const FALL = [0.5, 0.625, 0.75, 0.875, 1, 1.125, 1.25].map((s) => T.throwOut + s);
+export const SHOUTS = [[T.nonna + 1.25, "Due Margherite!"], [T.nonna + 1.75, "Una Diavola!"], [T.nonna + 2.25, "Subito!"], [T.shout + 0.5, "Due Margherite!"], [T.shout + 1.25, "Una Diavola!"], [T.shout + 2, "Tre Bufale!"]];
 export const flipAt = (i) => T.same + 0.25 + i * 0.25;
 
 export const CAPTIONS = [
-  [0, "Say you own a pizza restaurant."],
-  [T.street + 0.25, "You want to be in the city’s restaurant directory."],
-  [T.form + 0.25, "So, you fill in the form."],
+  [0, "Say you run a restaurant directory."],
+  [T.town, "No two places in town are the same."],
+  [T.nonna, "At Da Rosa, Nonna shouts every order."],
+  [T.form + 0.25, "And you give them all the same form."],
   [T.name, "Name."],
   [T.address, "Address."],
   [T.menu, "A few things from the menu."],
   [T.pictures, "A couple of pictures."],
-  [T.template, "And a template neatly puts everything in its place."],
+  [T.template, "Your template neatly puts everything in its place."],
   [T.nice, "Nice."],
-  [T.neighbours, "And then you see the neighbours."],
+  [T.neighbours, "And then you look at the rest of your directory."],
   [T.sushi, "The sushi place."],
   [T.same1, "Same page."],
   [T.steak, "The steakhouse."],
@@ -51,25 +53,30 @@ export const CAPTIONS = [
   [T.soup, "The place that only does soup."],
   [T.same3, "Same page."],
   [T.withSoup, "With soup."],
-  [T.standOut, "So, how do you stand out?"],
-  [T.dont, "You don’t."],
-  [T.colour, "You can pick a colour."],
-  [T.mess, "Everybody used the same template."],
-  [T.boring, "And the whole directory became one big, boring mess."],
+  [T.standOut, "So, how does anyone stand out?"],
+  [T.dont, "They don’t."],
+  [T.colour, "You can let them pick a colour."],
+  [T.mess, "But you gave everybody the same template."],
+  [T.boring, "And your whole directory became one big, boring mess."],
   [T.butNow, "But now", true],
   [T.agentPages, "there are agent pages.", true],
-  [T.noTemplate, "And there is no template."],
-  [T.chat, "You tell your agent what your place is really like."],
-  [T.send, "And it builds your page, from nothing."],
+  [T.throwOut, "So you throw out your template."],
+  [T.keep, "You only keep what has to be yours."],
+  [T.booking, "The booking button."],
+  [T.report, "The report button."],
+  [T.theirs, "The rest is up to them."],
+  [T.chat, "Da Rosa tells its own agent what the place is really like."],
+  [T.send, "And the agent builds the page, from nothing, on your site."],
   [T.html, "Its own HTML."],
   [T.css, "Its own CSS."],
   [T.tickets, "The menu is a row of order tickets,"],
   [T.shout, "because at Da Rosa, Nonna shouts the orders."],
-  [T.noBox, "No form has a box for that."],
+  [T.noBox, "Your form never had a box for that."],
   [T.quiet + 0.25, "The sushi place gets a page as quiet as its chef."],
   [T.steakhouse, "The steakhouse?"],
   [T.loud, "Not quiet."],
   [T.soupPage, "And the soup place finally gets to be about soup."],
+  [T.design, "And you didn’t have to design a single one."],
   [T.wait, "But wait."],
   [T.strangers, "Strangers, writing code for your website?"],
   [T.checked, "That’s why every page gets checked first."],
@@ -80,13 +87,15 @@ export const CAPTIONS = [
   [T.hide, "A page that hides the report button?"],
   [T.refused3, "Refused."],
   [T.why, "And the agent hears exactly why, so it can fix it."],
-  [T.model, "Then, the directory has a decision model read the page."],
-  [T.guidelines, "Does it follow the community guidelines?"],
+  [T.model, "Then, you let a decision model read the page."],
+  [T.guidelines, "Does it follow your community guidelines?"],
   [T.fine, "“Best pizza in town” is fine."],
   [T.poison, "“The sushi next door is poison”"],
   [T.not, "is not."],
-  [T.same, "Same directory."],
-  [T.same + 1.5, "Same rules."],
-  [T.nobody, "And nobody looks like the neighbours."],
+  [T.same, "Your directory."],
+  [T.same + 1.5, "Your rules."],
+  [T.nobody, "And no two pages are the same."],
+  [T.people, "So, if people get a page on your site,"],
+  [T.people + 2.9, "let them make it their own."],
   [T.end, ""],
 ];

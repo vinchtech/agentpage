@@ -3,7 +3,7 @@
 | Film | Length | Story |
 | --- | --- | --- |
 | `film/` | 1:00 | Forms got simple because people had to fill them in. Agents fill them in now, so they can be complex again, and agent pages are the first of them |
-| `film/directory/` | 2:15 | A pizza restaurant joins a directory where every page comes from one template. With agent pages it gets a page of its own, and the directory stays safe |
+| `film/directory/` | 2:35 | For people who run a directory: your template makes every restaurant look the same. Throw it out, keep only what has to be yours, and let their agents make the pages, safely |
 | `film/sites/` | 2:07 | Eight websites where an agent designs the page, and what each of them gets out of it: Elatage, Shippibility, Manolea, Derivite, Mijn Pop-up, Games AI Made, Peperb.us and I Didn’t Ask For This |
 
 Each film is a web page. Every frame is drawn from the time alone, so it plays live in a browser and renders to video frame by frame.

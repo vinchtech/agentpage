@@ -52,6 +52,7 @@ const rosaHtml = (claim) => `<ul class="rail">
   <h1>Da Rosa</h1>
   <p>${claim}</p>
   <ap-slot name="book"></ap-slot>
+  <ap-slot name="report"></ap-slot>
 </header>`;
 
 const rosaCss = `.ap-page {
