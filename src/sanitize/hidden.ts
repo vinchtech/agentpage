@@ -22,14 +22,30 @@ export interface OutlineElement {
   behaviour: boolean;
   /** Its width attribute, for an element that is drawn that wide. */
   width?: number;
+  /** How long the text directly inside it is on one line, in em; about, because the font decides. */
+  textLength?: number;
   /** For <pre>: characters in its longest line. */
   longestLine?: number;
   /** Its checked style attribute. */
   style?: string;
   /** Name of the slot, when it is one. */
   slot?: string;
+  /** Something the host draws in a protected part, that visitors have to see or use. See `drawn`. */
+  part?: DrawnPart;
+  /** Drawn by the host, not written by the author. */
+  byHost?: boolean;
   line: number;
   column: number;
+}
+
+export interface DrawnPart {
+  slot: string;
+  /** Which placement of the slot. */
+  at: number;
+  /** Has text of its own. */
+  text: boolean;
+  /** Something to click or fill in. */
+  control: boolean;
 }
 
 /** A part of a selector between combinators, without its states. */
@@ -39,6 +55,14 @@ export interface SelectorPart {
   tag?: string;
   ids: string[];
   classes: string[];
+  /** Its :is(), :where() and :not(). */
+  tests?: SelectorTest[];
+}
+
+/** Whether an element matches one of these selectors, or none of them. */
+export interface SelectorTest {
+  not: boolean;
+  any: SelectorPart[][];
 }
 
 export interface StyleValue {
@@ -116,9 +140,9 @@ const GROUPS = {
   visibility: ["visibility"],
   opacity: ["opacity"],
   size: ["font-size"],
-  place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "transform", "translate", "text-indent"],
+  place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "margin-inline", "margin-inline-start", "margin-inline-end", "margin-block", "margin-block-start", "transform", "translate", "text-indent"],
   scale: ["scale", "transform"],
-  box: ["height", "max-height", "width", "max-width", "overflow", "overflow-x", "overflow-y"],
+  box: ["height", "max-height", "width", "max-width", "block-size", "max-block-size", "inline-size", "max-inline-size", "overflow", "overflow-x", "overflow-y"],
   veil: ["filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image"],
 } as const;
 type Group = keyof typeof GROUPS;
@@ -200,7 +224,7 @@ function hides(group: Group, look: Look, strict: boolean): string | null {
     }
     case "box":
       if (!clipped(get)) return null;
-      return ["height", "max-height", "width", "max-width"].find((p) => {
+      return GROUPS.box.slice(0, 8).find((p) => {
         const n = first(get(p));
         return n && (n.value <= 0 || (strict && n.unit === "px" && n.value <= 1));
       }) ?? null;
@@ -215,6 +239,7 @@ function hides(group: Group, look: Look, strict: boolean): string | null {
   }
 }
 
+/** By its names alone, without its `tests`. */
 const partMatches = (p: SelectorPart, el: OutlineElement): boolean =>
   (p.tag === undefined || p.tag === el.tag) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
 
@@ -226,6 +251,7 @@ export function matchAll(parts: readonly SelectorPart[], elements: readonly Outl
   const before = new Uint32Array(n);
   const out = new Uint8Array(n);
   const done = 1 << (parts.length - 1);
+  const tests = parts.map((p) => p.tests?.map((t) => ({ not: t.not, hits: t.any.map((inner) => matchAll(inner, elements)) })));
   for (let e = 0; e < n; e++) {
     const el = elements[e]!;
     const up = el.parent < 0 ? 0 : around[el.parent]!;
@@ -240,7 +266,7 @@ export function matchAll(parts: readonly SelectorPart[], elements: readonly Outl
           : p.combinator === "+" ? own[el.previous]! : before[el.previous]!;
         if (!(from & (1 << (i - 1)))) continue;
       }
-      if (partMatches(p, el)) bits |= 1 << i;
+      if (partMatches(p, el) && (tests[i]?.every((t) => t.hits.some((hit) => hit[e]) !== t.not) ?? true)) bits |= 1 << i;
     }
     own[e] = bits;
     around[e] = bits | up;
@@ -265,8 +291,10 @@ export function pageElements(outline: readonly OutlineElement[], scopeClass: str
   const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
   const names = new Set(elements.flatMap((el) => [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])]));
   const nothing = new Uint8Array(elements.length);
+  const onlyRoot = Uint8Array.from(elements, (_, e) => (e === 0 ? 1 : 0));
   const memo = new Map<string, Uint8Array>();
   const matches = (rule: StyleRule): Uint8Array => {
+    if (rule.host) return onlyRoot;
     if (!rule.parts.every((p) => p.classes.every((c) => names.has(`.${c}`)) && p.ids.every((id) => names.has(`#${id}`)))) return nothing;
     const key = JSON.stringify(rule.parts);
     let m = memo.get(key);
@@ -284,7 +312,46 @@ export interface HiddenFinding {
   reason: string;
   line: number;
   column: number;
+  /** Which element of the outline. */
+  element: number;
+  /** Line of the CSS that does it, when it is one. */
+  cssLine?: number;
 }
+
+/** Whether a rule is for a protected part or something in it, by the classes the host named. */
+export function aimsAtPart<TContext>(rule: StyleRule, spec: PageSpec<TContext>): boolean {
+  let inside = false;
+  for (const part of rule.parts) {
+    if (part.combinator === "+" || part.combinator === "~") inside = false;
+    inside ||= part.classes.some((c) => spec.protectedSlotClasses.has(c.toLowerCase()));
+  }
+  return inside;
+}
+
+/** States that follow from an element's place in the HTML. */
+const BY_PLACE = /^(?:(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
+
+/** Rules for the classes of a protected part that take it out of sight, also when nothing of it is drawn here. */
+export function findPartRules<TContext>(css: StyleOutline, spec: PageSpec<TContext>): { reason: string; line: number }[] {
+  const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && !r.states.some((s) => PASSING.has(s)) && aimsAtPart(r, spec));
+  const always = new Map<string, Look>();
+  const add = (look: Look, rule: StyleRule): Look => {
+    for (const [prop, value] of rule.declarations) look.set(prop, { value, line: rule.line, specificity: 0 });
+    return look;
+  };
+  for (const rule of rules) {
+    const key = JSON.stringify(rule.parts);
+    if (!rule.state && !rule.screen) always.set(key, add(always.get(key) ?? new Map(), rule));
+  }
+  return rules.flatMap((rule) => {
+    const look = add(new Map(always.get(JSON.stringify(rule.parts))), rule);
+    const prop = WHOLE.map((g) => hides(g, look, true)).find((p) => p && rule.declarations.has(p));
+    return prop ? [{ reason: `${prop}: ${written(look.get(prop)!.value)}`, line: rule.line }] : [];
+  });
+}
+
+const WHOLE = ["display", "opacity", "place", "scale", "box", "veil"] as const;
+const written = (value: StyleValue): string => [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
 
 /** Text visitors cannot see, and protected parts that styles or the elements around them hide. */
 export function findHidden<TContext>(
@@ -295,7 +362,7 @@ export function findHidden<TContext>(
   inline: (style: string) => Map<string, StyleValue>,
 ): HiddenFinding[] {
   const { elements, matches } = pageElements(outline, scopeClass);
-  const protectedAt = elements.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i] : []));
+  const protectedAt = elements.flatMap((el, i) => (el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)) ? [i] : []));
   if (!elements.some((el) => el.text) && protectedAt.length === 0) return [];
 
   // What each element looks like by the rules that always hold.
@@ -337,10 +404,13 @@ export function findHidden<TContext>(
     });
   };
 
+  const lines = new Map<string, number>();
+  const cssLine = (reason: string) => { const line = lines.get(reason.replace(/, on some screens$/, "")); return line === undefined ? {} : { cssLine: line }; };
   const describe = (e: number, prop: string, from: Look): string => {
     const { value, line } = from.get(prop)!;
-    const written = [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
-    return `${prop}: ${written}${line ? ` in line ${line} of the CSS` : ""}`;
+    const reason = `${prop}: ${written(value)}${line ? ` in line ${line} of the CSS` : ""}`;
+    if (line) lines.set(reason, line);
+    return reason;
   };
 
   /** Why the element itself, as styled, is not visible; null when it is. */
@@ -373,7 +443,6 @@ export function findHidden<TContext>(
     return null;
   };
 
-  const WHOLE = ["display", "opacity", "place", "scale", "box", "veil"] as const;
   const hiddenReason = (e: number, strict: boolean): string | null => {
     for (let i = e; i >= 0; i = elements[i]!.parent) {
       const reason = ownReason(i, strict, WHOLE);
@@ -428,26 +497,36 @@ export function findHidden<TContext>(
 
   const findings: HiddenFinding[] = [];
 
+  const slotOf = (e: number) => elements[e]!.part?.slot ?? elements[e]!.slot!;
+  const placeOf = (e: number) => elements[e]!.part?.at ?? -1 - e;
+  const partial = sometimes.filter((r) => r.states.every((s) => BY_PLACE.test(s)) && [...WHOLE, "visibility" as const, "size" as const].some((g) => GROUPS[g].some((p) => r.declarations.has(p))));
+  /** Hidden on some screens, or by a selector such as :last-child: a problem when that is so everywhere the part stands. */
+  const hiddenSometimes = (e: number, rule: StyleRule): string | null => {
+    const hit = matches(rule);
+    for (let i = e; i >= 0; i = elements[i]!.parent) {
+      if (!hit[i]) continue;
+      const then: Look = new Map(looks[i]);
+      for (const [p, value] of rule.declarations) if (rule.specificity >= (then.get(p)?.specificity ?? 0)) then.set(p, { value, line: rule.line, specificity: rule.specificity });
+      const prop = [...WHOLE, "visibility" as const, "size" as const].map((g) => hides(g, then, true)).find((p) => p && rule.declarations.has(p) && then.get(p)!.value === rule.declarations.get(p));
+      if (prop) return `${describe(i, prop, then)}${rule.screen ? ", on some screens" : ""}`;
+    }
+    return null;
+  };
+
+  const placements = new Map<string, Set<number>>();
+  for (const e of protectedAt) placements.set(slotOf(e), (placements.get(slotOf(e)) ?? new Set()).add(placeOf(e)));
+  const everywhere = new Map<number, string>();
+  for (const rule of partial) {
+    const reasons = protectedAt.flatMap((e) => { const reason = hiddenSometimes(e, rule); return reason ? [{ e, reason }] : []; });
+    for (const { e, reason } of reasons) {
+      const places = new Set(reasons.filter((r) => slotOf(r.e) === slotOf(e)).map((r) => placeOf(r.e)));
+      if (places.size === placements.get(slotOf(e))!.size && !everywhere.has(e)) everywhere.set(e, reason);
+    }
+  }
   for (const e of protectedAt) {
     const el = elements[e]!;
-    let reason = hiddenReason(e, true);
-    // Hidden on some screens only: a problem when this is the only place it stands.
-    if (!reason && elements.filter((o) => o.slot === el.slot).length === 1) {
-      for (const rule of sometimes) {
-        if (rule.state) continue;
-        const hit = matches(rule);
-        for (let i = e; i >= 0 && !reason; i = elements[i]!.parent) {
-          if (!hit[i]) continue;
-          const then: Look = new Map(looks[i]);
-          for (const [p, value] of rule.declarations) then.set(p, { value, line: rule.line, specificity: 0 });
-          const prop = [...WHOLE, "visibility" as const].map((g) => hides(g, then, true)).find((p) => p && rule.declarations.has(p));
-          if (prop) reason = `${describe(i, prop, then)}, on some screens`;
-        }
-        if (reason) break;
-      }
-    }
-    reason ??= hiddenInTime(e);
-    if (reason) findings.push({ kind: "slot", reason, line: el.line, column: el.column });
+    const reason = hiddenReason(e, true) ?? everywhere.get(e) ?? hiddenInTime(e);
+    if (reason) findings.push({ kind: "slot", reason, line: el.line, column: el.column, element: e, ...cssLine(reason) });
   }
 
   /** The `hidden` attribute, unless a behaviour here or one that names the element may take it off. */
@@ -462,7 +541,7 @@ export function findHidden<TContext>(
   elements.forEach((el, e) => {
     if (!el.text) return;
     const reason = byAttribute(e) ? "the hidden attribute" : hiddenReason(e, false);
-    if (reason) findings.push({ kind: "text", reason, line: el.line, column: el.column });
+    if (reason) findings.push({ kind: "text", reason, line: el.line, column: el.column, element: e, ...cssLine(reason) });
   });
   return findings;
 }

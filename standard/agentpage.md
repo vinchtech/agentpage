@@ -19,12 +19,13 @@ Checked on 23 December 2026 with pagebyagent 0.8.0. `test/standard.test.ts` runs
 
 ## Limits of the check on hidden content
 
-pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. It does not draw the page, so it does not see:
+pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
 
 - text under another element;
 - a protected part under a small layer, or under a layer whose size or place comes from its content, `var()` or `calc()`. Large layers, blocks pulled up over a part, and shared grid cells are refused;
-- a protected part whose text gets the colour of a background that the host draws, or whose colours come from `color-mix()` or a blend mode. See-through text, and text in the colour of a background that the page's CSS sets, are refused;
-- sizes set with `var()` or `calc()`;
+- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `color-mix()` or a blend mode, or that gets them only on some screens or in some state. See-through text, and text in the colour of a known background, are refused;
+- a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
+- sizes and places set with `var()` or `calc()`;
 - text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
 
 ## Limits of the check on readable pages

@@ -103,7 +103,7 @@ describe("the guide names what is checked", () => {
     for (const p of guide.css.properties.filter((x) => !x.endsWith("*") && x !== "content")) {
       expect(refused(`.a{${p}:inherit}`).filter((c) => c === "property-not-allowed"), p).toEqual([]);
     }
-    for (const p of ["writing-mode", "offset-path"]) {
+    for (const p of ["direction", "offset-path"]) {
       expect(guide.css.properties).not.toContain(p);
       expect(refused(`.a{${p}:none}`)).toEqual(["property-not-allowed"]);
     }

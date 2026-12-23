@@ -24,10 +24,11 @@ import {
   type SlotUse,
   type TocEntry,
 } from "../sanitize/index.js";
-import { inlineOutline } from "../sanitize/css.js";
+import { hostOutline, inlineOutline } from "../sanitize/css.js";
 import { findCovered } from "../sanitize/covered.js";
+import { drawnOutline, findDrawn } from "../sanitize/drawn.js";
 import { findFaded } from "../sanitize/faded.js";
-import { findHidden, mergeOutlines } from "../sanitize/hidden.js";
+import { findHidden, findPartRules, mergeOutlines } from "../sanitize/hidden.js";
 import { findHardToRead } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
@@ -265,29 +266,6 @@ export async function renderPage<TContext = Record<string, unknown>>(
   // Its problems were reported when it was saved; here it is only cleaned.
   const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
 
-  if (options.skipCardinalityChecks === false) {
-    const css = mergeOutlines(shared.outline, c.outline);
-    const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column }) => {
-      const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
-      return { kind, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
-    });
-    const covered = findCovered(h.outline, css, spec, scopeClass, inlineOutline).map(({ layer, screens, line, column }) => {
-      const params = { layer, where: screens ? " on some screens" : "" };
-      return createIssue("protected-slot-covered", line, column, enMessage("protected-slot-covered", params), params);
-    });
-    h.errors.push(...formatIssues(covered, options.formatter));
-    for (const { reason, line, column, inHtml } of findFaded(h.outline, css, spec, scopeClass, inlineOutline)) {
-      const issue = createIssue("protected-slot-hidden", line, column, enMessage("protected-slot-hidden", { reason }), { reason });
-      (inHtml ? h : c).errors.push(...formatIssues([issue], options.formatter));
-    }
-    h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
-    h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
-    // The host's own base styles count too: they may already keep images within the page.
-    const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline;
-    const reading = findHardToRead(h.outline, mergeOutlines(base, shared.outline, c.outline), spec, scopeClass, inlineOutline);
-    h.warnings.push(...formatIssues(reading.map(({ code, params, line, column }) => createIssue(code, line, column, enMessage(code, params), params)), options.formatter));
-  }
-
   const loaded = options.loadIcons && !options.renderIcon && h.icons.length > 0 ? await options.loadIcons(h.icons) : undefined;
   const renderIcon =
     options.renderIcon ??
@@ -300,7 +278,65 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const resolved: SlotResolutionMap =
     h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx, { renderIcon }) : new Map();
 
-  const placedSlots = new Set<string>();
+  const framed = (use: SlotUse, html: string): string => {
+    if (spec.slots[use.name]?.interactive !== "htmx") return html;
+    const cls = use.classes ? `ap-slot-live ${use.classes}` : "ap-slot-live";
+    return `<div class="${escAttr(cls)}" data-slot-live="true"${use.id ? ` id="${escAttr(use.id)}"` : ""}>${html}</div>`;
+  };
+  const slotHtml = h.slots.map((use, i) => {
+    const drawn = lookupSlotHtml(resolved, use, i);
+    return drawn === undefined ? undefined : framed(use, drawn);
+  });
+
+  const placedSlots = new Set(h.slots.map((use) => use.name));
+  const omittedFallbackSlots: OmittedFallbackSlot[] = [];
+  for (const [name, def] of Object.entries(spec.slots)) {
+    if (def.fallback && def.fallback !== "none" && !placedSlots.has(name)) {
+      omittedFallbackSlots.push({ name, fallback: def.fallback });
+    }
+  }
+  const outside = (side: OmittedFallbackSlot["fallback"]) =>
+    options.renderFallback ? omittedFallbackSlots.filter((s) => s.fallback === side).map(({ name }) => ({ name, html: options.renderFallback!(name, ctx) })) : [];
+  const [above, below] = [outside("above"), outside("below")];
+
+  if (options.skipCardinalityChecks === false) {
+    const css = mergeOutlines(shared.outline, c.outline);
+    const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column, cssLine }) => {
+      const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
+      return { kind, line, column, cssLine, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
+    });
+    const covered = findCovered(h.outline, css, spec, scopeClass, inlineOutline).map(({ layer, screens, line, column }) => {
+      const params = { layer, where: screens ? " on some screens" : "" };
+      return createIssue("protected-slot-covered", line, column, enMessage("protected-slot-covered", params), params);
+    });
+    h.errors.push(...formatIssues(covered, options.formatter));
+    const theme = serializeThemeVars(input.themeVars);
+    const host = hostOutline(`${options.baseCss ?? ""}\n:host{${theme}}`, spec.isolation);
+    const known = found.filter((f) => f.kind === "slot").map(({ line, column, cssLine }) => ({ line, column, cssLine }));
+    const hides = (list: Issue[], reason: string, line: number, column: number) =>
+      list.push(...formatIssues([createIssue("protected-slot-hidden", line, column, enMessage("protected-slot-hidden", { reason }), { reason })], options.formatter));
+    for (const { reason, line, column, inHtml, cssLine } of findFaded(h.outline, css, spec, scopeClass, inlineOutline, host)) {
+      hides(inHtml ? h.errors : c.errors, reason, line, column);
+      known.push({ line: inHtml ? line : -1, column, cssLine });
+    }
+    for (const { reason, line } of findPartRules(css, spec)) {
+      hides(c.errors, reason, line, 1);
+      known.push({ line: -1, column: 1, cssLine: line });
+    }
+    h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
+    // The same again on what the host draws, for what the placeholders of the slots do not show.
+    const drawn = drawnOutline(h.outline, { placed: slotHtml, above, below }, spec);
+    for (const { code, reason, line, column, cssLine } of findDrawn(drawn, host, [shared.outline, c.outline], spec, scopeClass, inlineOutline)) {
+      if (code === "protected-slot-disabled") h.errors.push(...formatIssues([createIssue(code, line, column, enMessage(code))], options.formatter));
+      else if (!known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine))) hides(h.errors, reason, line, column);
+    }
+    h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
+    // The host's own base styles count too: they may already keep images within the page.
+    const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline;
+    const reading = findHardToRead(h.outline, mergeOutlines(base, shared.outline, c.outline), spec, scopeClass, inlineOutline);
+    h.warnings.push(...formatIssues(reading.map(({ code, params, line, column }) => createIssue(code, line, column, enMessage(code, params), params)), options.formatter));
+  }
+
   const bodyChunks: string[] = [];
   let slotCursor = 0;
 
@@ -312,9 +348,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     } else {
       const use = part.slot;
       const idx = slotCursor++;
-      placedSlots.add(use.name);
-      const drawn = lookupSlotHtml(resolved, use, idx);
-      const slotHtml = drawn ?? "";
+      const drawn = slotHtml[idx];
       const def = spec.slots[use.name];
       const checking = options.skipCardinalityChecks === false;
       // Checking a page without a resolver is fine: then the host draws the slots elsewhere.
@@ -323,13 +357,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
         const needed = checking && def && (def.protected || (resolveSlotCardinality(def, ctx).min ?? 0) > 0);
         (needed ? h.errors : h.warnings).push(...formatIssues([createIssue("slot-not-drawn", 0, 0, enMessage("slot-not-drawn", { name: use.name }), { name: use.name })], options.formatter));
       }
-      if (def?.interactive === "htmx") {
-        const cls = use.classes ? `ap-slot-live ${use.classes}` : "ap-slot-live";
-        const idAttr = use.id ? ` id="${escAttr(use.id)}"` : "";
-        bodyChunks.push(`<div class="${escAttr(cls)}" data-slot-live="true"${idAttr}>${slotHtml}</div>`);
-      } else {
-        bodyChunks.push(slotHtml);
-      }
+      bodyChunks.push(drawn ?? framed(use, ""));
     }
   }
 
@@ -338,13 +366,6 @@ export async function renderPage<TContext = Record<string, unknown>>(
     const drawn = bodyChunks.join("");
     const missing = h.missingAnchors.filter(({ id }, i, all) => all.findIndex((a) => a.id === id) === i && !drawn.includes(` id="${escAttr(id)}"`));
     h.warnings.push(...formatIssues(missing.slice(0, 5).map(({ id, line, column }) => createIssue("link-anchor-missing", line, column, enMessage("link-anchor-missing", { id }), { id })), options.formatter));
-  }
-
-  const omittedFallbackSlots: OmittedFallbackSlot[] = [];
-  for (const [name, def] of Object.entries(spec.slots)) {
-    if (def.fallback && def.fallback !== "none" && !placedSlots.has(name)) {
-      omittedFallbackSlots.push({ name, fallback: def.fallback });
-    }
   }
 
   // Merge declared fonts + CSS-detected fonts (preserving order, deduped case-insensitively)
@@ -368,11 +389,8 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const sceneRules = h.scenes.length > 0 ? sceneCss(spec.behaviourPrefix) : "";
   const fullCss = [options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
 
-  if (options.renderFallback) {
-    const at = (side: OmittedFallbackSlot["fallback"]) => omittedFallbackSlots.filter((s) => s.fallback === side).map((s) => options.renderFallback!(s.name, ctx));
-    bodyChunks.unshift(...at("above"));
-    bodyChunks.push(...at("below"));
-  }
+  bodyChunks.unshift(...above.map((s) => s.html));
+  bodyChunks.push(...below.map((s) => s.html));
   const bodyHtml = bodyChunks.join("");
   // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
   const usedBundles: PageBundle[] =

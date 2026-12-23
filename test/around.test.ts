@@ -153,6 +153,11 @@ describe("title and description", () => {
     expect(tags).not.toMatch(/<script|\u202E/);
     for (const part of ["&lt;/title&gt;", 'content="A b"', 'rel="canonical" href="https://a.example/x"', 'og:image" content="https://cdn.example/a.png"', 'og:image:alt" content="A bowl"', "S &amp; Co", 'name="agent-page"']) expect(tags).toContain(part);
 
+    for (const image of [undefined, ""]) {
+      const none = renderHead({ head: {} }, { title: "T", live: true, url: "https://a.example/r/x", image });
+      expect(none).not.toContain("og:image");
+      expect(none).toContain('name="twitter:card" content="summary"');
+    }
     const preview = renderHead({ head: {} }, { title: "Fallback", live: false, url: "https://a.example/x", image: "/share.png" });
     expect(preview).toContain("<title>Fallback</title>");
     expect(preview).toContain('content="noindex"');

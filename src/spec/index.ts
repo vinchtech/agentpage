@@ -30,10 +30,10 @@ export interface SlotDef<TContext = Record<string, unknown>> {
    * When true, author CSS is barred from hiding, shrinking, or disabling pointer events on this slot, and it may not
    * stand inside a `hidden` element or the folded part of a closed `<details>`. `renderPage` with
    * `skipCardinalityChecks: false` (as preview and publish do) also refuses CSS that hides an element around it.
-   * Something drawn on top of it is not caught: that takes a look at the rendered page.
+   * With `resolveSlots` it checks the HTML you draw in it too, against rules such as `a { visibility: hidden }`.
    */
   protected?: boolean;
-  /** Classes rendered by the host for this slot that CSS anti-hiding also protects. */
+  /** Classes the host draws in this slot, with or without a dot. CSS may not hide them, nor those in `styleHooks`. */
   protectedClasses?: readonly string[];
   /** Optional auto-fallback placement when the author omits an optional inline slot. */
   fallback?: SlotFallback;
@@ -52,7 +52,7 @@ export interface SlotDef<TContext = Record<string, unknown>> {
   needsItem?: boolean | ((ctx: TContext) => boolean);
   /** Human/LLM description for the MCP design guide. */
   description?: string;
-  /** Documented CSS class hooks emitted by the host's slot renderer. */
+  /** Classes in the HTML you draw, for authors to style: `.shop-buy`, `shop-buy` or `.shop-buy button`. */
   styleHooks?: readonly string[];
 }
 
@@ -323,6 +323,14 @@ export function resolveSlotCardinality<TContext>(slot: SlotDef<TContext>, ctx: T
   return typeof slot.cardinality === "function" ? slot.cardinality(ctx) : slot.cardinality;
 }
 
+/** The classes the host draws in this slot, as named in `protectedClasses` and `styleHooks`. */
+export function slotClasses<TContext>(slot: SlotDef<TContext>): string[] {
+  const named = [...(slot.protectedClasses ?? []), ...(slot.styleHooks ?? [])].flatMap((written) =>
+    /^[\w-]+$/.test(written.trim()) ? [written.trim()] : Array.from(written.matchAll(/\.([\w-]+)/g), (m) => m[1]!),
+  );
+  return [...new Set(named)];
+}
+
 /** Whether this slot may only stand inside a template slot, for the given page. */
 export function slotNeedsItem<TContext>(slot: SlotDef<TContext>, ctx: TContext): boolean {
   return typeof slot.needsItem === "function" ? slot.needsItem(ctx) : slot.needsItem === true;
@@ -402,9 +410,7 @@ export function definePageSpec<TContext = Record<string, unknown>>(
     }
     if (def.protected) {
       protectedSlotNames.add(name);
-      for (const cls of def.protectedClasses ?? []) {
-        protectedSlotClasses.add(cls.replace(/^\./, "").toLowerCase());
-      }
+      for (const cls of slotClasses(def)) protectedSlotClasses.add(cls.toLowerCase());
     }
   }
 

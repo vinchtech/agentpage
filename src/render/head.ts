@@ -73,12 +73,13 @@ export function renderHead(page: { head: PageHead }, options: RenderHeadOptions)
   const title = own.title ?? options.title;
   const description = own.description ?? options.description;
   let image: string | undefined;
+  const written = own.image ?? options.image;
   try {
     // Apps that show a shared link need the full address.
-    const url = new URL((own.image ?? options.image)!, options.url);
-    if (url.protocol === "https:" || url.protocol === "http:") image = url.href;
+    const url = written ? new URL(written, options.url) : undefined;
+    if (url && (url.protocol === "https:" || url.protocol === "http:")) image = url.href;
   } catch {
-    // No image, or a path without `url` to complete it.
+    // A path without `url` to complete it.
   }
   const meta = (key: "name" | "property", name: string, content: string | undefined) => (content ? `<meta ${key}="${name}" content="${escAttr(content)}">` : "");
   return [

@@ -2,6 +2,31 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## Unreleased
+
+### New
+
+- **Vertical text:** `writing-mode` and `text-orientation` are allowed, for Japanese for example. The checks on protected parts and on width follow the direction of the text. `writing-mode` takes no `var()`, and long vertical text that would be cut off gives a warning.
+
+### Stricter
+
+- **Protected parts are checked as you draw them.** On preview and publish, the HTML from `resolveSlots` and `renderFallback` and the styles in `baseCss` now count. So a rule for ordinary elements, such as `a { visibility: hidden }`, `address { display: none }` or `a { color: #fff }` on a white page, is refused when it hides something in a protected slot. What your own styles keep out of sight or visible is left alone.
+- `pointer-events: none` on or around the controls of a protected part is refused.
+- The classes in `protectedClasses` may not be moved off the screen, or get the colour of what is behind them.
+- The classes in `styleHooks` of a protected slot are protected too, with or without `protectedClasses`. A hook may be written with or without its dot.
+- Hiding a protected part with `:first-child`, `:nth-child()`, `:is()`, `:not()`, `:link`, or with sizes and margins such as `block-size` and `margin-inline-start`, is found too.
+
+Live pages keep rendering, but a rule that hides a class from `styleHooks` is taken out of them at once.
+
+### Fixed
+
+- `renderHead()` writes no `og:image` when there is no image. With `url` set it wrote an address that ends in `undefined`.
+
+### When you update
+
+- `renderPage()` now draws the slots and fallbacks before it checks the page, and not after.
+- Pass the styles of your protected parts in `baseCss`, also with `scoped-css`. Then a part with a background of its own keeps the text colour that a page gives it.
+
 ## 0.8.0, 23 December 2026
 
 ### New

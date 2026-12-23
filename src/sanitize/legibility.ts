@@ -10,7 +10,7 @@ import { pageElements, type OutlineElement, type StyleOutline, type StyleRule, t
 
 /** Read as written, because their numbers and words alone do not say enough. */
 export const TEXT_PROPERTIES: ReadonlySet<string> = new Set([
-  "color", "background", "background-color", "background-image", "font", "font-size", "font-weight", "width", "min-width", "max-width", "inline-size",
+  "color", "background", "background-color", "background-image", "font", "font-size", "font-weight", "width", "min-width", "max-width", "inline-size", "block-size",
   "grid-template-columns", "grid-template", "white-space", "outline", "outline-style", "outline-width", "text-shadow", "-webkit-text-fill-color", "color-scheme",
   "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image",
 ]);
@@ -48,6 +48,8 @@ const PHONE = 400;
 /** At this size and below, text is too small for many people. */
 const TINY = 11;
 const MONO_CHARACTER = 7.8;
+/** Vertical text without a height of its own breaks its lines at about the height of the screen. */
+const SCREEN_HEIGHT = 700;
 /** Per kind; the first ones are enough to act on. */
 const MAX_PER_CODE = 5;
 
@@ -60,10 +62,8 @@ export function findHardToRead<TContext>(
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
 ): ReadingFinding[] {
-  const { elements, matches: matching } = pageElements(outline, scopeClass);
+  const { elements, matches } = pageElements(outline, scopeClass);
   const count = elements.length;
-  const onlyRoot = Uint8Array.from(elements, (_, e) => (e === 0 ? 1 : 0));
-  const matches = (rule: StyleRule): Uint8Array => (rule.host ? onlyRoot : matching(rule));
   const rules = css.rules.filter((r) => !r.print && !r.starting);
 
   /** What each element is set to by the rules that hold, with `background` split into its colour and its image. */
@@ -304,27 +304,38 @@ export function findHardToRead<TContext>(
     wide.add(e);
     report("wider-than-phone", e, { element: nameOf(e), what, fix });
   };
+  /** In vertical text a line runs down the page, and inline-size is a height. */
+  const upright = (e: number) => /^(?:vertical|sideways)/.test(page.word(up(e, (i) => i === 0 || looks[i]!.has("writing-mode")), "writing-mode") ?? "");
   for (let e = 1; e < count; e++) {
     const el = elements[e]!;
     const { parent, tag } = el;
     if (drawing[parent] || contained(parent) || elements[parent]!.behaviour || up(e, (i) => page.word(i, "position") === "absolute") >= 0) continue;
     const changes = (...props: string[]) => props.some((p) => onScreens[e]!.has(p) || unsure[e]!.has(p));
-    if (changes("display", "width", "inline-size", "min-width", "max-width")) continue;
+    if (changes("display", "width", "inline-size", "block-size", "writing-mode", "min-width", "max-width")) continue;
     const size = (p: string) => page.px(e, page.text(e, p));
     const limit = page.text(e, "max-width");
     const limited = limit !== undefined && limit !== "none" && (size("max-width") ?? 0) < PHONE;
     const min = size("min-width");
-    const width = size("width") ?? size("inline-size");
-    const sized = looks[e]!.has("width") || looks[e]!.has("inline-size");
+    const inlineSize = upright(e) ? "block-size" : "inline-size";
+    const width = size("width") ?? size(inlineSize);
+    const sized = looks[e]!.has("width") || looks[e]!.has(inlineSize);
     if (min !== null && min >= PHONE) tooWide(e, `min-width is ${page.text(e, "min-width")}`, "Leave min-width out, or set it only in a @media (min-width: …) rule.");
-    else if (width !== null && width >= PHONE && !limited && !/flex$/.test(page.word(parent, "display") ?? "")) tooWide(e, `its width is ${page.text(e, "width") ?? page.text(e, "inline-size")}`, "Add max-width: 100%.");
+    else if (width !== null && width >= PHONE && !limited && !/flex$/.test(page.word(parent, "display") ?? "")) tooWide(e, `its width is ${page.text(e, "width") ?? page.text(e, inlineSize)}`, "Add max-width: 100%.");
     else if (el.width !== undefined && el.width >= PHONE && !sized && !limited) tooWide(e, `its width attribute is ${el.width}`, `Add ${tag} { max-width: 100%; height: auto; } to the CSS.`);
     else if (!changes("grid-template-columns", "grid-template")) {
       const columns = page.text(e, "grid-template-columns");
       const least = columns ? leastWidth(columns, (t) => page.px(e, t)) : 0;
       if (least >= PHONE) tooWide(e, `its columns need at least ${Math.round(least)}px`, "Use repeat(auto-fit, minmax(min(100%, 16rem), 1fr)), or set the columns only in a @media (min-width: …) rule.");
     }
-    if (tag === "pre" && (el.longestLine ?? 0) * MONO_CHARACTER > PHONE && !contained(e) && !changes("overflow", "overflow-x", "white-space") && !/wrap|break|line/.test((page.text(e, "white-space") ?? "").replace("nowrap", ""))
+    // A block with vertical text grows sideways with every line, also when it could scroll.
+    if (upright(e) && !upright(parent) && !changes("max-block-size", "height") && !["width", "max-width", "block-size", "max-block-size"].some((p) => looks[e]!.has(p))) {
+      let length = 0;
+      for (let i = e; i < count && inside(i, e); i++) length += elements[i]!.textLength ?? 0;
+      const font = page.fontSize(e) ?? 16;
+      const lines = Math.ceil((length * font) / Math.max(size("height") ?? size("inline-size") ?? SCREEN_HEIGHT, font));
+      if (lines * font * 1.5 >= PHONE) tooWide(e, `its vertical text takes about ${Math.round(lines * font * 1.5)}px`, "Give it max-width: 100% and overflow-x: auto, so people can scroll to the rest.");
+    }
+    if (tag === "pre" && !upright(e) && (el.longestLine ?? 0) * MONO_CHARACTER > PHONE && !contained(e) && !changes("overflow", "overflow-x", "white-space") && !/wrap|break|line/.test((page.text(e, "white-space") ?? "").replace("nowrap", ""))
       && !elements.some((_, i) => i > e && inside(i, e) && ["overflow", "overflow-x"].some((p) => looks[i]!.has(p)))) tooWide(e, `its longest line has ${el.longestLine} characters`, "Add overflow-x: auto.");
   }
   return findings;

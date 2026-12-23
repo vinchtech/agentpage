@@ -4,13 +4,13 @@
 // ::before or ::after), a block pulled up over the part before it, and a block in the same grid cell. Whether that layer
 // is really on top follows from the browser's painting order. Small layers, and layers whose size depends on var() or
 // on their content, are not found.
-import type { PageSpec } from "../spec/index.js";
+import { slotClasses, type PageSpec } from "../spec/index.js";
 import { matchAll, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 
 /** What this check reads, on top of the properties that hide. */
 export const COVERING_PROPERTIES = [
   "z-index", "pointer-events", "background", "background-color", "background-image", "min-width", "min-height",
-  "grid-area", "grid-row", "grid-column", "isolation", "filter", "backdrop-filter", "mix-blend-mode", "will-change", "perspective", "clip-path",
+  "min-inline-size", "min-block-size", "writing-mode", "grid-area", "grid-row", "grid-column", "isolation", "filter", "backdrop-filter", "mix-blend-mode", "will-change", "perspective", "clip-path",
 ] as const;
 
 export interface CoveredFinding {
@@ -74,7 +74,7 @@ function coveredBy<TContext>(
   const boxes: Box[] = [root, ...outline].map((el, i) => {
     const def = el.slot === undefined ? undefined : spec.slots[el.slot];
     // Authors may lift a slot with the classes the host draws in it.
-    const drawn = def ? [...(def.protectedClasses ?? []), ...(def.styleHooks ?? []).filter((h) => /^\.[\w-]+$/.test(h)).map((h) => h.slice(1))] : [];
+    const drawn = def ? slotClasses(def) : [];
     return i === 0 ? { ...el, order: 0 } : { ...el, classes: [...el.classes, ...drawn], parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1, order: i };
   });
   const count = boxes.length;
@@ -167,16 +167,32 @@ function coveredBy<TContext>(
     return true;
   };
 
+  /** The nearest writing-mode, for the logical sizes and sides. */
+  const writing = (e: number): string => {
+    for (let i = e; i >= 0; i = boxes[i]!.parent) {
+      const mode = word(i, "writing-mode");
+      if (mode && !/^(?:inherit|unset|revert|revert-layer)$/.test(mode)) return mode;
+    }
+    return "horizontal-tb";
+  };
+  const upright = (e: number) => /^(?:vertical|sideways)/.test(writing(e));
+
   /** The four distances of an absolutely positioned element; undefined for auto. */
   const sides = (e: number): Record<"top" | "right" | "bottom" | "left", Length | undefined> => {
     const all = get(e, "inset")?.numbers ?? [];
-    const block = get(e, "inset-block")?.numbers ?? [];
-    const line = get(e, "inset-inline")?.numbers ?? [];
+    const pair = (axis: "block" | "inline"): [Length | undefined, Length | undefined] => {
+      const both = get(e, `inset-${axis}`)?.numbers ?? [];
+      return [number(e, `inset-${axis}-start`) ?? both[0], number(e, `inset-${axis}-end`) ?? both[1] ?? both[0]];
+    };
+    const mode = writing(e);
+    let [down, across] = [pair("block"), pair("inline")];
+    // Vertical text swaps the two, and most of it starts at the right.
+    if (upright(e)) [down, across] = [mode === "sideways-lr" ? [across[1], across[0]] : across, mode.endsWith("-rl") ? [down[1], down[0]] : down];
     return {
-      top: number(e, "top") ?? number(e, "inset-block-start") ?? block[0] ?? all[0],
-      right: number(e, "right") ?? number(e, "inset-inline-end") ?? line[1] ?? line[0] ?? all[1] ?? all[0],
-      bottom: number(e, "bottom") ?? number(e, "inset-block-end") ?? block[1] ?? block[0] ?? all[2] ?? all[0],
-      left: number(e, "left") ?? number(e, "inset-inline-start") ?? line[0] ?? all[3] ?? all[1] ?? all[0],
+      top: number(e, "top") ?? down[0] ?? all[0],
+      right: number(e, "right") ?? across[1] ?? all[1] ?? all[0],
+      bottom: number(e, "bottom") ?? down[1] ?? all[2] ?? all[0],
+      left: number(e, "left") ?? across[0] ?? all[3] ?? all[1] ?? all[0],
     };
   };
   const near = (n: Length | undefined) => !!n && n.value <= ({ px: 80, "%": 15 }[n.unit] ?? 5);
@@ -185,7 +201,8 @@ function coveredBy<TContext>(
   const spans = (e: number): boolean => {
     const s = sides(e);
     if ([...Object.values(s), ...(get(e, "transform")?.numbers ?? []), ...(get(e, "translate")?.numbers ?? [])].some((n) => n && n.unit === "%" && Math.abs(n.value) >= 60)) return false;
-    return ((near(s.left) && near(s.right)) || large(e, ["width", "min-width"], 900)) && ((near(s.top) && near(s.bottom)) || large(e, ["height", "min-height"], 400));
+    const [across, down] = upright(e) ? ["block-size", "inline-size"] : ["inline-size", "block-size"];
+    return ((near(s.left) && near(s.right)) || large(e, ["width", "min-width", across!, `min-${across}`], 900)) && ((near(s.top) && near(s.bottom)) || large(e, ["height", "min-height", down!, `min-${down}`], 400));
   };
   /** Whether this absolutely positioned layer spreads over the box that holds the slot. */
   const spreadsOver = (e: number, slot: number): boolean => {
@@ -199,8 +216,16 @@ function coveredBy<TContext>(
     const previous = boxes[e]!.previous;
     if (previous < 0 || word(e, "position") === "absolute" || !(positioned(e) || ownLayer(e))) return false;
     if (!inside(slot, previous) || lastInside[previous] !== slot) return false;
+    // Under vertical text the parts of a page stand side by side.
+    const beside = boxes[e]!.parent >= 0 && upright(boxes[e]!.parent) ? writing(boxes[e]!.parent) : null;
+    const start = number(e, "margin-block-start") ?? number(e, "margin-block");
+    if (beside) {
+      const right = beside.endsWith("-rl");
+      const x = /^translatex?$/.test(word(e, "transform") ?? "") ? number(e, "transform") : number(e, "translate");
+      return [number(e, right ? "margin-right" : "margin-left") ?? start, positioned(e) ? number(e, right ? "right" : "left") : undefined, right && x ? { ...x, value: -x.value } : x].some(pulledUp);
+    }
     const shift = /^translatey$/.test(word(e, "transform") ?? "") ? number(e, "transform") : word(e, "transform") === "translate" ? number(e, "transform", 1) : number(e, "translate", 1);
-    return [number(e, "margin-top") ?? number(e, "margin"), positioned(e) ? number(e, "top") : undefined, shift].some(pulledUp);
+    return [number(e, "margin-top") ?? start ?? number(e, "margin"), positioned(e) ? number(e, "top") : undefined, shift].some(pulledUp);
   };
   const cell = (e: number): string | null => {
     const at = ["grid-area", "grid-row", "grid-column"].map((p) => get(e, p)).map((v) => v && [v.words, v.numbers]);

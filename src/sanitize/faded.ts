@@ -1,17 +1,20 @@
 // Finds protected parts that are still there but cannot be seen: text without a colour or in the colour of what is
 // behind it, and animations on the part itself.
 //
-// The host draws what is inside a protected part, so its own colours are unknown here. This only refuses what the
-// page's CSS says itself: a colour that is mostly see-through, or the same colour for text and background.
+// The colours that the host gives a protected part come from its base styles, when it passes them. This only refuses
+// what is certain: a colour that is mostly see-through, or the same colour for text and background.
 import type { PageSpec } from "../spec/index.js";
 import { contrast, over, parseColour, type Colour } from "./colours.js";
-import { pageElements, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { aimsAtPart, pageElements, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 
 /** The second one wins where both are set. */
 const INK = ["color", "-webkit-text-fill-color"] as const;
 const PASSING = new Set(["hover", "active", "focus", "focus-visible", "focus-within"]);
 /** Below this, two colours are the same to the eye. */
 const SAME = 1.15;
+/** The browser gives these their own text colour, and all but links their own background. */
+const OWN_INK = new Set(["a", "button", "input", "select", "textarea", "mark"]);
+const TAKES_OVER = /^(?:inherit|unset|currentcolor)$/i;
 const VAR = /var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/;
 
 export interface FadedFinding {
@@ -20,6 +23,10 @@ export interface FadedFinding {
   line: number;
   column: number;
   inHtml?: boolean;
+  /** Which element of the outline, when `inHtml`. */
+  element?: number;
+  /** Line of the CSS that does it. */
+  cssLine: number;
 }
 
 export function findFaded<TContext>(
@@ -28,6 +35,8 @@ export function findFaded<TContext>(
   spec: PageSpec<TContext>,
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
+  /** The host's own styles, to know which parts have a background of their own. */
+  host?: StyleOutline,
 ): FadedFinding[] {
   if (spec.protectedSlotNames.size === 0) return [];
   const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && !(r.states.length > 0 && r.states.every((s) => PASSING.has(s))));
@@ -66,8 +75,8 @@ export function findFaded<TContext>(
   };
   for (const rule of rules) {
     if (rule.state || rule.screen || ![...rule.declarations.keys()].some((p) => NEEDED.has(p))) continue;
-    const hit = rule.host ? null : matches(rule);
-    for (let e = 0; e < elements.length; e++) if (hit ? hit[e] : e === 0) for (const [p, v] of rule.declarations) if (NEEDED.has(p)) put(e, p, v, rule.specificity, rule.line);
+    const hit = matches(rule);
+    for (let e = 0; e < elements.length; e++) if (hit[e]) for (const [p, v] of rule.declarations) if (NEEDED.has(p)) put(e, p, v, rule.specificity, rule.line);
   }
   elements.forEach((el, e) => {
     if (el.style) for (const [p, v] of inline(el.style)) if (NEEDED.has(p)) put(e, p, v, Number.POSITIVE_INFINITY, el.line);
@@ -76,6 +85,7 @@ export function findFaded<TContext>(
     for (let i = e; i >= 0; i = elements[i]!.parent) {
       if (looks[i]!.has("background-image")) return null;
       const value = (looks[i]!.get("background-color") ?? looks[i]!.get("background"))?.value;
+      if (!value && elements[i]!.tag !== "a" && OWN_INK.has(elements[i]!.tag)) return null;
       if (!value) continue;
       const [colour, ...more] = colours(value);
       if (value.text === "none" || colour?.a === 0) continue;
@@ -85,24 +95,27 @@ export function findFaded<TContext>(
   };
 
   const findings: FadedFinding[] = [];
-  const placed = elements.flatMap((el, e) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [e] : []));
+  const placed = elements.flatMap((el, e) => (el.part?.text || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)) ? [e] : []));
   // One that the page leaves out is drawn above or below it, in the page's root.
   const spots = placed.length > 0 ? placed : [0];
   for (const e of spots) {
     for (const prop of ["-webkit-text-fill-color", "color"] as const) {
       let at = e;
-      while (at >= 0 && !looks[at]!.has(prop)) at = elements[at]!.parent;
-      if (at < 0) continue;
+      const passes = (i: number) => {
+        const set = looks[i]!.get(prop)?.value.text;
+        return set === undefined ? prop !== "color" || !OWN_INK.has(elements[i]!.tag) : TAKES_OVER.test(set);
+      };
+      while (at >= 0 && passes(at)) at = elements[at]!.parent;
+      if (at < 0 || !looks[at]!.has(prop)) continue;
       const { value, line } = looks[at]!.get(prop)!;
       const reason = wrong(new Map([[prop, value]]), backdrop(e));
-      if (reason) findings.push({ reason: `${reason}, in line ${line} of the CSS`, line: elements[e]!.line, column: elements[e]!.column, inHtml: true });
+      if (reason) findings.push({ reason: `${reason}, in line ${line} of the CSS`, line: elements[e]!.line, column: elements[e]!.column, inHtml: true, element: e, cssLine: line });
       break;
     }
   }
 
   // Rules for the part itself, together with the others for the same selector.
-  const aims = (rule: StyleRule) => rule.parts.some((p) => p.classes.some((c) => spec.protectedSlotClasses.has(c.toLowerCase())));
-  const own = rules.filter(aims);
+  const own = rules.filter((r) => aimsAtPart(r, spec));
   const always = new Map<string, Map<string, StyleValue>>();
   for (const rule of own) {
     if (rule.state || rule.screen) continue;
@@ -110,15 +123,16 @@ export function findFaded<TContext>(
     always.set(key, new Map([...(always.get(key) ?? []), ...rule.declarations]));
   }
   const behinds = spots.map(backdrop);
+  const hostPaints = host?.rules.some((r) => aimsAtPart(r, spec) && background(r.declarations)) ?? false;
   for (const rule of own) {
     if (!INK.some((p) => rule.declarations.has(p)) && !background(rule.declarations)) continue;
     const look = new Map([...(always.get(JSON.stringify(rule.parts)) ?? []), ...rule.declarations]);
     const back = background(look);
     const [colour, ...more] = colours(back);
-    // Without a background in the CSS it has the host's, which is not known here.
-    const behind = !back ? [null] : back.text === "none" || colour?.a === 0 ? behinds : [colour && !more.length && colour.a === 1 ? colour : null];
+    // Without one in the page's CSS it is the host's, or else what lies behind the part.
+    const behind = !back ? (hostPaints || rule.screen || rule.state ? [null] : behinds) : back.text === "none" || colour?.a === 0 ? behinds : [colour && !more.length && colour.a === 1 ? colour : null];
     const reason = behind.map((b) => wrong(look, b)).find((r) => r !== null);
-    if (reason) findings.push({ reason, line: rule.line, column: 1 });
+    if (reason) findings.push({ reason: back ? reason : reason.replace(/its background$/, "what is behind it. If the part has a background of its own, set that here too"), line: rule.line, column: 1, cssLine: rule.line });
   }
   return findings.filter((f, i) => findings.findIndex((g) => g.line === f.line && g.reason === f.reason) === i);
 }
