@@ -1,6 +1,6 @@
 // The film. `show(t)` draws the picture at t seconds and depends on nothing else, so it plays live and renders frame by frame.
 import { createForm, FIELDS } from "./form.js";
-import { back, between, clamp, go, io, keepBreaks, lerp, mix, out3, out5, play, show_ } from "./lib/stage.js";
+import { back, between, clamp, go, io, keepBreaks, lerp, mix, out3, out5, pageFrame, play, setClock, show_ } from "./lib/stage.js";
 import { BASE, PAGES, SOURCE } from "./pages.js";
 import { T, BEAT, LENGTH, POP, popAt, CUT, cutAt, CAPTIONS, typing, typedAt } from "./timeline.js";
 
@@ -218,18 +218,9 @@ function drawSmall(t) {
 }
 
 // ---------------------------------------------------------------- the page form
-const pageRoot = (name) => {
-  const el = document.createElement("div");
-  el.className = "page";
-  const host = document.createElement("div");
-  el.append(host);
-  const root = host.attachShadow({ mode: "open" });
-  // What the site itself adds: its base styles, and a page that fills the screen.
-  const site = `${BASE}:host{display:block}.ap-page{height:100%;box-sizing:border-box}.fill{height:100%;container-type:size}`;
-  const set = (css, body) => { root.innerHTML = `<style>${site}</style><style>${css}</style><div class="fill"><div class="ap-page">${body}</div></div>`; };
-  if (name) set(PAGES[name].css, PAGES[name].body);
-  return { el, root, set };
-};
+// What the site itself adds: its base styles, and a page that fills the screen.
+const SITE = `${BASE}:host{display:block}.ap-page{height:100%;box-sizing:border-box}.fill{height:100%;container-type:size}`;
+const pageRoot = (name) => pageFrame(SITE, PAGES[name]);
 const D = tall
   ? { ask: [40, 640, W - 80, VIEW - 680], view: [40, 40, W - 80, 560], cut: 250 }
   : { ask: [40, 40, 820, VIEW - 80], view: [900, 40, W - 940, VIEW - 80], cut: 340 };
@@ -370,8 +361,8 @@ export function show(t) {
   drawDesk(t);
   drawGallery(t);
   drawEnd(t);
-  // The agent pages bring their own CSS animation. It follows the film's clock.
-  for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000 * (a.effect?.getComputedTiming().duration > 10000 ? 3 : 1); }
+  // The slow pizza turns a bit faster here, or nobody sees it move.
+  setClock(t, (seconds) => (seconds > 10 ? 3 : 1));
 }
 
 async function start() {

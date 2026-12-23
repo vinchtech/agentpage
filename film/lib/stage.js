@@ -7,7 +7,8 @@ export const io = (k) => { k = clamp(k); return k < 0.5 ? 4 * k ** 3 : 1 - (-2 *
 export const back = (k) => { k = clamp(k); return 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2; };
 export const go = (t, at, d) => clamp((t - at) / d);
 export const between = (t, a, b) => t >= a && t < b;
-export const show_ = (el, on) => { el.style.visibility = on ? "visible" : "hidden"; };
+// "inherit", so nothing inside a hidden scene shows.
+export const show_ = (el, on) => { el.style.visibility = on ? "inherit" : "hidden"; };
 export const mix = (a, b, k) => {
   const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
   const [x, y] = [p(a), p(b)];
@@ -26,6 +27,23 @@ export function keepBreaks(el) {
   }
   el.textContent = out;
   el.style.whiteSpace = "pre";
+}
+
+const roots = [];
+/** Puts the CSS animation of every agent page at `t` seconds. A document does not list what moves inside a shadow root. */
+export function setClock(t, speed = () => 1) {
+  for (const a of roots.flatMap((root) => root.getAnimations())) { a.pause(); a.currentTime = t * 1000 * speed(a.effect.getComputedTiming().duration / 1000); }
+}
+/** An agent page in its own shadow root, with what the site adds around it. `set` draws another page in it. */
+export function pageFrame(site, page) {
+  const el = document.createElement("div"), host = document.createElement("div");
+  el.className = "page";
+  el.append(host);
+  const root = host.attachShadow({ mode: "open" });
+  roots.push(root);
+  const set = (css, body) => { root.innerHTML = `<style>${site}</style><style>${css}</style><div class="fill"><div class="ap-page">${body}</div></div>`; };
+  if (page) set(page.css, page.body);
+  return { el, root, set };
 }
 
 /** Plays the film on the page with its sound, or hands `show` to the renderer when the address says ?render. */

@@ -33,7 +33,9 @@ async function open() {
   await page.waitForFunction("window.ready");
   return page;
 }
-const shot = async (page, t, options) => { await page.evaluate((x) => window.show(x), t); return page.screenshot(options); };
+// Two frames later the browser has drawn it, moving parts of the agent pages included. Without that they jitter.
+const draw = (t) => { window.show(t); return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); };
+const shot = async (page, t, options) => { await page.evaluate(draw, t); return page.screenshot(options); };
 const name = `${film ? arg("film") : "agent-pages"}-${tall ? "tall" : "wide"}`;
 
 if (arg("at")) {

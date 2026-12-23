@@ -1,0 +1,6 @@
+/* What the directory itself adds inside every agent page: a page that fills its frame, and the site's own buttons. */
+:host { display: block; }
+.fill { height: 100%; container-type: size; }
+.ap-page { height: 100%; box-sizing: border-box; }
+.site-book, .site-report { font: 700 min(2.3cqw, 5cqh)/1 Archivo, sans-serif; padding: .75em 1.1em; border: 0; background: #fff; color: #111; white-space: nowrap; }
+@container (max-aspect-ratio: 1.2/1) { .site-book, .site-report { font-size: 3.8cqw; } }

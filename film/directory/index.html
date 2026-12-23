@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No more templates</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="film.css">
+</head>
+<body>
+<div id="stage" aria-label="A film about a pizza restaurant in a directory, templates and agent pages">
+  <svg id="street"></svg>
+  <div id="dir"></div>
+  <div id="tpl"></div>
+  <div id="form"></div>
+  <div id="movers"></div>
+  <div id="picker"><b>Pick a colour</b><div><span><i></i>Grey</span><span><i></i>Warm grey</span><span><i></i>Blue, sort of</span></div></div>
+  <div id="chat"><p></p><b>Send</b></div>
+  <div id="desk"><div class="field html"><label>html</label><pre></pre></div><div class="field css"><label>css</label><pre></pre></div></div>
+  <div id="gallery"></div>
+  <div id="wall"></div>
+  <div id="check">
+    <h2>Lucky Lounge</h2>
+    <div class="field html"><label>html</label><pre></pre></div><div class="field css"><label>css</label><pre></pre></div>
+    <div class="status"></div><div class="stamp">Refused</div>
+  </div>
+  <div id="judge"><div class="ask"><code>beforePublish(page)</code><h2>Decision model</h2><div class="qs"></div><div class="verdict"></div></div></div>
+  <div id="grid"></div>
+  <div id="shouts"></div>
+  <svg id="cursor" viewBox="0 0 40 56"><path d="M4 3V43L14 34L21 51L29 47L22 31H36Z" fill="#111" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/></svg>
+  <div id="bar"></div>
+  <div id="end">
+    <h1>Agent pages</h1>
+    <p>No more templates.</p>
+    <div class="install"><span></span><b>MIT licence</b></div>
+  </div>
+</div>
+<div id="controls">
+  <button type="button" id="play">Play</button>
+  <input type="range" id="seek" min="0" max="134.5" step="0.01" value="0" aria-label="Position in the film">
+  <a href="?tall">Tall</a><a href="?">Wide</a>
+</div>
+<audio id="sound"></audio>
+<script type="module" src="film.js"></script>
+</body>
+</html>
