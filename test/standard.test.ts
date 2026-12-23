@@ -15,9 +15,6 @@ interface StandardCase {
 
 const { cases } = JSON.parse(readFileSync(new URL("../standard/tests/cases.json", import.meta.url), "utf8")) as { cases: StandardCase[] };
 
-/** Where agentpage does not follow the standard yet; see standard/agentpage.md. A case that starts to pass fails here, so take it out. */
-const KNOWN_GAPS = new Set(["image-without-alt", "disclosure-on-part", "hidden-text", "hidden-text-display"]);
-
 const specFor = (isolation: IsolationMode) =>
   definePageSpec({
     name: "standard",
@@ -36,7 +33,7 @@ const fill = (text: string) =>
 describe.each<IsolationMode>(["shadow-dom", "scoped-css"])("Agent Page Standard, %s", (isolation) => {
   const spec = specFor(isolation);
   for (const c of cases) {
-    (KNOWN_GAPS.has(c.id) ? it.fails : it)(`${c.requirement} ${c.id}`, async () => {
+    it(`${c.requirement} ${c.id}`, async () => {
       const page = { html: fill(c.html), css: fill(c.css ?? "") };
       const checked = await renderPage(spec, page, { skipCardinalityChecks: false });
       const errors = checked.errors.map((e) => e.code);

@@ -9,6 +9,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { copyAssets } from "agentpage/assets";
 import { BEHAVIOUR_BUNDLES, BEHAVIOUR_CATALOG } from "agentpage/behaviours/manifest";
 import { behaviourScripts } from "agentpage/render";
+import { AGENT_PAGES_PATH, agentPageMeta, buildAgentPagesManifest } from "agentpage/standard";
 import { formatIssues } from "agentpage";
 import { createHost } from "./host.mjs";
 import { mediaFile } from "./media.mjs";
@@ -48,7 +49,7 @@ function layout({ title, path = "", body, head = "", foot = true }) {
 <body>
 <header class="top"><strong><a href="/">Example Host</a></strong><nav>${nav}</nav></header>
 ${body}
-${foot ? `<footer class="foot">A made-up site for trying agentpage. Nothing here is saved.</footer>` : ""}
+${foot ? `<footer class="foot">A made-up site for trying agentpage. Nothing here is saved. <a href="/report">Report a page</a></footer>` : ""}
 </body></html>`;
 }
 
@@ -58,9 +59,9 @@ const bareDocument = (r) =>
 
 const pageOptions = () => host.pages().map((p) => `<option value="${p.slug}">${esc(p.title)}</option>`).join("");
 
-async function designedPage(title, draft, target, notice = "") {
+async function designedPage(title, draft, target, { notice = "", head = "" } = {}) {
   const r = await host.render(draft, target);
-  return layout({ title, body: `${notice}<main>${r.html}</main>`, head: behaviourScripts(r.usedBundles) });
+  return layout({ title, body: `${notice}<main>${r.html}</main>`, head: head + behaviourScripts(r.usedBundles) });
 }
 
 function homePage() {
@@ -223,17 +224,19 @@ async function handle(req, res) {
   if (path === "/chat") return send(res, 200, chatPage());
   if (path === "/behaviours") return send(res, 200, await behavioursPage());
   if (path === "/scenes") return send(res, 200, await scenesPage());
+  if (path === AGENT_PAGES_PATH) return sendJson(res, buildAgentPagesManifest({ name: "Example Host", guide: `${origin}/guide`, mcp: `${origin}/mcp`, report: `${origin}/report` }));
+  if (path === "/report") return send(res, 200, layout({ title: "Report a page", body: `<main class="wrap"><h1>Report a page</h1><p>On a real site, visitors tell you here what is wrong with a page. This made-up one keeps nothing.</p></main>` }));
   if (path === "/guide") return send(res, 200, await guidePage());
   if (path === "/api/viewer") return send(res, 200, await host.viewer.html(), "text/plain; charset=utf-8");
   if (path === "/api/broken") return sendJson(res, BROKEN_DRAFT);
   if (path === "/api/view") return sendJson(res, await tool.get("view").run(Object.fromEntries(url.searchParams), caller), OPEN);
 
   const live = /^\/p\/([a-z-]+)$/.exec(path)?.[1];
-  if (live && host.getLive(live)) return send(res, 200, await designedPage(live, host.getLive(live).draft, live));
+  if (live && host.getLive(live)) return send(res, 200, await designedPage(live, host.getLive(live).draft, live, { head: agentPageMeta() }));
   const preview = /^\/preview\/(\w+)$/.exec(path)?.[1];
   const stored = preview && host.getPreview(preview);
   if (stored?.publishedUrl) return res.writeHead(302, { location: stored.publishedUrl, "cache-control": "no-store" }).end();
-  if (stored) return send(res, 200, await designedPage("Preview", stored.draft, stored.target, `<div class="notice" role="status">Preview, not published yet.</div>`));
+  if (stored) return send(res, 200, await designedPage("Preview", stored.draft, stored.target, { notice: `<div class="notice" role="status">Preview, not published yet.</div>` }));
 
   const drawn = path.startsWith("/media/") && mediaFile(path.slice(7));
   const model = path.startsWith("/media/") && modelFile(path.slice(7));

@@ -65,6 +65,10 @@
       "types": "./dist/mcp/index.d.ts",
       "import": "./dist/mcp/index.js"
     },
+    "./standard": {
+      "types": "./dist/standard/index.d.ts",
+      "import": "./dist/standard/index.js"
+    },
     "./i18n/nl": {
       "types": "./dist/i18n/nl.d.ts",
       "import": "./dist/i18n/nl.js"

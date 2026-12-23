@@ -11,7 +11,7 @@
 // runtime bundles find its attributes. `behaviourScripts` writes the script tags for `usedBundles`.
 import type { PageBundle } from "../behaviours/manifest.js";
 import { renderSvgIcon, type IconMap } from "../assets/icons.js";
-import type { Issue, IssueFormatter } from "../i18n/index.js";
+import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter } from "../i18n/index.js";
 import {
   escAttr,
   ITEM_HREF,
@@ -24,7 +24,10 @@ import {
   type SlotUse,
   type TocEntry,
 } from "../sanitize/index.js";
+import { inlineOutline } from "../sanitize/css.js";
+import { findHidden } from "../sanitize/hidden.js";
 import { sceneCss } from "../scene/styles.js";
+import { parseDisclosure, type Disclosure } from "../standard/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 import type { PageSpec, SlotFallback } from "../spec/index.js";
 
@@ -37,6 +40,8 @@ export interface RenderPageInput {
   /** Optional host/theme CSS custom properties applied on `:host` (shadow-dom) or `.${scopeClass}` (scoped-css). */
   themeVars?: Readonly<Record<string, string>>;
   lang?: string;
+  /** Who wrote the text; goes on the page's root as `ai-disclosure`. Leave it out when nobody said. */
+  disclosure?: Disclosure;
   theme?: "light" | "dark";
 }
 
@@ -71,7 +76,10 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
   formatter?: IssueFormatter;
   /** Defense-in-depth re-sanitization during render (default true). */
   reSanitize?: boolean;
-  /** Skip slot cardinality checks during render (default true for graceful degradation). */
+  /**
+   * Skip the checks that only matter before a page goes live: slot counts, required links, and text or protected parts
+   * that the page's CSS hides (default true, so a stored page always renders).
+   */
   skipCardinalityChecks?: boolean;
 }
 
@@ -111,6 +119,8 @@ export interface RenderPageResult {
   cssErrors: Issue[];
 }
 
+/** Warnings about hidden text per page; the first ones are enough to act on. */
+const MAX_HIDDEN_WARNINGS = 20;
 const CUSTOM_PROP_NAME_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
 const UNSAFE_THEME_VALUE_RE = /<\/style|javascript\s*:|vbscript\s*:|expression\s*\(|-moz-binding|behavior\s*:/i;
 
@@ -228,6 +238,16 @@ export async function renderPage<TContext = Record<string, unknown>>(
   // Its problems were reported when it was saved; here it is only cleaned.
   const shared = sanitizeCss(input.sharedCss, spec, { context: ctx, scopeClass, formatter: options.formatter });
 
+  if (options.skipCardinalityChecks === false) {
+    const css = { rules: [...shared.outline.rules, ...c.outline.rules], keyframes: new Map([...shared.outline.keyframes, ...c.outline.keyframes]) };
+    const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column }) => {
+      const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
+      return { kind, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
+    });
+    h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
+    h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
+  }
+
   const loaded = options.loadIcons && !options.renderIcon && h.icons.length > 0 ? await options.loadIcons(h.icons) : undefined;
   const renderIcon =
     options.renderIcon ??
@@ -304,7 +324,10 @@ export async function renderPage<TContext = Record<string, unknown>>(
     spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
   const langAttr = input.lang ? ` lang="${escAttr(input.lang)}"` : "";
   const themeAttr = input.theme === "dark" || input.theme === "light" ? ` data-theme="${input.theme}"` : "";
-  const rootDiv = `<div class="${escAttr(scopeClass)}"${langAttr}${themeAttr}>${bodyHtml}</div>`;
+  // On the root itself, inside the shadow root: a disclosure does not pass from the host element into it.
+  const disclosure = parseDisclosure(input.disclosure);
+  const disclosureAttr = disclosure ? ` ai-disclosure="${disclosure}"` : "";
+  const rootDiv = `<div class="${escAttr(scopeClass)}"${langAttr}${themeAttr}${disclosureAttr}>${bodyHtml}</div>`;
 
   let html: string;
   if (spec.isolation === "shadow-dom") {

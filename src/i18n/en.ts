@@ -25,6 +25,10 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "attr-class-invalid": "Invalid class \"{value}\" dropped.",
   "attr-media-invalid": "The media source on <{tag}> is not allowed ({reason}).",
   "attr-media-limit": "Too many {kind} assets (maximum {max}).",
+  "image-alt": "<img> has no alt. Say what the image shows, or write alt=\"\" when it is only decoration.",
+  "text-hidden": "Visitors cannot see this text ({reason}), but software can read it. Show it, remove it, or use alt or aria-label for text meant for screen readers.",
+  "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" or \"ai-autonomous\".",
+  "disclosure-dropped": "The text changed, so \"{value}\" no longer holds and was left out. Send disclosure again for the new text.",
   "attr-src-missing": "<{tag}> has no valid src and was removed.",
 
   // Links & videos

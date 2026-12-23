@@ -3,6 +3,7 @@
 // (unless `replaceAll: true`) and zero overlaps, and reports every failing edit with its
 // field path so the AI fixes all missed targets in one turn.
 import { z } from "zod";
+import type { Disclosure } from "../standard/index.js";
 
 export const MAX_EDITS_PER_FIELD = 30;
 
@@ -26,6 +27,8 @@ export interface DesignDraft<TFields extends Record<string, unknown> = Record<st
   readonly css: string;
   readonly fonts?: readonly string[];
   readonly fields?: TFields;
+  /** Who wrote this version of the text, as the agent said; store it with the draft and pass it to `renderPage`. */
+  readonly disclosure?: Disclosure;
 }
 
 export type ApplyDesignEditsResult<TFields extends Record<string, unknown> = Record<string, unknown>> =
@@ -101,6 +104,14 @@ function applyTextEdits(
   return out + source.slice(cursor);
 }
 
+/**
+ * What is still known about the text after an edit. New HTML may hold new text that nobody read, so only
+ * `ai-autonomous` stays true; a change of styling leaves the text as it was.
+ */
+function disclosureAfter(base: Disclosure | undefined, htmlChanged: boolean): Disclosure | undefined {
+  return htmlChanged && base !== "ai-autonomous" ? undefined : base;
+}
+
 /** Apply surgical HTML/CSS search-and-replace edits plus optional font and field updates atomically. */
 export function applyDesignEdits<TFields extends Record<string, unknown> = Record<string, unknown>>(
   base: DesignDraft<TFields>,
@@ -146,11 +157,13 @@ export function applyDesignEdits<TFields extends Record<string, unknown> = Recor
     return { ok: false, errors };
   }
 
+  const disclosure = disclosureAfter(base.disclosure, nextHtml !== base.html);
   const draft: DesignDraft<TFields> = {
     html: nextHtml,
     css: nextCss,
     ...(nextFonts !== undefined ? { fonts: nextFonts } : {}),
     ...(nextFields !== undefined ? { fields: nextFields } : {}),
+    ...(disclosure !== undefined ? { disclosure } : {}),
   };
   return { ok: true, draft };
 }

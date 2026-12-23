@@ -25,6 +25,10 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "attr-class-invalid": "Ongeldige klasse \"{value}\" verwijderd.",
   "attr-media-invalid": "De mediabron op <{tag}> is niet toegestaan ({reason}).",
   "attr-media-limit": "Te veel {kind}-bestanden (maximaal {max}).",
+  "image-alt": "<img> heeft geen alt. Zeg wat de afbeelding laat zien, of schrijf alt=\"\" als die alleen versiering is.",
+  "text-hidden": "Bezoekers zien deze tekst niet ({reason}), maar software leest hem wel. Toon hem, haal hem weg, of gebruik alt of aria-label voor tekst die voor schermlezers is.",
+  "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" of \"ai-autonomous\".",
+  "disclosure-dropped": "De tekst is veranderd, dus \"{value}\" klopt niet meer en is weggelaten. Stuur disclosure opnieuw mee voor de nieuwe tekst.",
   "attr-src-missing": "<{tag}> heeft geen geldige src en is verwijderd.",
 
   // Links & videos

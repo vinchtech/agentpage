@@ -4,3 +4,4 @@ export * from "./i18n/index.js";
 export * from "./sanitize/index.js";
 export * from "./render/index.js";
 export * from "./edits/index.js";
+export * from "./standard/index.js";

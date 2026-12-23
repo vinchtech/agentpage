@@ -21,7 +21,9 @@ import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, 
 import { checkScene } from "../scene/check.js";
 import type { ScenePayload } from "../scene/protocol.js";
 import { type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, type PageSpec, type SlotDef } from "../spec/index.js";
+import { parseDisclosure } from "../standard/index.js";
 import { sanitizeInlineStyle } from "./css.js";
+import type { OutlineElement } from "./hidden.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
 export interface IconUse {
@@ -107,6 +109,8 @@ export interface SanitizeHtmlResult {
   h1Count: number;
   text: string;
   toc: TocEntry[];
+  /** The page's elements in order, for the check on hidden text and parts. @internal */
+  outline: OutlineElement[];
 }
 
 const MAX_ERRORS = 50;
@@ -139,8 +143,10 @@ const BLOCKY_ELEMENTS = words(`
   address article aside blockquote br details dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6
   header hgroup hr li main nav ol p pre section summary table td th tr ul`);
 
-const GLOBAL_ATTRS = words("class id lang dir title role tabindex hidden translate");
-const ELEMENT_ATTRS: Record<string, Set<string>> = {
+/** ARIA attributes whose value is read out: page text, redacted and reviewed like the rest. */
+const ARIA_TEXT_ATTRS = words("aria-label aria-description aria-roledescription aria-valuetext aria-placeholder aria-braillelabel aria-brailleroledescription");
+export const GLOBAL_ATTRS = words("class id lang dir title role tabindex hidden translate");
+export const ELEMENT_ATTRS: Record<string, Set<string>> = {
   a: words("href hreflang"),
   button: words("type disabled"),
   img: words("src alt width height loading decoding sizes fetchpriority"),
@@ -163,7 +169,7 @@ const ELEMENT_ATTRS: Record<string, Set<string>> = {
 const PLAYER_IGNORED_ATTRS = words(`
   allow allowfullscreen frameborder loading referrerpolicy sandbox scrolling
   marginwidth marginheight webkitallowfullscreen mozallowfullscreen`);
-const SVG_ATTRS = words(`
+export const SVG_ATTRS = words(`
   viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset
   stroke-miterlimit stroke-opacity fill-opacity fill-rule clip-rule opacity d cx cy r rx ry x y x1 y1
   x2 y2 dx dy width height points transform offset stop-color stop-opacity gradientunits gradienttransform
@@ -172,12 +178,12 @@ const SVG_ATTRS = words(`
   focusable maskunits maskcontentunits clippathunits vector-effect`);
 const SILENT_IGNORED_ATTRS = words("xmlns xmlns:xlink version target rel referrerpolicy");
 
-const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
+export const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 const CLASS_RE = /^-?[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const ICON_NAME_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const ICON_SIZE_RE = /^\d{1,3}$|^\d{1,4}(\.\d{1,3})?(px|em|rem|%)$/;
 // Any visible character of any language, but no markup, escapes, braces or invisible characters. URLs in it are checked by the runtime.
-const BEHAVIOUR_VALUE_RE = /^(?:(?![<>`\\{}])[\p{L}\p{M}\p{N}\p{P}\p{S}\s]){0,300}$/u;
+export const BEHAVIOUR_VALUE_RE = /^(?:(?![<>`\\{}])[\p{L}\p{M}\p{N}\p{P}\p{S}\s]){0,300}$/u;
 const TRACK_VALUE_RE = /^[0-9,;\s]{1,16000}$/;
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
 /** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
@@ -490,6 +496,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       h1Count: 0,
       text: "",
       toc: [],
+      outline: [],
     };
   }
 
@@ -525,7 +532,21 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   // The page's own parts while a template slot collects its inner HTML.
   let openTemplate: { use: SlotUse; outer: DesignPart[] } | null = null;
 
-  type StackEntry = { tag: string; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  const outline: OutlineElement[] = [];
+  /** Children written so far have this as their last sibling; -1 is the page's root. */
+  const lastChild = new Map<number, number>();
+  const openElement = (): number => {
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i]!.el !== undefined) return stack[i]!.el!;
+    return -1;
+  };
+  const addToOutline = (pos: number, el: Pick<OutlineElement, "tag" | "id" | "classes"> & Partial<OutlineElement>): number => {
+    const parent = openElement();
+    const index = outline.push({ text: false, hidden: false, behaviour: false, ...el, parent, previous: lastChild.get(parent) ?? -1, ...locAt(pos) }) - 1;
+    lastChild.set(parent, index);
+    return index;
+  };
+
+  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
   const stack: StackEntry[] = [];
   const inSvg = () => stack.some((e) => e.svg);
 
@@ -620,6 +641,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       line,
       column,
     };
+    addToOutline(pos, { tag: spec.slots[slotName]?.tag?.toLowerCase() ?? spec.slotTag, id, classes: classes?.split(" ") ?? [], slot: slotName });
     flush();
     parts.push({ kind: "slot", slot: slotUse });
     if (!openTemplate) {
@@ -699,7 +721,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     if (written.length) use.behaviours = ` ${written.join(" ")}`;
     openTemplate = { use, outer: parts };
     parts = [];
-    stack.push({ tag, outTag: tag, svg: false, template: true });
+    stack.push({ tag, el: outline.length - 1, outTag: tag, svg: false, template: true });
   };
 
   const endTemplate = () => {
@@ -869,6 +891,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           }
         }
         buf += escText(decoded);
+        const el = outline[openElement()];
+        if (el && decoded.trim()) el.text = true;
       }
       continue;
     }
@@ -1121,6 +1145,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     let openInNewTab = false;
     const hostAttrs = new Map<string, string>();
     let dropElement = false;
+    let hasAlt = false;
+    let inlineStyle: string | undefined;
 
     for (const [attr, rawVal] of tok.attrs) {
       if (SILENT_IGNORED_ATTRS.has(attr)) continue;
@@ -1143,7 +1169,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         const cleaned = sanitizeInlineStyle(rawVal, spec, { context: ctx, formatter: options.formatter });
         errors.push(...cleaned.errors);
         warnings.push(...cleaned.warnings);
-        if (cleaned.css) outAttrs.push(`style="${escAttr(cleaned.css)}"`);
+        if (cleaned.css) {
+          outAttrs.push(`style="${escAttr(cleaned.css)}"`);
+          inlineStyle = cleaned.css;
+        }
         cleaned.usedFonts.forEach((f) => usedFonts.add(f));
         continue;
       }
@@ -1178,10 +1207,19 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         continue;
       }
 
+      // Who wrote this part's text (an HTML attribute, so not on SVG)
+      if (attr === "ai-disclosure" && !isSvgEl) {
+        const value = parseDisclosure(rawVal);
+        if (value) outAttrs.push(`ai-disclosure="${value}"`);
+        else pushErr(tok.pos, "disclosure-invalid");
+        continue;
+      }
+
       // ARIA attributes
       if (/^aria-[a-z-]{2,32}$/.test(attr)) {
-        const val = attr === "aria-label" ? transformText(rawVal) : rawVal;
-        if (attr === "aria-label" && val) textChunks.push(val);
+        const isText = ARIA_TEXT_ATTRS.has(attr);
+        const val = isText ? transformText(rawVal) : rawVal;
+        if (isText && val) textChunks.push(attr === "aria-label" ? val : ` ${val} `);
         outAttrs.push(`${attr}="${escAttr(val)}"`);
         continue;
       }
@@ -1330,6 +1368,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         if (tag === "img" && attr === "alt") {
           const alt = transformText(rawVal);
           if (alt) textChunks.push(alt);
+          hasAlt = true;
           outAttrs.push(`alt="${escAttr(alt)}"`);
           continue;
         }
@@ -1444,7 +1483,17 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       continue;
     }
 
+    if (tag === "img" && !hasAlt) pushWarn(tok.pos, "image-alt");
     if (tag === "h1") h1Count++;
+
+    const el = addToOutline(tok.pos, {
+      tag,
+      id: idForHeading,
+      classes: (tok.attrs.find(([k]) => k === "class")?.[1] ?? "").split(/\s+/).filter(Boolean),
+      hidden: outAttrs.includes("hidden"),
+      behaviour: outAttrs.some((a) => a.startsWith(behaviourAttrStart)),
+      ...(inlineStyle ? { style: inlineStyle } : {}),
+    });
 
     buf += `<${outTag}${outAttrs.length ? ` ${outAttrs.join(" ")}` : ""}>`;
     if (BLOCKY_ELEMENTS.has(tag)) textChunks.push(" ");
@@ -1460,6 +1509,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     const headingMatch = /^h([1-6])$/.exec(tag);
     stack.push({
       tag,
+      el,
       outTag,
       svg: tag === "svg",
       ...(outAttrs.includes("hidden") ? { hides: "hidden" as const } : tag === "details" && !outAttrs.includes("open") ? { hides: "details" as const } : {}),
@@ -1530,5 +1580,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     h1Count,
     text,
     toc,
+    outline,
   };
 }

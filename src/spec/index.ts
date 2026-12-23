@@ -28,8 +28,9 @@ export interface SlotDef<TContext = Record<string, unknown>> {
   cardinality?: Cardinality | ((ctx: TContext) => Cardinality);
   /**
    * When true, author CSS is barred from hiding, shrinking, or disabling pointer events on this slot, and it may not
-   * stand inside a `hidden` element or the folded part of a closed `<details>`. Hiding it by way of the elements
-   * around it in CSS is not caught: that takes a look at the rendered page.
+   * stand inside a `hidden` element or the folded part of a closed `<details>`. `renderPage` with
+   * `skipCardinalityChecks: false` (as preview and publish do) also refuses CSS that hides an element around it.
+   * Something drawn on top of it is not caught: that takes a look at the rendered page.
    */
   protected?: boolean;
   /** Classes rendered by the host for this slot that CSS anti-hiding also protects. */
