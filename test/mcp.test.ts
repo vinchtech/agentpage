@@ -77,7 +77,7 @@ function memoryAdapter(overrides: Partial<DesignHostAdapter<Ctx, Caller>> = {}) 
     savePreview(target, draft, _rendered, _ctx, meta) {
       const id = `prv_${++seq}`;
       const url = `https://example.com/preview/${id}`;
-      previews.set(id, { id, target, draft, url, verified: meta.verified });
+      previews.set(id, { id, target, draft, url, verified: meta.verified, basedOn: meta.basedOn });
       return { id, url };
     },
     markPreviewPublished(previewId, url) {
@@ -259,7 +259,7 @@ describe("createDesignMcpTools", () => {
     expect(liveGot).toMatchObject({ status: "ok", kind: "live", live: true, url: "https://example.com/p/w1" });
     expect(await byKey(tools, "remove").run({ target: "w1" }, owner)).toMatchObject({ status: "invalid" });
     expect(await byKey(tools, "remove").run({ target: "w1", confirm: true }, owner)).toEqual({ status: "ok", removed: true });
-    expect(await get.run({ target: "w1" }, owner)).toEqual({ status: "ok", kind: "live", live: false });
+    expect(await get.run({ target: "w1" }, owner)).toEqual({ status: "ok", kind: "live", live: false, revision: "none" });
   });
 
   it("rejects invalid HTML, CSS, fonts, slots and edits with line/column diagnostics", async () => {
@@ -598,6 +598,72 @@ describe("MCP App viewer", () => {
       await new Promise((r) => setTimeout(r, 5));
       expect(v.el("v-panel-input").value).toBe("https://example.com/preview/prv_1");
       expect(v.el("v-panel-ok").hidden).toBe(true);
+    });
+  });
+
+  describe("when two people change the same page", () => {
+    const edit = (target: string, replacement: string) => ({ html: [{ target, replacement }] });
+    async function start(overrides: Partial<DesignHostAdapter<Ctx, Caller>> = {}) {
+      const memory = memoryAdapter(overrides);
+      const tools = createDesignMcpTools(spec, memory.adapter);
+      const run = (key: string, input: Record<string, unknown>) => byKey(tools, key).run({ target: "w1", ...input }, owner);
+      const first = await run("preview", { html: GOOD_HTML, css: GOOD_CSS });
+      await run("publish", { from_preview: first.preview_id });
+      return { ...memory, run, first };
+    }
+
+    it("keeps the newer work, and replaces it only when told to", async () => {
+      const { run, live } = await start();
+      const mine = await run("preview", { from_live: true, edits: edit("Fast.", "Mine.") });
+      const theirs = await run("preview", { from_live: true, edits: edit("Fast.", "Theirs.") });
+      await run("publish", { from_preview: theirs.preview_id });
+      const refused = await run("publish", { from_preview: mine.preview_id });
+      expect(refused).toMatchObject({ status: "invalid", errors: { revision: expect.stringContaining("get_design") }, live_url: "https://example.com/p/w1" });
+      expect(live.get("w1")!.draft.html).toContain("Theirs.");
+      expect(await run("publish", { from_preview: mine.preview_id, overwrite: true })).toMatchObject({ status: "ok" });
+      expect(live.get("w1")!.draft.html).toContain("Mine.");
+    });
+
+    it("lets one person go on from their own previews, published or not", async () => {
+      const { run, first } = await start();
+      const second = await run("preview", { from_preview: first.preview_id, edits: edit("Fast.", "Two.") });
+      const third = await run("preview", { from_preview: second.preview_id, edits: edit("Two.", "Three.") });
+      for (const p of [second, third, third]) expect(await run("publish", { from_preview: p.preview_id })).toMatchObject({ status: "ok" });
+    });
+
+    it("compares full html with the revision it started from", async () => {
+      const { run } = await start();
+      const { revision } = await run("get", {});
+      expect(await run("publish", { html: GOOD_HTML.replace("Fast.", "New."), css: GOOD_CSS, revision })).toMatchObject({ status: "ok" });
+      expect(await run("publish", { html: GOOD_HTML.replace("Fast.", "Old."), css: GOOD_CSS, revision })).toMatchObject({ status: "invalid" });
+      const late = await run("preview", { html: GOOD_HTML.replace("Fast.", "Old."), css: GOOD_CSS, revision });
+      expect(await run("publish", { from_preview: late.preview_id })).toMatchObject({ status: "invalid" });
+    });
+
+    it("does not bring back a removed page, and looks again after a review", async () => {
+      const { run, first, live } = await start();
+      await run("remove", { confirm: true });
+      expect(await run("publish", { from_preview: first.preview_id })).toMatchObject({ status: "ok" }); // It was made when nothing was live.
+      const change = await run("preview", { from_live: true, edits: edit("Fast.", "Slow.") });
+      await run("remove", { confirm: true });
+      expect(await run("publish", { from_preview: change.preview_id })).toMatchObject({ status: "invalid", live_revision: "none" });
+      expect(live.has("w1")).toBe(false);
+
+      const other = await start({ beforePublish: () => ({ ok: true }) });
+      other.adapter.beforePublish = () => {
+        other.live.set("w1", { draft: { html: "<h1>Theirs</h1>", css: "" }, url: "u" });
+        return { ok: true };
+      };
+      const slow = await other.run("preview", { from_live: true, edits: edit("Fast.", "Slow.") });
+      expect(await other.run("publish", { from_preview: slow.preview_id })).toMatchObject({ status: "invalid" });
+    });
+
+    it("publishes as before for a host that does not store basedOn", async () => {
+      const { run, previews } = await start();
+      const mine = await run("preview", { from_live: true, edits: edit("Fast.", "Mine.") });
+      const theirs = await run("preview", { from_live: true, edits: edit("Fast.", "Theirs.") });
+      for (const [id, p] of previews) previews.set(id, { ...p, basedOn: undefined });
+      for (const p of [theirs, mine]) expect(await run("publish", { from_preview: p.preview_id })).toMatchObject({ status: "ok" });
     });
   });
 

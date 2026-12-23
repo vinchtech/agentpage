@@ -22,7 +22,8 @@ import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, 
 import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
-import { HIDING_PROPERTIES, type SelectorPart, type StyleOutline, type StyleValue } from "./hidden.js";
+import { COVERING_PROPERTIES } from "./covered.js";
+import { HIDING_PROPERTIES, type SelectorPart, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
 
@@ -1325,10 +1326,16 @@ function cleanNodeList<TContext>(nodes: PlainNode[], depth: number, s: Sanitizer
   return out;
 }
 
-/** The numbers and words of a value, functions included: what `findHidden` looks at. */
+/** What `findHidden` and `findCovered` look at. */
+const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES]);
+/** Pseudo-classes that follow from the HTML alone. */
+const STRUCTURAL_RE = /^(?:not|is|where|empty|(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
+
+/** The numbers and words of a value, functions included. */
 function styleValue(nodes: readonly PlainNode[], into: StyleValue = { numbers: [], words: [], scales: [] }): StyleValue {
   for (const n of nodes) {
     if (n.type === "Identifier" || n.type === "Function") into.words.push(n.type === "Function" ? String(n.name).toLowerCase() : String(n.name));
+    if (n.type === "Hash") into.words.push(`#${String(n.value)}`);
     if (n.type === "Number") into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: Number.parseFloat(String(n.value)) === 0 ? "px" : "" });
     else if (n.type === "Percentage") into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: "%" });
     else if (n.type === "Dimension") {
@@ -1350,7 +1357,7 @@ function hidingDeclarations(block: PlainNode | undefined): Map<string, StyleValu
   const out = new Map<string, StyleValue>();
   for (const d of listChildren(block)) {
     const prop = String(d.property ?? "");
-    if (d.type !== "Declaration" || !HIDING_PROPERTIES.has(prop)) continue;
+    if (d.type !== "Declaration" || !OUTLINE_PROPERTIES.has(prop)) continue;
     const value = styleValue(listChildren(d.value as PlainNode | undefined));
     // The first length in `font` is its size; the names after it say nothing here.
     if (prop === "font") out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [] });
@@ -1359,15 +1366,21 @@ function hidingDeclarations(block: PlainNode | undefined): Map<string, StyleValu
   return out;
 }
 
-function selectorOutline(sel: PlainNode): { parts: SelectorPart[]; state: boolean; specificity: number } | null {
+function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "pseudo" | "specificity"> | null {
   const parts: SelectorPart[] = [{ combinator: " ", ids: [], classes: [] }];
   let state = false;
+  let dynamic = false;
+  let pseudo: StyleRule["pseudo"];
   let specificity = 0;
   for (const n of listChildren(sel)) {
     const part = parts[parts.length - 1]!;
     const name = String(n.name ?? "");
     if (n.type === "Combinator") parts.push({ combinator: name as SelectorPart["combinator"], ids: [], classes: [] });
-    else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name.toLowerCase()))) return null;
+    else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name.toLowerCase()))) {
+      const which = name.toLowerCase();
+      if (which !== "before" && which !== "after") return null;
+      pseudo = which;
+    }
     else if (n.type === "TypeSelector") {
       if (name !== "*") {
         part.tag = name.toLowerCase();
@@ -1381,11 +1394,14 @@ function selectorOutline(sel: PlainNode): { parts: SelectorPart[]; state: boolea
       specificity += 100;
     } else {
       // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
-      if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") state = true;
+      if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
+        state = true;
+        if (n.type !== "PseudoClassSelector" || !STRUCTURAL_RE.test(name.toLowerCase())) dynamic = true;
+      }
       specificity += 100;
     }
   }
-  return { parts, state, specificity };
+  return { parts, state, dynamic, ...(pseudo ? { pseudo } : {}), specificity };
 }
 
 /** The checked rules that can hide something, with the place they were written. */

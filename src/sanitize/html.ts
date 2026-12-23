@@ -23,6 +23,7 @@ import type { ScenePayload } from "../scene/protocol.js";
 import { type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, type PageSpec, type SlotDef } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
 import { sanitizeInlineStyle } from "./css.js";
+import { linkMismatch, withoutTrickCharacters } from "./deceptive.js";
 import type { OutlineElement } from "./hidden.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
@@ -204,6 +205,15 @@ const NAMED_ENTITIES: Record<string, string> = {
   cent: "¢", infin: "∞", ne: "≠", le: "≤", ge: "≥", minus: "−", prime: "′", Prime: "″",
   thinsp: "\u2009", ensp: "\u2002", emsp: "\u2003", zwj: "\u200d", zwnj: "\u200c",
 };
+
+function webAddress(href: string): URL | null {
+  if (!/^https?:/i.test(href)) return null;
+  try {
+    return new URL(href);
+  } catch {
+    return null;
+  }
+}
 
 export function decodeEntities(s: string): string {
   if (!s.includes("&")) return s;
@@ -546,7 +556,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     return index;
   };
 
-  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; link?: { host: string; pos: number; text: string }; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
   const stack: StackEntry[] = [];
   const inSvg = () => stack.some((e) => e.svg);
 
@@ -738,6 +748,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       endTemplate();
       return;
     }
+    if (entry.link) {
+      const wrong = linkMismatch(entry.link.text, entry.link.host);
+      if (wrong) (wrong.certain ? pushErr : pushWarn)(entry.link.pos, "link-text-mismatch", { shown: wrong.shown, goesTo: wrong.goesTo });
+    }
     if (entry.heading) {
       const headingText = transformText(entry.heading.text.replace(/\s+/g, " ").trim());
       if (headingText) {
@@ -846,6 +860,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     }
   }
 
+  /** Reported once per place, and left out of the page. */
+  const plain = (text: string, pos: number): string => {
+    const clean = withoutTrickCharacters(text);
+    if (clean !== text) pushErr(pos, "text-trick-character", {});
+    return clean;
+  };
+
   for (const tok of tokens) {
     // 1. Inside a disallowed element skip region
     if (skipStack.length > 0) {
@@ -860,7 +881,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     // 2. Inside a generic or semantic slot tag (e.g. `<shop-product>...</shop-product>`)
     if (activeTagSlot) {
       if (tok.t === "text") {
-        activeTagSlot.innerChunks.push(decodeEntities(tok.text));
+        activeTagSlot.innerChunks.push(plain(decodeEntities(tok.text), tok.pos));
       } else if (tok.t === "end" && tok.name === activeTagSlot.tag) {
         const def = spec.slots[activeTagSlot.slotName]!;
         const inner = activeTagSlot.innerChunks.join("").trim() || undefined;
@@ -880,7 +901,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     // 3. Plain text
     if (tok.t === "text") {
-      const decoded = transformText(decodeEntities(tok.text));
+      const decoded = transformText(plain(decodeEntities(tok.text), tok.pos));
       if (decoded) {
         const top = stack[stack.length - 1];
         if (!top?.svg) textChunks.push(decoded);
@@ -890,6 +911,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             break;
           }
         }
+        for (const entry of stack) if (entry.link) entry.link.text += decoded;
         buf += escText(decoded);
         const el = outline[openElement()];
         if (el && decoded.trim()) el.text = true;
@@ -917,6 +939,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     // 5. Start tag
     const tag = tok.name;
+    // Behaviour values have their own check.
+    for (const attr of tok.attrs) if (!attr[0].startsWith("data-")) attr[1] = plain(attr[1], tok.pos);
 
     // 5a. Icon tag (`<ap-icon>`, or the spec's own `iconTag`)
     if (tag === spec.iconTag) {
@@ -1141,6 +1165,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     let hasValidSrc = false;
     let idForHeading: string | undefined;
     let anchorHref: string | null = null;
+    /** Where the author's own address goes, before the site rewrites it. */
+    let linkHost: string | undefined;
     let stampedRel: string | null = null;
     let openInNewTab = false;
     const hostAttrs = new Map<string, string>();
@@ -1255,6 +1281,12 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
             continue;
           }
+          const web = webAddress(href);
+          if (web && (web.username || web.password)) {
+            pushErr(tok.pos, "link-invalid", { href: href.slice(0, 60), reason: `it opens ${web.hostname}, not the name before the @` });
+            continue;
+          }
+          linkHost = web?.hostname;
           const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
           if (answer) {
             if ("refuse" in answer) {
@@ -1512,6 +1544,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       el,
       outTag,
       svg: tag === "svg",
+      ...(tag === "a" && anchorHref && linkHost ? { link: { host: linkHost, pos: tok.pos, text: "" } } : {}),
       ...(outAttrs.includes("hidden") ? { hides: "hidden" as const } : tag === "details" && !outAttrs.includes("open") ? { hides: "details" as const } : {}),
       ...(tag === "summary" && firstSummary() ? { summary: true } : {}),
       ...(headingMatch

@@ -25,11 +25,12 @@ import {
   type TocEntry,
 } from "../sanitize/index.js";
 import { inlineOutline } from "../sanitize/css.js";
+import { findCovered } from "../sanitize/covered.js";
 import { findHidden } from "../sanitize/hidden.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
-import type { PageSpec, SlotFallback } from "../spec/index.js";
+import { resolveSlotCardinality, type PageSpec, type SlotFallback } from "../spec/index.js";
 
 export interface RenderPageInput {
   html: string | null | undefined;
@@ -139,11 +140,12 @@ function escStyleTag(css: string): string {
   return css.replace(/<\/style/gi, String.raw`\3c /style`).replace(/</g, String.raw`\3c `);
 }
 
-function lookupSlotHtml(resolved: SlotResolutionMap, use: SlotUse, index: number): string {
+/** Undefined when the host has no answer; an empty string is an answer too. */
+function lookupSlotHtml(resolved: SlotResolutionMap, use: SlotUse, index: number): string | undefined {
   if (resolved instanceof Map) {
-    return resolved.get(use) ?? "";
+    return resolved.get(use);
   }
-  return resolved[`${use.name}#${index}`] ?? resolved[use.name] ?? "";
+  return resolved[`${use.name}#${index}`] ?? resolved[use.name];
 }
 
 /** Whether the page links to a part of itself. */
@@ -244,6 +246,11 @@ export async function renderPage<TContext = Record<string, unknown>>(
       const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
       return { kind, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
     });
+    const covered = findCovered(h.outline, css, spec, scopeClass, inlineOutline).map(({ layer, screens, line, column }) => {
+      const params = { layer, where: screens ? " on some screens" : "" };
+      return createIssue("protected-slot-covered", line, column, enMessage("protected-slot-covered", params), params);
+    });
+    h.errors.push(...formatIssues(covered, options.formatter));
     h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
     h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
   }
@@ -273,8 +280,16 @@ export async function renderPage<TContext = Record<string, unknown>>(
       const use = part.slot;
       const idx = slotCursor++;
       placedSlots.add(use.name);
-      const slotHtml = lookupSlotHtml(resolved, use, idx);
+      const drawn = lookupSlotHtml(resolved, use, idx);
+      const slotHtml = drawn ?? "";
       const def = spec.slots[use.name];
+      const checking = options.skipCardinalityChecks === false;
+      // Checking a page without a resolver is fine: then the host draws the slots elsewhere.
+      if (drawn === undefined && (options.resolveSlots || !checking)) {
+        // Refused only while checking, so a page that is already live keeps rendering.
+        const needed = checking && def && (def.protected || (resolveSlotCardinality(def, ctx).min ?? 0) > 0);
+        (needed ? h.errors : h.warnings).push(...formatIssues([createIssue("slot-not-drawn", 0, 0, enMessage("slot-not-drawn", { name: use.name }), { name: use.name })], options.formatter));
+      }
       if (def?.interactive === "htmx") {
         const cls = use.classes ? `ap-slot-live ${use.classes}` : "ap-slot-live";
         const idAttr = use.id ? ` id="${escAttr(use.id)}"` : "";

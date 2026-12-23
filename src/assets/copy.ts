@@ -1,7 +1,4 @@
 // Programmatic asset copier used by the `pagebyagent copy-assets` CLI and consumer build scripts.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { BEHAVIOUR_BUNDLES, type BehaviourBundle } from "../behaviours/manifest.js";
 import { CURATED_FONTS, lookupCuratedFont, buildFontFaceCss, type CuratedFont } from "./fonts.js";
 import { CURATED_ICON_SETS, iconChunkOf, isSafeIconBody, isValidIconName } from "./icons.js";
@@ -39,7 +36,18 @@ export interface CopyAssetsResult {
   missing: string[];
 }
 
+/**
+ * Node's own modules, asked for only when files are copied. An import would stop `pagebyagent/assets` from loading on
+ * Cloudflare Workers and in browsers, where its fonts and icons are used too.
+ */
+function node() {
+  const load = globalThis.process?.getBuiltinModule;
+  if (!load) throw new Error("copyAssets needs Node 20.16, 22.3 or newer. Run it in your build, not in your app.");
+  return { ...load("node:fs"), ...load("node:path"), fileURLToPath: load("node:url").fileURLToPath };
+}
+
 function defaultBundlesDir(): string {
+  const { dirname, existsSync, fileURLToPath, resolve } = node();
   const here = dirname(fileURLToPath(import.meta.url));
   // Works from both dist/assets/ and src/assets/
   const fromDist = resolve(here, "..", "bundles");
@@ -49,12 +57,14 @@ function defaultBundlesDir(): string {
 
 /** Leaves an unchanged file alone, so a dev server watching the folder does not lose it mid-copy. */
 function writeIfChanged(path: string, content: string | Buffer): void {
+  const { existsSync, readFileSync, writeFileSync } = node();
   const next = typeof content === "string" ? Buffer.from(content) : content;
   if (existsSync(path) && readFileSync(path).equals(next)) return;
   writeFileSync(path, next);
 }
 
 export function copyAssets(opts: CopyAssetsOptions): CopyAssetsResult {
+  const { dirname, existsSync, join, mkdirSync, readdirSync, readFileSync, relative, resolve, rmSync } = node();
   const out = resolve(opts.out);
   const nodeModules = resolve(opts.nodeModulesDir ?? join(process.cwd(), "node_modules"));
   const result: CopyAssetsResult = {

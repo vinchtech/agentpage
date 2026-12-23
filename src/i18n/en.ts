@@ -27,6 +27,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "attr-media-limit": "Too many {kind} assets (maximum {max}).",
   "image-alt": "<img> has no alt. Say what the image shows, or write alt=\"\" when it is only decoration.",
   "text-hidden": "Visitors cannot see this text ({reason}), but software can read it. Show it, remove it, or use alt or aria-label for text meant for screen readers.",
+  "text-trick-character": "This has invisible characters that change the reading order or hide text. They were removed; type the text again without them.",
   "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" or \"ai-autonomous\".",
   "disclosure-dropped": "The text changed, so \"{value}\" no longer holds and was left out. Send disclosure again for the new text.",
   "attr-src-missing": "<{tag}> has no valid src and was removed.",
@@ -36,6 +37,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "link-item-whole": "{url} must be the whole href, not part of it.",
   "link-invalid": "The link href \"{href}\" is not allowed ({reason}).",
   "link-domain-not-allowed": "External link domain \"{href}\" is not in the allowlist.",
+  "link-text-mismatch": "The link says {shown} but opens {goesTo}. Make the text say where the link goes.",
   "link-too-many": "Too many distinct external links (maximum {max}).",
   "link-required-anchor-missing": "Required link \"{href}\" must appear at least {min} time(s).",
   "video-not-allowed": "Only supported video embeds (YouTube/Vimeo) are allowed in <iframe>.",
@@ -51,6 +53,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "slot-unknown": "Unknown slot \"{name}\".",
   "slot-attr-invalid": "Invalid attribute \"{attr}\" on slot \"{name}\": {reason}",
   "slot-missing": "Required slot \"{name}\" must appear at least {min} time(s) (currently {count}).",
+  "slot-not-drawn": "The site drew nothing for its slot \"{name}\". That is a fault of the site, not of the page: leave the slot where it is and tell the person.",
   "slot-too-many": "Slot \"{name}\" may appear at most {max} time(s) (currently {count}).",
   "slot-attr-unknown": "Slot \"{name}\" has no attribute \"{attr}\"; it was left out.",
   "slot-in-template": "Slot \"{name}\" is not allowed inside a repeated template; place it outside.",
@@ -150,6 +153,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
 
   // Protected slot anti-hiding
   "protected-slot-hidden": "Cannot hide protected slot with {reason}.",
+  "protected-slot-covered": "{layer} lies over a protected slot{where}. Put it behind the content with z-index: -1, make it smaller, or give the slot's container position: relative and a higher z-index. A see-through decoration may stay on top with pointer-events: none.",
   "protected-slot-disabled": "Cannot disable pointer interaction on protected slot.",
   "protected-slot-var": "var() is not allowed in \"{prop}\" on a protected slot.",
 };

@@ -49,6 +49,10 @@ export interface StyleRule {
   parts: SelectorPart[];
   /** Has a pseudo-class, attribute test or anything else that depends on more than names. */
   state: boolean;
+  /** That state can come and go, such as :hover. False for one that follows from the HTML, such as :first-child. */
+  dynamic: boolean;
+  /** Styles this part of the element instead of the element itself. */
+  pseudo?: "before" | "after";
   /** Inside @media or @container: holds on some screens. */
   screen: boolean;
   /** Only for printing. */
@@ -127,7 +131,7 @@ const partMatches = (p: SelectorPart, el: OutlineElement): boolean =>
   (p.tag === undefined || p.tag === el.tag) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
 
 /** For each element, whether the selector matches it. One pass over the page: bit i means "matches the first i+1 parts". */
-function matchAll(parts: readonly SelectorPart[], elements: readonly OutlineElement[]): Uint8Array {
+export function matchAll(parts: readonly SelectorPart[], elements: readonly OutlineElement[]): Uint8Array {
   const n = elements.length;
   const own = new Uint32Array(n);
   const around = new Uint32Array(n);
@@ -191,7 +195,7 @@ export function findHidden<TContext>(
   };
   const sometimes: StyleRule[] = [];
   for (const rule of css.rules) {
-    if (rule.print) continue;
+    if (rule.print || rule.pseudo) continue;
     if (rule.state || rule.screen) {
       sometimes.push(rule);
       continue;

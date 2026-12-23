@@ -1,0 +1,23 @@
+// Keeps one person's publish from wiping out another's. Every design has a revision, a short hash of its HTML and CSS.
+// A preview remembers the revisions it builds on; publishing it over any other live version needs `overwrite: true`.
+import type { DesignDraft } from "../edits/index.js";
+
+/** The revision when nothing is live. */
+export const NO_REVISION = "none";
+/** Enough for a long session of small edits, and short enough for one text column. */
+const MAX_LINEAGE = 40;
+
+/** Fonts and fields are left out: hosts may store those elsewhere, and then give them back differently. */
+export async function designRevision(draft: Pick<DesignDraft, "html" | "css"> | null | undefined): Promise<string> {
+  if (!draft) return NO_REVISION;
+  const text = JSON.stringify([draft.html, draft.css].map((s) => (s ?? "").replace(/\r\n?/g, "\n").trim()));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The revisions a design builds on, as one string for the host to store. */
+export function addToLineage(lineage: string | undefined, ...revisions: string[]): string {
+  return [...new Set([...(lineage?.split(" ") ?? []), ...revisions].filter(Boolean))].slice(-MAX_LINEAGE).join(" ");
+}
+
+export const buildsOn = (lineage: string, revision: string): boolean => lineage.split(" ").includes(revision);

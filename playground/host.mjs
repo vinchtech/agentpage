@@ -125,7 +125,7 @@ export function createHost({ origin, assetsDir }) {
       const id = `prv_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
       const url = `${origin}/preview/${id}`;
       const expiresAt = new Date(Date.now() + PREVIEW_HOURS * 3_600_000).toISOString();
-      previews.set(id, { id, target, draft, url, expiresAt, verified: meta.verified });
+      previews.set(id, { id, target, draft, url, expiresAt, verified: meta.verified, basedOn: meta.basedOn });
       return { id, url, expiresAt };
     },
     markPreviewPublished(id, publishedUrl) {

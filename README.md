@@ -21,6 +21,170 @@ It gives you a third option: free-form design inside a contract you define.
 4. **No author-written JavaScript in your page.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes an author can place, built from a parsed URL. If you turn on [3D scenes](#3d-scenes), an author's three.js code runs in a sandboxed frame, never in the page.
 5. **You stay in control.** Anti-hiding protection, challenge and moderation hooks, and server-side rendering all sit with the host app.
 
+## Quick start
+
+A complete site with one profile page that an agent can design. It needs Node 22.13 or newer.
+
+```bash
+npm install pagebyagent @modelcontextprotocol/server @modelcontextprotocol/node
+```
+
+Save this as `quick-start.mjs`:
+
+```js
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidation } from "@modelcontextprotocol/node";
+import { McpServer } from "@modelcontextprotocol/server";
+import { copyAssets } from "pagebyagent/assets";
+import { BASE_CSS } from "pagebyagent/behaviours";
+import { createDesignMcpTools, registerDesignMcpTools } from "pagebyagent/mcp";
+import { behaviourScripts, renderPage } from "pagebyagent/render";
+import { definePageSpec } from "pagebyagent/spec";
+import { agentPageMeta } from "pagebyagent/standard";
+
+const port = Number(process.env.PORT ?? 3000);
+const site = `http://localhost:${port}`;
+
+// 1. What a page may contain. The agent's guide and the checks both follow from this.
+const spec = definePageSpec({
+  name: "profile",
+  isolation: "shadow-dom",
+  enabledBundles: ["core"],
+  slots: {
+    contact: { protected: true, cardinality: { min: 1, max: 1 }, description: "The contact button. Your site draws it." },
+  },
+  links: { policy: "https-and-anchors" },
+  media: { images: { validateSrc: () => ({ ok: false, reason: "this example has no images" }) } },
+});
+
+// 2. Where pages are kept. `design` is the agent's HTML and CSS as JSON.
+const db = new DatabaseSync(process.env.DB ?? "pages.db");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pages (name TEXT PRIMARY KEY, owner TEXT NOT NULL, design TEXT, updated_at TEXT);
+  CREATE TABLE IF NOT EXISTS previews (id TEXT PRIMARY KEY, name TEXT NOT NULL, design TEXT NOT NULL, based_on TEXT, expires_at TEXT NOT NULL);
+  INSERT OR IGNORE INTO pages (name, owner) VALUES ('ann', 'ann');
+`);
+const findPage = (name) => db.prepare("SELECT * FROM pages WHERE name = ?").get(name);
+const findPreview = (id) => db.prepare("SELECT * FROM previews WHERE id = ? AND expires_at > ?").get(id, new Date().toISOString());
+
+// 3. How your own parts of the page are drawn, in previews and on the live page.
+const renderOptions = (context) => ({
+  baseCss: BASE_CSS,
+  resolveSlots: (slots) => new Map(slots.map((slot) => [slot, `<a class="contact" href="/contact/${context.name}">Contact</a>`])),
+});
+
+// 4. What the agent's tools do in your app: who may edit, and loading and saving.
+const adapter = {
+  resolveContext(name, user) {
+    const page = findPage(name);
+    if (!page) return { ok: false, status: "not_found" };
+    return page.owner === user ? { ok: true, context: { name } } : { ok: false, status: "forbidden" };
+  },
+  getLive(name) {
+    const page = findPage(name);
+    return page?.design ? { draft: JSON.parse(page.design), url: `${site}/${name}`, updatedAt: page.updated_at } : null;
+  },
+  saveLive(name, design) {
+    db.prepare("UPDATE pages SET design = ?, updated_at = ? WHERE name = ?").run(JSON.stringify(design), new Date().toISOString(), name);
+    return { url: `${site}/${name}` };
+  },
+  removeLive: (name) => db.prepare("UPDATE pages SET design = NULL WHERE name = ? AND design IS NOT NULL").run(name).changes > 0,
+  getPreview(id) {
+    const preview = findPreview(id);
+    if (!preview) return null;
+    return { id, target: preview.name, draft: JSON.parse(preview.design), url: `${site}/preview/${id}`, expiresAt: preview.expires_at, basedOn: preview.based_on ?? undefined };
+  },
+  savePreview(name, design, _rendered, _context, { basedOn }) {
+    const id = randomUUID();
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    // basedOn stops this preview from replacing newer work when it is published.
+    db.prepare("INSERT INTO previews VALUES (?, ?, ?, ?, ?)").run(id, name, JSON.stringify(design), basedOn ?? null, expiresAt);
+    return { id, url: `${site}/preview/${id}`, expiresAt };
+  },
+  renderOptions,
+};
+const tools = createDesignMcpTools(spec, adapter, { noun: "profile", targetDescription: "Name of the profile, such as ann." });
+
+// 5. Who is asking. Replace this with your own sign-in before you put it online: now everyone is ann.
+const signedInUser = (_request) => "ann";
+
+// 6. The site: the pages, their previews, the scripts they use, and the MCP server at /mcp.
+copyAssets({ out: "public", behaviours: ["core"] });
+
+async function sendPage(response, name, design, { live }) {
+  const page = await renderPage(spec, design, { ...renderOptions({ name }), context: { name } });
+  response.setHeader("content-type", "text/html; charset=utf-8");
+  response.setHeader("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'");
+  if (!live) response.setHeader("x-robots-tag", "noindex");
+  response.end(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${name}</title>
+${live ? agentPageMeta() : ""}
+${behaviourScripts(page.usedBundles)}
+</head>
+<body style="margin:0">${page.html}</body>
+</html>`);
+}
+
+const rightHost = hostHeaderValidation(["localhost", "127.0.0.1"]);
+const rightOrigin = originValidation(["localhost", "127.0.0.1"]);
+
+async function handle(request, response) {
+  if (!rightHost(request, response) || !rightOrigin(request, response)) return;
+  const path = new URL(request.url, site).pathname;
+
+  if (path === "/mcp") {
+    const user = signedInUser(request);
+    const server = new McpServer({ name: "profiles", version: "1.0.0" });
+    registerDesignMcpTools(server, tools, () => user, console.error);
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    return transport.handleRequest(request, response);
+  }
+  if (path === "/js/agentpage-core.js") {
+    return response.setHeader("content-type", "text/javascript").end(readFileSync("public/js/agentpage-core.js"));
+  }
+  const preview = path.startsWith("/preview/") && findPreview(path.slice("/preview/".length));
+  if (preview) return sendPage(response, preview.name, JSON.parse(preview.design), { live: false });
+  const page = findPage(path.slice(1));
+  if (page?.design) return sendPage(response, page.name, JSON.parse(page.design), { live: true });
+  response.writeHead(404).end("Nothing here yet.");
+}
+
+createServer((request, response) => {
+  handle(request, response).catch((error) => {
+    console.error(error);
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  });
+}).listen(port, "127.0.0.1", () => console.log(`${site}/ann, with an MCP server at ${site}/mcp`));
+```
+
+Run it:
+
+```bash
+node quick-start.mjs
+```
+
+Then connect an agent and ask it to design the profile page of ann. With Claude Code:
+
+```bash
+claude mcp add --transport http profiles http://localhost:3000/mcp
+```
+
+Before you put it online, replace `signedInUser` with your own sign-in. The [report on the standard](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) lists what else your site does itself.
+
+### When two people edit the same page
+
+A preview remembers which versions it builds on. Publishing it over a version it has never seen is refused, so nobody's newer work disappears; the agent is told to read the live page and make its change there. For this, store `basedOn` with a preview and return it from `getPreview`, as above. If you don't store it, the last one to publish wins.
+
+It compares the HTML and CSS, not fonts or your own fields. Two publishes in the same instant can still cross; if that matters, compare the version again in the database when you save.
+
 ## The standard
 
 The [Agent Page Standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) says what a page made by an agent, and the site that publishes it, must do. It is a draft, works with any library or language, and has test cases. pagebyagent is one implementation of it; [this report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) says what it covers and what your app still has to do.
@@ -87,7 +251,7 @@ Optional:
 - `pagebyagent/assets`: curated font and icon manifests, `copyAssets()` and the `pagebyagent copy-assets` CLI.
 - `pagebyagent/i18n/nl`: Dutch diagnostics (English is built in).
 
-Zero Node-only runtime dependencies, so it runs the same on Cloudflare Workers, Node and browsers.
+No module needs Node when it loads, so they all work on Cloudflare Workers, in Node and in browsers. Only `copyAssets()` and its command need Node (20.16, 22.3 or newer), because they copy files: run them in your build.
 
 ### Preview in the chat
 

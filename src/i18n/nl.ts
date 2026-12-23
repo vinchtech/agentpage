@@ -27,6 +27,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "attr-media-limit": "Te veel {kind}-bestanden (maximaal {max}).",
   "image-alt": "<img> heeft geen alt. Zeg wat de afbeelding laat zien, of schrijf alt=\"\" als die alleen versiering is.",
   "text-hidden": "Bezoekers zien deze tekst niet ({reason}), maar software leest hem wel. Toon hem, haal hem weg, of gebruik alt of aria-label voor tekst die voor schermlezers is.",
+  "text-trick-character": "Hierin staan onzichtbare tekens die de leesvolgorde veranderen of tekst verbergen. Ze zijn weggehaald; typ de tekst opnieuw zonder die tekens.",
   "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" of \"ai-autonomous\".",
   "disclosure-dropped": "De tekst is veranderd, dus \"{value}\" klopt niet meer en is weggelaten. Stuur disclosure opnieuw mee voor de nieuwe tekst.",
   "attr-src-missing": "<{tag}> heeft geen geldige src en is verwijderd.",
@@ -36,6 +37,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "link-item-whole": "{url} moet de hele href zijn, niet een deel ervan.",
   "link-invalid": "De link href \"{href}\" is niet toegestaan ({reason}).",
   "link-domain-not-allowed": "Het domein van \"{href}\" staat niet op de toegestane lijst.",
+  "link-text-mismatch": "De link zegt {shown}, maar opent {goesTo}. Laat de tekst zeggen waar de link heen gaat.",
   "link-too-many": "Te veel verschillende externe links (maximaal {max}).",
   "link-required-anchor-missing": "De verplichte link \"{href}\" moet minimaal {min} keer voorkomen.",
   "video-not-allowed": "Alleen ondersteunde video-embeds (YouTube/Vimeo) zijn toegestaan in <iframe>.",
@@ -51,6 +53,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "slot-unknown": "Onbekend slot \"{name}\".",
   "slot-attr-invalid": "Ongeldig attribuut \"{attr}\" op slot \"{name}\": {reason}",
   "slot-missing": "Het verplichte slot \"{name}\" moet minimaal {min} keer voorkomen (nu {count}).",
+  "slot-not-drawn": "De site heeft niets getekend voor het slot \"{name}\". Dat is een fout van de site, niet van de pagina: laat het slot staan en vertel het de persoon.",
   "slot-too-many": "Het slot \"{name}\" mag maximaal {max} keer voorkomen (nu {count}).",
   "slot-attr-unknown": "Het slot \"{name}\" heeft geen attribuut \"{attr}\"; het is weggelaten.",
   "slot-in-template": "Het slot \"{name}\" mag niet binnen een herhaald sjabloon staan; zet het erbuiten.",
@@ -150,6 +153,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
 
   // Protected slot anti-hiding
   "protected-slot-hidden": "Een beschermd slot mag niet verborgen worden ({reason}).",
+  "protected-slot-covered": "{layer} ligt over een beschermd slot. Zet het achter de inhoud met z-index: -1, maak het kleiner, of geef de container van het slot position: relative en een hogere z-index. Een doorzichtige versiering mag erboven blijven met pointer-events: none.",
   "protected-slot-disabled": "Interactie op een beschermd slot mag niet worden uitgeschakeld.",
   "protected-slot-var": "var() is niet toegestaan in \"{prop}\" op een beschermd slot.",
 };

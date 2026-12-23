@@ -21,6 +21,7 @@ Checked on 23 December 2026 with pagebyagent 0.7.0. `test/standard.test.ts` runs
 pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. It does not draw the page, so it does not see:
 
 - text in the colour of its background, or under another element;
+- a protected part under a small layer, or under a layer whose size or place comes from its content, `var()` or `calc()`. Large layers, blocks pulled up over a part, and shared grid cells are refused;
 - sizes set with `var()` or `calc()`;
 - text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
 

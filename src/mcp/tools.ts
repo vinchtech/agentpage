@@ -12,6 +12,7 @@ import { isFontAllowed, type PageSpec } from "../spec/index.js";
 import { DISCLOSURE_VALUES, type Disclosure } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown, type DesignGuideOptions } from "./guide.js";
 import { resolveToolNames, type DesignToolNames } from "./names.js";
+import { addToLineage, buildsOn, designRevision } from "./revision.js";
 
 export type DesignFields = Record<string, unknown>;
 export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove";
@@ -36,6 +37,8 @@ export interface StoredPreviewDesign<TFields extends DesignFields = DesignFields
   publishedUrl?: string;
   /** Whether the preview passed `verifyChallenge` when it was made (default treated as true). */
   verified?: boolean;
+  /** `meta.basedOn` from `savePreview`. Without it, publishing cannot tell that the live page changed in the meantime. */
+  basedOn?: string;
 }
 
 export type ResolveContextResult<TContext> =
@@ -63,6 +66,8 @@ export interface HookInfo {
 
 export interface SaveMeta extends HookInfo {
   verified: boolean;
+  /** Which versions this draft builds on. Store it with a preview and give it back from `getPreview`. */
+  basedOn?: string;
 }
 
 /** Callbacks each host implements; everything else is shared. */
@@ -233,6 +238,10 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     .describe(
       "Who wrote the text: human-only (no AI in the words; an agent that only made the design does not count), ai-assisted (AI helped, and the person read this text) or ai-autonomous (nobody read it yet). Never say ai-assisted when nobody read it. Leave it out when you do not know.",
     );
+  const revisionArg = z
+    .string()
+    .regex(/^(?:[0-9a-f]{16}|none)$/)
+    .describe(`With full html: the revision from ${names.get} that you started from, so newer work by someone else is not lost.`);
   const previewIdArg = z.string().trim().min(1).max(128).describe(`Preview id returned by ${names.preview}.`);
   const challengeShape: z.ZodRawShape = useChallenge
     ? {
@@ -260,6 +269,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     from_preview: previewIdArg.optional().describe("Start from this stored preview and apply edits."),
     from_live: z.boolean().optional().describe("Start from the live design and apply edits."),
     edits: DesignEditsSchema.optional().describe("Surgical search-and-replace edits (with from_preview or from_live)."),
+    revision: revisionArg.optional(),
     ...challengeShape,
   });
   const publishInput = z.object({
@@ -272,6 +282,11 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     from_preview: previewIdArg.optional().describe("Publish this stored preview as-is (or with edits) without resending HTML."),
     from_live: z.boolean().optional().describe("Apply edits to the live design and publish."),
     edits: DesignEditsSchema.optional().describe("Surgical edits (with from_preview or from_live)."),
+    revision: revisionArg.optional(),
+    overwrite: z
+      .boolean()
+      .optional()
+      .describe("Replace a live version this design does not build on. Only when the person said that newer version may go."),
     preview_id: previewIdArg.optional().describe("When sending full html, the preview it came from, so its open tab redirects to the live page."),
     ...challengeShape,
   });
@@ -349,7 +364,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
   }
 
   type Resolved =
-    | { ok: true; draft: DesignDraft<TFields>; source: DraftSource; unedited: boolean; preview?: StoredPreviewDesign<TFields>; /** What the base said about its text and no longer holds. */ droppedDisclosure?: Disclosure }
+    | { ok: true; draft: DesignDraft<TFields>; source: DraftSource; unedited: boolean; preview?: StoredPreviewDesign<TFields>; /** Versions it builds on, when known. */ basedOn?: string; /** What the base said about its text and no longer holds. */ droppedDisclosure?: Disclosure }
     | { ok: false; out: DesignToolResult };
 
   /** Turn the three input modes into one draft. */
@@ -381,12 +396,13 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         ...(input.fields ? { fields: input.fields as TFields } : {}),
         ...(said ? { disclosure: said } : {}),
       };
-      return { ok: true, draft, source: "full", unedited: false };
+      return { ok: true, draft, source: "full", unedited: false, ...(input.revision ? { basedOn: input.revision as string } : {}) };
     }
 
     let base: DesignDraft<TFields>;
     let preview: StoredPreviewDesign<TFields> | undefined;
     let source: DraftSource;
+    let basedOn: string | undefined;
     if (fromPreview !== undefined) {
       const stored = await adapter.getPreview(fromPreview, ctx);
       if (!stored) return { ok: false, out: invalid({ from_preview: "Unknown or expired preview id." }) };
@@ -394,11 +410,14 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       base = stored.draft;
       preview = stored;
       source = "from_preview";
+      // Its own version counts too: it may have been published since.
+      if (stored.basedOn) basedOn = addToLineage(stored.basedOn, await designRevision(base));
     } else {
       const live = await adapter.getLive(target, ctx);
       if (!live) return { ok: false, out: invalid({ from_live: `This ${noun} has no live design yet; send full html instead.` }) };
       base = live.draft;
       source = "from_live";
+      basedOn = await designRevision(base);
     }
 
     // Plain fonts/fields alongside a base act as edits.
@@ -412,11 +431,23 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     }
     // Saying who wrote the text is not an edit: the person may have read the preview in the meantime.
     const withSaid = (draft: DesignDraft<TFields>) => (said ? { ...draft, disclosure: said } : draft);
-    if (!mergedEdits) return { ok: true, draft: withSaid(base), source, unedited: true, ...(preview ? { preview } : {}) };
+    if (!mergedEdits) return { ok: true, draft: withSaid(base), source, unedited: true, ...(preview ? { preview } : {}), ...(basedOn ? { basedOn } : {}) };
     const applied = applyDesignEdits<TFields>(base, mergedEdits);
     if (!applied.ok) return { ok: false, out: invalid({ ...applied.errors }) };
     const dropped = !said && base.disclosure && !applied.draft.disclosure ? { droppedDisclosure: base.disclosure } : {};
-    return { ok: true, draft: withSaid(applied.draft), source, unedited: false, ...(preview ? { preview } : {}), ...dropped };
+    return { ok: true, draft: withSaid(applied.draft), source, unedited: false, ...(preview ? { preview } : {}), ...(basedOn ? { basedOn } : {}), ...dropped };
+  }
+
+  /** Refuses to replace a live version this design does not build on: someone else's newer work. */
+  async function newerLive(basedOn: string | undefined, draft: DesignDraft<TFields>, target: string, ctx: TContext): Promise<DesignToolResult | null> {
+    if (!basedOn) return null;
+    const live = await adapter.getLive(target, ctx);
+    const revision = await designRevision(live?.draft);
+    if (buildsOn(basedOn, revision) || revision === (await designRevision(draft))) return null;
+    const message = live
+      ? `The live ${noun} changed after this design was started. Read it with ${names.get} (include_source: true), make your change with from_live and edits, and show that preview. Send overwrite: true only when the person says the newer version may go.`
+      : `The live ${noun} was removed after this design was started. Ask the person whether it should come back; if so, send overwrite: true.`;
+    return invalid({ revision: message }, { live_revision: revision, ...(live ? { live_url: live.url } : {}), ...(live?.updatedAt ? { live_updated_at: live.updatedAt } : {}) });
   }
 
   async function challenge(input: Record<string, unknown>, ctx: TContext, info: HookInfo, preview?: StoredPreviewDesign<TFields>): Promise<{ verified: boolean; out?: DesignToolResult }> {
@@ -509,12 +540,13 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         };
       }
       const live = await adapter.getLive(target, c.ctx);
-      if (!live) return { status: "ok", kind: "live", live: false };
+      if (!live) return { status: "ok", kind: "live", live: false, revision: await designRevision(null) };
       return {
         status: "ok",
         kind: "live",
         live: true,
         url: live.url,
+        revision: await designRevision(live.draft),
         ...(live.updatedAt ? { updated_at: live.updatedAt } : {}),
         ...describe(live.draft),
       };
@@ -545,7 +577,8 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const info: HookInfo = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}) };
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
-      const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified });
+      const basedOn = r.basedOn ?? (r.source === "full" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
+      const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
       return {
         status: "ok",
         preview_id: saved.id,
@@ -579,6 +612,9 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       }
       const r = await resolveDraft(input, target, c.ctx, "publish");
       if (!r.ok) return r.out;
+      const newer = async () => (input.overwrite === true ? null : newerLive(r.basedOn, r.draft, target, c.ctx));
+      const early = await newer();
+      if (early) return early;
       const v = await validate(r.draft, c.ctx);
       if (!v.ok) return invalidDesign(v);
       const previewId = r.preview?.id ?? (typeof input.preview_id === "string" ? input.preview_id : undefined);
@@ -588,8 +624,11 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       if (adapter.beforePublish) {
         const mod = await adapter.beforePublish(r.draft, v.rendered, c.ctx, info);
         if (!mod.ok) return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
+        // A review can take a while.
+        const late = await newer();
+        if (late) return late;
       }
-      const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified });
+      const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(r.basedOn ? { basedOn: r.basedOn } : {}) });
       if (previewId && adapter.markPreviewPublished) {
         // Only redirect previews of this target.
         const prv = r.preview ?? (await adapter.getPreview(previewId, c.ctx));
