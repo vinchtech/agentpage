@@ -2,11 +2,11 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
-## Not released yet
+## 0.8.0, 23 December 2026
 
 ### New
 
-- **The Admin MCP Standard, 0.1 (draft)**, in [`standard/admin.md`](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md): how the person who runs an app can run it through their agent. `pagebyagent/admin` helps you follow it, and `pagebyagent/admin/check` checks a server. It stands apart from the page parts.
+- **The Admin MCP Standard, 0.1 (draft)**, in [`standard/admin.md`](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md): how the person who runs an app can run it through their agent. `pagebyagent/admin` helps you follow it and always asks the person before a risky action runs, and `pagebyagent/admin/check` checks a server. It stands apart from the page parts.
 - **A skill for your users.** `buildDesignSkill()`, or `skill` in `createDesignMcpApp()`, writes an Agent Skill that tells someone's agent when to use your tools and how to make a good page with them.
 - **Going back.** With `listVersions` and `getVersion` in the adapter, agents list earlier versions and bring one back through a preview.
 - **Finding pages and images.** `listPages` and `listImages` in the adapter add two read-only tools.

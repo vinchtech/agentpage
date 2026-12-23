@@ -125,10 +125,12 @@ const admin = createAdmin({
       description: "Pays an order back to the buyer.",
       kind: "risky",
       input: z.object({ id: z.string() }),
-      run: async ({ id }, { reason, confirm }) => {
+      ask: async ({ id }) => {
         const order = await findOrder(id);
         if (order === null) throw new Refusal("not_found", "No such order.");
-        await confirm(`Refund €${order.total} to ${order.buyer}?`, order);
+        return { question: `Refund €${order.total} to ${order.buyer}?`, about: order };
+      },
+      run: async (_input, { about: order, reason }) => {
         await refund(order, reason); // writes the reason to the audit log
         return { message: "Refunded." };
       },
@@ -137,9 +139,11 @@ const admin = createAdmin({
 });
 ```
 
+A `risky` action needs an `ask`, or the app doesn't start. The library asks its question every time, and calls `run` only after a yes to it, with the `about` that the person said yes to. `ask` itself must change nothing. A `change` that is risky for one input calls `confirm(question, about)` in its `run`, before it changes anything.
+
 Offer `admin.describe`, `admin.overview` and `admin.run` over something private. On Cloudflare that is a `WorkerEntrypoint`, reached by a Worker binding. Any schema library works that has [Standard Schema](https://standardschema.dev) with JSON Schema, such as Zod 4.2 and up.
 
-The library takes care of A3, A4 and A8, of the yes in A5, and of leaving fields that look secret out of `data`. Yours are the private connection, calling `confirm` before anything changes, the audit log, and keeping secrets out of `message`, which is passed on as it is.
+The library takes care of A3, A4, A5 and A8, and of leaving fields that look secret out of `data`. Yours are the private connection, giving each action the right kind, the audit log, and keeping secrets out of `message`, which is passed on as it is.
 
 ### Check your app
 
@@ -151,4 +155,4 @@ import { checkAdmin } from "pagebyagent/admin/check";
 expect(await checkAdmin(admin, { risky: { refund: { id: "order-1" } } })).toEqual([]);
 ```
 
-Every risky action needs an example. The check calls it without a yes, so an action that forgets to ask really runs: never point it at live data.
+Every risky action needs an example. The check calls it without a yes. In an app that follows the standard without this library, an action that forgets to ask then really runs: never point it at live data.

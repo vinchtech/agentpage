@@ -1,5 +1,5 @@
 export { action, createAdmin, digest, Refusal } from "./admin.js";
-export type { Action, AdminSpec, ChangeContext, InputSchema, ReadContext, Said } from "./admin.js";
+export type { Action, AdminSpec, ChangeContext, InputSchema, Question, ReadContext, RiskyContext, Said } from "./admin.js";
 export { CONTRACT } from "./contract.js";
 export type {
   ActionInfo,

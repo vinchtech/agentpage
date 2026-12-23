@@ -1,5 +1,5 @@
 // An app's side of the contract: it lists its actions, and this guards every call the same way.
-import { CONTRACT, type ActionInfo, type ActionKind, type AdminAnswer, type AdminApp, type AdminCall } from "./contract.js";
+import { CONTRACT, type ActionInfo, type AdminAnswer, type AdminApp, type AdminCall } from "./contract.js";
 import { tidy } from "./tidy.js";
 
 /** A schema that validates and can say what it wants (Standard Schema with JSON Schema): Zod 4.2 and up. */
@@ -44,14 +44,31 @@ export interface ReadContext {
 }
 
 export interface ChangeContext {
-  readonly kind: "change" | "risky";
+  readonly kind: "change";
   /** Why, for the app's audit log. */
   readonly reason: string;
   /**
-   * Call it before anything changes. Without the person's yes to exactly this it stops the action.
+   * For the one input that is risky after all: call it before anything changes. Without the person's yes to exactly this
+   * it stops the action. An action that always has to ask is `risky`.
    * `about` is the current state of what is touched, so a yes doesn't outlive a change to it.
    */
   readonly confirm: (question: string, about: unknown) => Promise<void>;
+}
+
+/** What the person has to say yes to. */
+export interface Question<About = unknown> {
+  /** Shown to the person word for word. */
+  readonly question: string;
+  /** The current state of what is touched, so a yes doesn't outlive a change to it. */
+  readonly about: About;
+}
+
+export interface RiskyContext<About = unknown> {
+  readonly kind: "risky";
+  /** Why, for the app's audit log. */
+  readonly reason: string;
+  /** What `ask` found, and the person said yes to. */
+  readonly about: About;
 }
 
 interface ActionBase<Output> {
@@ -63,16 +80,26 @@ interface ActionBase<Output> {
 
 export type Action =
   | (ActionBase<unknown> & { readonly kind: "read"; readonly run: (input: never, context: ReadContext) => Promise<Said> })
-  | (ActionBase<unknown> & { readonly kind: "change" | "risky"; readonly run: (input: never, context: ChangeContext) => Promise<Said> });
+  | (ActionBase<unknown> & { readonly kind: "change"; readonly run: (input: never, context: ChangeContext) => Promise<Said> })
+  | (ActionBase<unknown> & {
+      readonly kind: "risky";
+      readonly ask: (input: never, context: { readonly reason: string }) => Promise<Question>;
+      readonly run: (input: never, context: RiskyContext<never>) => Promise<Said>;
+    });
 
-/** An action whose `run` gets the type its schema gives. */
-export function action<Output, Kind extends ActionKind>(
+/** An action whose `run` gets the type its schema gives. A risky one also has `ask`, which changes nothing and goes first. */
+export function action<Output>(spec: ActionBase<Output> & { readonly kind: "read"; readonly run: (input: Output, context: ReadContext) => Promise<Said> }): Action;
+export function action<Output>(spec: ActionBase<Output> & { readonly kind: "change"; readonly run: (input: Output, context: ChangeContext) => Promise<Said> }): Action;
+export function action<Output, About>(
   spec: ActionBase<Output> & {
-    readonly kind: Kind;
-    readonly run: (input: Output, context: Kind extends "read" ? ReadContext : ChangeContext) => Promise<Said>;
+    readonly kind: "risky";
+    /** The question for the person. It is asked before `run`, every time: put it above `run`, so `about` gets its type. */
+    readonly ask: (input: Output, context: { readonly reason: string }) => Promise<Question<About>>;
+    readonly run: (input: Output, context: RiskyContext<About>) => Promise<Said>;
   },
-): Action {
-  return spec as unknown as Action;
+): Action;
+export function action(spec: object): Action {
+  return spec as Action;
 }
 
 export interface AdminSpec {
@@ -130,6 +157,8 @@ export function createAdmin(spec: AdminSpec): AdminApp {
   for (const item of spec.actions) {
     if (!NAME.test(item.name)) throw new Error(`pagebyagent/admin: "${item.name}" is not a valid action name`);
     if (actions.has(item.name)) throw new Error(`pagebyagent/admin: two actions are called "${item.name}"`);
+    // Found when the app starts, not when someone's data is gone.
+    if (item.kind === "risky" && typeof item.ask !== "function") throw new Error(`pagebyagent/admin: "${item.name}" is risky, so it needs an ask`);
     actions.set(item.name, item);
   }
 
@@ -181,14 +210,15 @@ export function createAdmin(spec: AdminSpec): AdminApp {
         }
         const input = parsed.value as never;
         if (item.kind === "read") return item.run(input, { kind: "read" });
-        return item.run(input, {
-          kind: item.kind,
-          reason,
-          confirm: async (question, about) => {
-            const exact = await digest({ app: spec.app, action: item.name, input: call.input, reason, question, about });
-            if (call.confirmed !== exact) throw new NeedsYes(question, exact);
-          },
-        });
+        const confirm = async (question: string, about: unknown): Promise<void> => {
+          if (typeof question !== "string" || question.trim() === "") throw new Error(`${item.name} asks nothing`);
+          const exact = await digest({ app: spec.app, action: item.name, input: call.input, reason, question, about });
+          if (call.confirmed !== exact) throw new NeedsYes(question, exact);
+        };
+        if (item.kind === "change") return item.run(input, { kind: "change", reason, confirm });
+        const { question, about } = await item.ask(input, { reason });
+        await confirm(question, about);
+        return item.run(input, { kind: "risky", reason, about: about as never });
       });
     },
   };

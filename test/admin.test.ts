@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { z } from "zod";
 import { checkAdmin } from "../src/admin/check.js";
-import { action, createAdmin, CONTRACT, Refusal, type AdminCall } from "../src/admin/index.js";
+import { action, createAdmin, CONTRACT, Refusal, type Action, type AdminCall } from "../src/admin/index.js";
 
 function shop() {
   const state = { price: 5, orders: new Map([["a", { total: 10, refunded: false }]]), reasons: [] as string[], errors: [] as string[] };
@@ -42,10 +42,12 @@ function shop() {
         description: "Pays an order back to the buyer.",
         kind: "risky",
         input: z.object({ id: z.string(), note: z.string().optional() }),
-        run: async ({ id }, { confirm }) => {
+        ask: async ({ id }) => {
           const order = state.orders.get(id);
           if (order === undefined) throw new Error("boom");
-          await confirm(`Refund ${order.total}?`, order);
+          return { question: `Refund ${order.total}?`, about: order };
+        },
+        run: async (_input, { about: order }) => {
           order.refunded = true;
           return { message: "Refunded." };
         },
@@ -110,10 +112,9 @@ test("the check passes a good app and names what is wrong with a bad one", async
   assert.deepEqual(await checkAdmin(shop().app, { risky: { refund: { id: "a" } } }), []);
   assert.match((await checkAdmin(shop().app, { risky: {} })).join("\n"), /refund: is risky, so give an example/);
 
-  let wiped = 0;
   const bad = createAdmin({
     app: "bad",
-    about: "Forgets to ask.",
+    about: "Asks for a password.",
     overview: async () => ({ message: "Fine." }),
     onError: () => undefined,
     actions: [
@@ -123,15 +124,62 @@ test("the check passes a good app and names what is wrong with a bad one", async
         description: "Deletes everything there is.",
         kind: "risky",
         input: z.object({ password: z.string().optional() }),
-        run: async () => {
-          wiped += 1;
-          return { message: "Gone." };
+        ask: async () => ({ question: "Delete everything?", about: null }),
+        run: async () => ({ message: "Gone." }),
+      }),
+    ],
+  });
+  assert.match((await checkAdmin(bad, { risky: { wipe: {} } })).join("\n"), /wipe: asks for "password"/);
+
+  // An app that follows the standard without createAdmin can still forget to ask.
+  const { app } = shop();
+  const hasty = { ...app, run: async (call: AdminCall) => (call.action === "refund" && call.mode === "change" && call.reason ? { status: "ok" as const, message: "Done." } : app.run(call)) };
+  assert.match((await checkAdmin(hasty, { risky: { refund: { id: "a" } } })).join("\n"), /refund: is risky but didn't ask first/);
+});
+
+test("a risky action can't be made without a question, and never runs before the yes", async () => {
+  let ran = 0;
+  const run = async () => {
+    ran += 1;
+    return { message: "Gone." };
+  };
+  const wipe = { name: "wipe", title: "Wipe", description: "Deletes everything there is.", kind: "risky" as const, input: z.object({}), run };
+  const start = (item: Action) => createAdmin({ app: "x", about: "x", overview: async () => ({ message: "" }), onError: () => undefined, actions: [item] });
+  // @ts-expect-error A risky action without ask doesn't compile either.
+  assert.throws(() => start(action(wipe)), /"wipe" is risky, so it needs an ask/);
+
+  const call = { contract: CONTRACT, action: "wipe", input: {}, mode: "change" as const, reason: "Because" };
+  assert.equal((await start(action({ ...wipe, ask: async () => ({ question: "Sure?", about: 1 }) })).run(call)).status, "ask");
+  assert.equal(codeOf(await start(action({ ...wipe, ask: async () => ({ question: " ", about: 1 }) })).run(call)), "failed");
+  assert.equal(ran, 0);
+});
+
+test("a change can still ask for the one input that is risky", async () => {
+  let price = 5;
+  const app = createAdmin({
+    app: "x",
+    about: "x",
+    overview: async () => ({ message: "" }),
+    onError: () => undefined,
+    actions: [
+      action({
+        name: "set_price",
+        title: "Set the price",
+        description: "What everything costs.",
+        kind: "change",
+        input: z.object({ to: z.number() }),
+        run: async ({ to }, { confirm }) => {
+          if (to === 0) await confirm("Make it free?", price);
+          price = to;
+          return { message: "Set." };
         },
       }),
     ],
   });
-  const problems = (await checkAdmin(bad, { risky: { wipe: {} } })).join("\n");
-  assert.match(problems, /wipe: is risky but didn't ask first/);
-  assert.match(problems, /wipe: asks for "password"/);
-  assert.ok(wiped > 0);
+  const call = (to: number, confirmed?: string) => app.run({ contract: CONTRACT, action: "set_price", input: { to }, mode: "change", reason: "Because", ...(confirmed ? { confirmed } : {}) });
+  assert.equal((await call(4)).status, "ok");
+  const asked = await call(0);
+  assert.equal(asked.status, "ask");
+  assert.equal(price, 4);
+  assert.equal((await call(0, asked.status === "ask" ? asked.ask.about : "")).status, "ok");
 });
