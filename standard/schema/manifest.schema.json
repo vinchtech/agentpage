@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Page Standard 0.1: /.well-known/agent-pages.json",
+  "type": "object",
+  "required": ["standard", "name", "guide", "report"],
+  "properties": {
+    "standard": { "type": "string", "pattern": "^\\d+\\.\\d+$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "guide": { "$ref": "#/$defs/address" },
+    "report": { "$ref": "#/$defs/address" },
+    "mcp": { "$ref": "#/$defs/address" },
+    "pages": { "$ref": "#/$defs/address" },
+    "implementation": { "type": "string", "minLength": 1, "maxLength": 200 }
+  },
+  "$defs": {
+    "address": { "type": "string", "format": "uri", "pattern": "^https://" }
+  }
+}
