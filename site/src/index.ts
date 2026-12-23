@@ -10,6 +10,7 @@ import { added, checkForm, checkResult, checkText } from "./pages/check.ts";
 import { directoryPage, listedPage, sitePage } from "./pages/directory.ts";
 import { find, notFound, searchPage } from "./pages/search.ts";
 import { picture } from "./picture.ts";
+import { ranged } from "./range.ts";
 import { isWords } from "./read.ts";
 import { SITE } from "./menu.ts";
 
@@ -39,6 +40,7 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
   }
   if (request.method !== "GET" && request.method !== "HEAD") return answer("Only GET works here.", 405, "text/plain", { allow: "GET, HEAD" });
 
+  if (path === "/film.mp4") return ranged(request, await env.ASSETS.fetch(new Request(url, { method: request.method })));
   if (path === "/check" || path === "/check.md") {
     const input = url.searchParams.get("address") ?? "";
     if (!input.trim()) return answer(checkForm(), 200, "text/html", cached);

@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => ({
     compatibilityDate: "2026-11-17",
     entrypoint,
     domains: ["madebyagent.page"],
-    assets: { htmlHandling: "auto-trailing-slash", notFoundHandling: "none" },
+    assets: { htmlHandling: "auto-trailing-slash", notFoundHandling: "none", runWorkerFirst: ["/film.mp4"] },
     env: {
       ASSETS: bindings.assets(),
       DB: bindings.d1({ name: "madebyagent", ...(mode === "production" ? {} : { id: LOCAL }) }),
