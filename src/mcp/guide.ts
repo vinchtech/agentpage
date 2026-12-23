@@ -211,7 +211,7 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
     }
     if (def.protected) {
       notes.push(
-        "Protected: CSS may style it but must not hide, shrink, cover, move off-screen or disable it (display, visibility, opacity, size, clip, transform, pointer-events and var() on those are checked), nor hide an element around it, also not only on small screens. Keep it out of hidden elements and closed <details>.",
+        "Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it or only on small screens. Checked: display, visibility, opacity, size, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll.",
       );
     }
     if (def.fallback && def.fallback !== "none") {

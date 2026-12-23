@@ -108,7 +108,8 @@ describe("protected parts hidden from outside", () => {
 it("stays fast on a page made to be slow", async () => {
   const html = '<i class="a">x'.repeat(39) + "</i>".repeat(39) + '<i class="a">x</i>'.repeat(2900);
   const css = Array.from({ length: 780 }, (_, i) => `.a .a .a .a .z${i},*~*~*~*~.y${i}{opacity:0}`).join("");
-  const start = performance.now();
+  // Time of the processor, so a busy computer makes no difference.
+  const start = process.cpuUsage();
   await renderPage(spec("shadow-dom"), { html, css }, { skipCardinalityChecks: false });
-  expect(performance.now() - start).toBeLessThan(3000);
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
 });

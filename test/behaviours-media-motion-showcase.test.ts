@@ -116,6 +116,22 @@ describe("media, motion, and showcase behaviours (24)", () => {
     expect(shadow.querySelector("#wx .ap-b-weather")).toBeNull();
   });
 
+  it("animates a reveal with a direction by itself, and leaves one without to the page's CSS", () => {
+    const rt = createBehaviourRuntime({ reducedMotion: false });
+    rt.registerMany(MOTION_BEHAVIOURS);
+    const { shadow } = makeShadow(`<div id="up" data-b-reveal="up">Hi</div><div id="own" data-b-reveal>Hi</div><div id="odd" data-b-reveal="constructor">Hi</div>`);
+    const started: string[] = [];
+    for (const el of shadow.querySelectorAll<HTMLElement>("div")) {
+      el.animate = ((frames: Keyframe[]) => {
+        started.push(`${el.id} ${JSON.stringify(frames[0])}`);
+        return { pause: () => started.push("held"), play() {}, finish() {}, cancel() {} };
+      }) as unknown as HTMLElement["animate"];
+    }
+    rt.mountRoot(shadow);
+    expect(started).toEqual(['up {"opacity":0,"translate":"0 2rem"}', "held"]);
+    rt.unmountRoot(shadow);
+  });
+
   it("mounts motion and showcase behaviours (countdown, marquee, spotlight, tour, sprite, pan, dialogue, keys, weather) and cleans up on unmount", () => {
     const rt = createBehaviourRuntime({ reducedMotion: false });
     rt.registerMany(MOTION_BEHAVIOURS);

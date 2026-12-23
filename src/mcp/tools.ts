@@ -282,12 +282,12 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     .min(1)
     .max(200)
     .describe(options.targetDescription ?? `Which ${noun} to work on (id or slug).`);
-  const htmlArg = z.string().max(spec.html.maxBytes * 2).describe(`The ${noun} HTML (what goes inside <body>). See ${names.guide}.`);
-  const cssArg = z.string().max(spec.css.maxBytes * 2).describe("The stylesheet (no <style> tags).");
+  const htmlArg = z.string().max(spec.html.maxBytes * 2).describe(`The ${noun} HTML (what goes inside <body>), at most ${spec.html.maxBytes} bytes. See ${names.guide}.`);
+  const cssArg = z.string().max(spec.css.maxBytes * 2).describe(`The stylesheet (no <style> tags), at most ${spec.css.maxBytes} bytes.`);
   const fontsArg = z
     .array(z.string().trim().min(1).max(80))
     .max(Math.max(spec.fonts.maxFonts, 1))
-    .describe("Font families used by the CSS, from the guide's font list.");
+    .describe(`Font families used by the CSS, from the guide's font list. At most ${spec.fonts.maxFonts}.`);
   const fieldsArg = (options.fieldsSchema ?? z.record(z.string(), z.unknown())).describe("Host-specific fields stored with the design.");
   const disclosureArg = z
     .enum(DISCLOSURE_VALUES)
@@ -300,9 +300,9 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     .describe(`With full html: the revision from ${names.get} that you started from, so newer work by someone else is not lost.`);
   const previewIdArg = z.string().trim().min(1).max(128).describe(`Preview id returned by ${names.preview}.`);
   const headShape: z.ZodRawShape = spec.head
-    ? { head: PageHeadEditSchema.optional().describe("Title, description, sharing image and language of the page. With from_preview or from_live, only what changes (null takes one away).") }
+    ? { head: PageHeadEditSchema.optional().describe("Title, description, sharing image and language of the page. Send only what changes: the rest stays as it is live or in the preview (null takes one away).") }
     : {};
-  const editsArg = DesignEditsSchema.omit({ head: true });
+  const editsArg = DesignEditsSchema.omit({ head: true }).extend({ fonts: fontsArg.optional().describe(`Replace the font list (at most ${spec.fonts.maxFonts}; [] clears it).`) });
   const listShape = {
     query: z.string().trim().max(200).optional().describe("Words to narrow the list."),
     cursor: z.string().max(500).optional().describe("next_cursor from the answer before, for more."),
@@ -468,7 +468,9 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     if (Object.keys(errors).length) return { ok: false, out: invalid(errors) };
 
     if (hasFull) {
-      const ownHead = head ? mergeHead(undefined, head) : {};
+      // New html says nothing about the title, so the one that is live stays unless the agent changes it.
+      const liveHead = spec.head ? (await adapter.getLive(target, ctx))?.draft.head : undefined;
+      const ownHead = mergeHead(liveHead, head ?? {});
       const draft: DesignDraft<TFields> = {
         html: input.html as string,
         css: (input.css as string | undefined) ?? "",

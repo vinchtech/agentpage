@@ -26,6 +26,7 @@ import {
 } from "../sanitize/index.js";
 import { inlineOutline } from "../sanitize/css.js";
 import { findCovered } from "../sanitize/covered.js";
+import { findFaded } from "../sanitize/faded.js";
 import { findHidden, mergeOutlines } from "../sanitize/hidden.js";
 import { findHardToRead } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
@@ -275,6 +276,10 @@ export async function renderPage<TContext = Record<string, unknown>>(
       return createIssue("protected-slot-covered", line, column, enMessage("protected-slot-covered", params), params);
     });
     h.errors.push(...formatIssues(covered, options.formatter));
+    for (const { reason, line, column, inHtml } of findFaded(h.outline, css, spec, scopeClass, inlineOutline)) {
+      const issue = createIssue("protected-slot-hidden", line, column, enMessage("protected-slot-hidden", { reason }), { reason });
+      (inHtml ? h : c).errors.push(...formatIssues([issue], options.formatter));
+    }
     h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
     h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
     // The host's own base styles count too: they may already keep images within the page.

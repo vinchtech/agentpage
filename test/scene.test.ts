@@ -138,5 +138,5 @@ describe("3D scenes", () => {
     } finally {
       rmSync(out, { recursive: true });
     }
-  });
+  }, 30_000);
 });

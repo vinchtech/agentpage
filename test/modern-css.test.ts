@@ -59,6 +59,7 @@ describe("a protected part", () => {
     ["a fade in that waits for hours", `${FADE}.w{animation:x 1s 9999s both}`],
     ["a fade in that is paused", `${FADE}.w{animation:x 1s both paused}`],
     ["a duration it cannot know", `${FADE}:host{--d:9999s}.w{animation:x var(--d) both}`],
+    ["a name in a variable", "@keyframes x{to{opacity:0}}:host{--n:x 1s forwards}.w{animation:var(--n)}"],
     ["a fade that follows the scroll", `${FADE}.w{animation:x linear both;animation-timeline:view()}`],
     ["an animation on some screens", "@keyframes x{to{opacity:0}}@media (max-width:600px){.w{animation:x 1s forwards}}"],
     ["a move off the page", "@keyframes x{to{left:-9999px}}.w{position:relative;animation:x 1s forwards}"],
@@ -87,4 +88,12 @@ describe("a protected part", () => {
     const css = ".w{position:relative}.a{position:absolute;inset:0;background:#000;z-index:2}@layer z{.a.a.a{position:static}}";
     expect(await codes(css, '<div class="w"><ap-slot name="pay"></ap-slot><div class="a"></div></div>')).toContain("protected-slot-covered");
   });
+});
+
+it("stays fast with many protected parts and many animations", async () => {
+  const deep = '<div class="w">'.repeat(30) + '<ap-slot name="pay"></ap-slot>'.repeat(200) + "</div>".repeat(30);
+  const css = Array.from({ length: 180 }, (_, i) => `@keyframes k${i}{from{opacity:0}to{opacity:1}}@media (min-width:${i}px){.w .w .w{animation:k${i} 1s both}}`).join("");
+  const start = process.cpuUsage();
+  await renderPage(spec(), { html: deep, css }, { skipCardinalityChecks: false });
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(2000);
 });

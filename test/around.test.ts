@@ -116,6 +116,14 @@ describe("title and description", () => {
     expect(live.get("x")!.draft.head).toEqual({ title: "New", description: HEAD.description, lang: "nl" });
   });
 
+  it("stays when the page is made again without it", async () => {
+    const { run, publish } = setup({ head: true });
+    await publish({ html: "<h1>One</h1>", head: HEAD });
+    expect(await run("preview", { html: "<h1>Two</h1>" })).toMatchObject({ status: "ok", head: HEAD });
+    expect(await run("preview", { html: "<h1>Two</h1>", head: { title: "New" } })).toMatchObject({ head: { ...HEAD, title: "New" } });
+    expect((await run("preview", { html: "<h1>Two</h1>", head: { description: null } })).head).toEqual({ ...HEAD, description: undefined });
+  });
+
   it("counts as a change that someone else's preview may not undo", async () => {
     expect(await designRevision({ html: "a", css: "" })).not.toBe(await designRevision({ html: "a", css: "", head: { title: "T" } }));
     expect(await designRevision({ html: "a", css: "" })).toBe(await designRevision({ html: "a", css: "", head: {} }));

@@ -44,6 +44,15 @@ describe("applyDesignEdits", () => {
     expect(base.html).toContain("Hello");
   });
 
+  it("says where the text to replace stops being the same", () => {
+    const miss = (target: string) => {
+      const res = applyDesignEdits(base, { css: [{ target, replacement: "" }] });
+      return res.ok ? "" : res.errors["edits.css.0"];
+    };
+    expect(miss(".lead { color: red; }\n.note { color: blue; }")).toMatch(/first 37 characters are there, up to line 2\. After that the source has "red; }" and your target has "blue; }"/);
+    expect(miss(".nothing { top: 0 }")).toMatch(/starts with ".nothing \{ top: 0 \}", which is not there/);
+  });
+
   it("rejects empty edits and prototype-polluting field names", () => {
     const empty = applyDesignEdits(base, {});
     expect(empty.ok).toBe(false);

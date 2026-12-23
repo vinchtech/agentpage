@@ -100,7 +100,7 @@ Each requirement has a number that never changes or gets reused.
 
 **H15. The page stays in its place.** The page's CSS MUST NOT change, cover or move anything outside the page. Shadow DOM with paint containment is one way, scoping every selector another. Fixed positioning MUST be refused, or contained.
 
-**H16. Protected parts stay visible.** The host MUST refuse a page that leaves out a required part, or that hides, shrinks, covers or disables a protected part by styling it or by placing it in a hidden element. It SHOULD also check the drawn page, because styles on surrounding elements can hide a part too.
+**H16. Protected parts stay visible.** The host MUST refuse a page that leaves out a required part, or that hides, shrinks, covers, fades or disables a protected part by styling it, which includes giving its text the colour of its background, or by placing it in a hidden element. It SHOULD also check the drawn page, because styles on surrounding elements can hide a part too.
 
 **H17. Scenes run apart.** A host that accepts code from agents, such as 3D scenes, MUST run it in a sandboxed frame without an origin (no `allow-same-origin`), and MUST block its network access and navigation. H10 still holds for the page around it.
 

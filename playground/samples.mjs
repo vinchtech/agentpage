@@ -163,7 +163,7 @@ export const BEHAVIOUR_SAMPLES = {
   },
   // motion
   reveal: {
-    html: `<p class="r" data-b-reveal>This faded in when it came into view.</p>`,
+    html: `<p data-b-reveal="up">This came up by itself.</p><p class="r" data-b-reveal>This faded in with the page's own CSS.</p>`,
     css: `.r{opacity:0;translate:0 1rem;transition:opacity .8s,translate .8s}.r[data-revealed]{opacity:1;translate:0 0}`,
   },
   "count-up": { html: `<p class="n" data-b-count-up>1,250+</p>`, css: `.n{font-size:2.5rem;margin:0}` },
@@ -180,7 +180,7 @@ export const BEHAVIOUR_SAMPLES = {
   "scroll-progress": {
     html: `<div class="s" data-b-scroll-progress><div class="bar"></div></div>`,
     css: `.s{border:1px solid #999}.bar{height:1rem;background:currentColor;transform-origin:left;transform:scaleX(var(--scroll-p))}`,
-    tip: "Scroll the page.",
+    tip: "Scroll the page. With data-b-scroll-progress=\"page\" it follows the whole page.",
   },
   typewriter: { html: `<p class="t" data-b-typewriter="Hello there!|This types itself|Then starts again"></p>`, css: `.t{font-family:monospace;min-height:1.6em}` },
   tilt: { html: `<div class="c" data-b-tilt>Move your pointer over this card</div>`, css: `.c{${card}padding:2rem;transition:transform .1s}` },

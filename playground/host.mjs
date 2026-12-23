@@ -42,8 +42,8 @@ export function createSpec({ media, hasIcon }) {
         protected: true,
         protectedClasses: ["host-contact"],
         fallback: "below",
-        description: "The button to contact the owner. Added below the page when you leave it out.",
-        styleHooks: [".host-contact"],
+        description: "The button to contact the owner. Added below the page when you leave it out. It is a paragraph with a button in it.",
+        styleHooks: [".host-contact", ".host-contact button"],
       },
       updates: {
         tag: "host-updates",
@@ -115,7 +115,7 @@ export function createHost({ origin, assetsDir }) {
   const versions = new Map();
   const keepVersion = (target) => {
     const was = live.get(target);
-    if (was) versions.set(target, [{ id: `ver_${randomUUID().slice(0, 8)}`, updatedAt: was.updatedAt, draft: was.draft }, ...(versions.get(target) ?? [])]);
+    if (was) versions.set(target, [{ id: `ver_${randomUUID().slice(0, 8)}`, updatedAt: was.updatedAt, note: was.draft.head?.title, draft: was.draft }, ...(versions.get(target) ?? [])]);
   };
   for (const [slug, { html, css, fonts, head }] of Object.entries(STARTER_PAGES)) {
     live.set(slug, { draft: { html, css, fonts, head }, url: `${origin}/p/${slug}`, updatedAt: new Date().toISOString() });
@@ -172,7 +172,7 @@ export function createHost({ origin, assetsDir }) {
     skill: {
       site: "Example Host",
       serverUrl: `${origin}/mcp`,
-      tips: ["Visitors come to book a workshop: put the dates and the contact button where they see them."],
+      tips: ["On a page with workshops or other dates, put those dates and the contact button where visitors see them."],
     },
     viewer: {
       uri: "ui://example-host/design-view.html",

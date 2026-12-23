@@ -77,13 +77,13 @@ If \`${guide}\` and \`${preview}\` are not among your tools, ask the person to c
 ## Steps
 
 1. **Read the rules.** If you don't know which ${noun} it is about, ${pages ? `look with \`${pages}\`, and ask if that doesn't settle it` : "ask first"}. Then call \`${guide}\` for this ${noun}, every time: the rules are not in this skill and can change.
-2. **See what is there.** Call \`${get}\` with \`include_source: true\`.${images ? ` \`${images}\` lists the images you may use.` : ""}
+2. **See what is there.** Call \`${get}\` with \`include_source: true\`.${images ? ` \`${images}\` lists the images you may use. If none of them fits, leave the photo out and tell the person; don't use one that shows something else.` : ""}
 3. **Know what they want.** Who is it for, and what should visitors do there? If the person already said enough, start. Otherwise ask one or two questions, not a list.
 4. **Make it and preview it.** Send it to \`${preview}\`. For a change to what exists, send only edits, and leave the rest as it was.
 5. **Fix every error** with edits on that preview, and take the warnings seriously. When a rule stops you, change the design; don't look for a way around the rule.
 6. **Look at it yourself** if you can open \`preview_url\`: at phone width and at desktop width.
 7. **Show it.** Give the person \`preview_url\`, say in a sentence or two what you made, and ask whether it can go live.
-8. **Publish after a yes** with \`${publish}\` and that preview's id, so what they saw is what goes live. Then give them the link.
+8. **Publish after a yes** with \`${publish}\` and that preview's id, so what they saw is what goes live. Then give them the link. If they already said it may go live, do that once it has no errors and you have checked it, and tell them what you assumed or left out.
 ${goBack ? `\nIf they want the ${noun} back as it was, don't rebuild it: call \`${get}\` with \`include_versions: true\`, preview the version they mean with \`from_version\`, and publish it after a yes.\n` : ""}${remove ? `\nCall \`${remove}\` only when the person asks to take the ${noun} down.\n` : ""}
 ## Make it good
 

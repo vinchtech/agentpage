@@ -7,22 +7,49 @@ function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-export const reveal: BehaviourFn = (el, _raw, ctx) => {
+const ENTRANCES: Readonly<Record<string, Keyframe>> = {
+  fade: {},
+  up: { translate: "0 2rem" },
+  down: { translate: "0 -2rem" },
+  left: { translate: "2rem 0" },
+  right: { translate: "-2rem 0" },
+  scale: { scale: "0.94" },
+};
+
+/** With a direction it animates by itself. Without one it only sets data-revealed, for the page's own CSS. */
+export const reveal: BehaviourFn = (el, raw, ctx) => {
   if (ctx.reducedMotion() || typeof IntersectionObserver === "undefined") {
     el.setAttribute("data-revealed", "true");
     return;
   }
+  const from = Object.hasOwn(ENTRANCES, raw.trim()) ? ENTRANCES[raw.trim()] : undefined;
+  // Held on its first frame until the element is in view. Without this script the element is just there.
+  const entrance = from && typeof el.animate === "function" ? el.animate([{ opacity: 0, ...from }, {}], { duration: 700, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" }) : undefined;
+  entrance?.pause();
+  const show = () => {
+    el.setAttribute("data-revealed", "true");
+    io.disconnect();
+  };
   const io = new IntersectionObserver(
     (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        el.setAttribute("data-revealed", "true");
-        io.disconnect();
-      }
+      if (!entries.some((e) => e.isIntersecting)) return;
+      show();
+      entrance?.play();
     },
-    { threshold: 0.1 },
+    // A tenth of something much taller than the screen never fits on it.
+    { threshold: Math.min(0.1, (0.1 * (window.innerHeight || 900)) / Math.max(1, el.offsetHeight || 1)) },
   );
   io.observe(el);
-  ctx.addCleanup(() => io.disconnect());
+  const forPrint = () => {
+    show();
+    entrance?.finish();
+  };
+  window.addEventListener("beforeprint", forPrint);
+  ctx.addCleanup(() => {
+    window.removeEventListener("beforeprint", forPrint);
+    io.disconnect();
+    entrance?.cancel();
+  });
 };
 
 export const countUp: BehaviourFn = (el, _raw, ctx) => {
@@ -122,9 +149,15 @@ export const parallax: BehaviourFn = (el, raw, ctx) => {
   ctx.addCleanup(() => window.removeEventListener("scroll", onScroll));
 };
 
-export const scrollProgress: BehaviourFn = (el, _raw, ctx) => {
+export const scrollProgress: BehaviourFn = (el, raw, ctx) => {
   if (typeof window === "undefined") return;
+  const wholePage = raw.trim() === "page";
   const update = () => {
+    if (wholePage) {
+      const room = document.documentElement.scrollHeight - window.innerHeight;
+      el.style.setProperty("--scroll-p", (room > 0 ? clamp01(window.scrollY / room) : 0).toFixed(4));
+      return;
+    }
     const rect = el.getBoundingClientRect();
     const vh = window.innerHeight || 900;
     const total = vh + rect.height;

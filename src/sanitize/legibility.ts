@@ -12,6 +12,7 @@ import { pageElements, type OutlineElement, type StyleOutline, type StyleRule, t
 export const TEXT_PROPERTIES: ReadonlySet<string> = new Set([
   "color", "background", "background-color", "background-image", "font", "font-size", "font-weight", "width", "min-width", "max-width", "inline-size",
   "grid-template-columns", "grid-template", "white-space", "outline", "outline-style", "outline-width", "text-shadow", "-webkit-text-fill-color", "color-scheme",
+  "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image",
 ]);
 /** What this check reads, on top of the properties of the other checks. */
 export const READING_PROPERTIES = [

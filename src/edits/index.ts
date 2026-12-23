@@ -27,8 +27,8 @@ export interface PageHead {
 }
 
 export const PageHeadEditSchema = z.object({
-  title: z.string().max(1000).nullable().optional().describe("Shown in the browser tab, in search results and above a shared link. About 60 characters."),
-  description: z.string().max(2000).nullable().optional().describe("What the page is about, in one or two sentences. About 160 characters."),
+  title: z.string().max(1000).nullable().optional().describe("Shown in the browser tab, in search results and above a shared link. Best around 60 characters, at most 120."),
+  description: z.string().max(2000).nullable().optional().describe("What the page is about, in one or two sentences. Best around 160 characters, at most 320."),
   image: z.string().max(2000).nullable().optional().describe("Image for shared links, about 1200 by 630 pixels. Same addresses as images in the page."),
   imageAlt: z.string().max(2000).nullable().optional().describe("What that image shows."),
   lang: z.string().max(40).nullable().optional().describe("Language of the text, such as en or nl-BE."),
@@ -65,6 +65,24 @@ interface Span {
   readonly editIndex: number;
 }
 
+const ENOUGH = 12;
+const quote = (s: string) => JSON.stringify(s.length > 60 ? `${s.slice(0, 60)}…` : s);
+
+/** Where the text to replace stops being the same as the source, so that it can be corrected without reading everything again. */
+function whereItStops(source: string, target: string): string {
+  let same = 0;
+  let end = target.length;
+  while (same < end) {
+    const half = Math.ceil((same + end) / 2);
+    if (source.includes(target.slice(0, half))) same = half;
+    else end = half - 1;
+  }
+  if (target.slice(0, same).trim().length < ENOUGH) return `It starts with ${quote(target)}, which is not there. Read the current source and copy exact text.`;
+  const at = source.indexOf(target.slice(0, same)) + same;
+  const line = source.slice(0, at).split("\n").length;
+  return `The first ${same} characters are there, up to line ${line}. After that the source has ${quote(source.slice(at, at + 80))} and your target has ${quote(target.slice(same, same + 80))}.`;
+}
+
 function applyTextEdits(
   source: string,
   edits: readonly TextEdit[],
@@ -89,7 +107,7 @@ function applyTextEdits(
       errors[key] =
         source.length === 0
           ? `Target not found: ${label} is currently empty.`
-          : `Target not found in ${label}. Read the current source and copy exact text.`;
+          : `Target not found in ${label}. ${whereItStops(source, edit.target)}`;
       continue;
     }
     if (starts.length > 1 && edit.replaceAll !== true) {

@@ -20,7 +20,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 ### Stricter
 
 - A page that covers a protected part with something else is refused.
-- So is an animation or slow transition that keeps a protected part out of sight.
+- So is an animation or slow transition that keeps a protected part out of sight, and a filter, mask, clip or text colour that makes it invisible.
 - Links whose text names another site than the one they open are refused or give a warning. Characters that change the reading order are taken out.
 
 Live pages keep rendering. These rules apply the next time a page is previewed or published.
@@ -28,7 +28,11 @@ Live pages keep rendering. These rules apply the next time a page is previewed o
 ### Fixed
 
 - Every module loads on Cloudflare Workers and in browsers. Before, some needed Node.
-- The carousel works with a keyboard and has larger buttons for touch.
+- The carousel works with a keyboard and has larger buttons for touch. Its dots follow a swipe, and slides may be narrower than the carousel.
+- `data-b-reveal="up"` (or down, left, right, fade, scale) now animates by itself, as the guide always said. Without a value it still only sets `data-revealed` for your own CSS.
+- `data-b-scroll-progress="page"` follows the whole page. The guide now says what the version without a value measures.
+- A page that is made again from full HTML keeps the title and description it had.
+- When an edit doesn't match, the message says up to where it did.
 - Changing only the fonts, the fields or the title of a live page no longer needs an edit of its HTML or CSS.
 
 ### When you update

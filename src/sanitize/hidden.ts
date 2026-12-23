@@ -3,8 +3,9 @@
 // Runs on what the two sanitizers already produced: the page's elements in order (`OutlineElement`) and its CSS rules
 // with their selectors resolved (`StyleRule`). It applies a small cascade: rules that always hold decide what an element
 // looks like, and an element that some state, screen size or animation brings back counts as visible. It does not draw
-// the page, so text under another element or in the colour of its background is not found.
+// the page, so text under another element or in the colour of its background is not found; see `covered` and `faded`.
 import type { PageSpec } from "../spec/index.js";
+import { parseColour } from "./colours.js";
 
 /** One element or slot of the page, in document order. */
 export interface OutlineElement {
@@ -118,6 +119,7 @@ const GROUPS = {
   place: ["position", "left", "right", "top", "bottom", "inset", "inset-inline", "inset-block", "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end", "margin", "margin-left", "margin-right", "margin-top", "transform", "translate", "text-indent"],
   scale: ["scale", "transform"],
   box: ["height", "max-height", "width", "max-width", "overflow", "overflow-x", "overflow-y"],
+  veil: ["filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image"],
 } as const;
 type Group = keyof typeof GROUPS;
 
@@ -126,6 +128,7 @@ export const HIDING_PROPERTIES: ReadonlySet<string> = new Set([
   "animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline",
   "transition", "transition-duration", "transition-delay",
 ]);
+const TIMING = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-play-state", "animation-timeline"] as const;
 /** States that last only while the visitor does something. */
 const PASSING = new Set(["hover", "active", "focus", "focus-visible", "focus-within"]);
 const FAR = 900;
@@ -135,6 +138,36 @@ type Look = Map<string, { value: StyleValue; line: number; specificity: number }
 const first = (v: StyleValue | undefined): { value: number; unit: string } | undefined => v?.numbers[0];
 const clipped = (get: (p: string) => StyleValue | undefined): boolean =>
   ["overflow", "overflow-x", "overflow-y"].some((p) => get(p)?.words.some((w) => w === "hidden" || w === "clip"));
+
+/** Whether a filter leaves too little to recognise, counted for the whole of it. */
+function filtersAway(text: string): boolean {
+  let seen = 1;
+  for (const [, name, n, unit] of text.matchAll(/([a-z-]+)\(\s*([\d.]+)(%|px|r?em)?/gi)) {
+    const amount = Number(n) / (unit === "%" ? 100 : 1);
+    if (name === "opacity") seen *= amount;
+    if ((name === "blur" && amount * (unit === "px" ? 1 : 16) > 3) || ((name === "contrast" || name === "brightness") && (amount < 0.3 || (name === "brightness" && amount > 4)))) return true;
+  }
+  return seen < 0.5;
+}
+
+/** Whether a clip leaves (almost) nothing. Slanted edges and rounded corners are fine. */
+function clipsAway(text: string): boolean {
+  const shape = /^(inset|circle|ellipse|polygon)\(([^)]*)/i.exec(text.trim());
+  if (!shape) return false;
+  const lengths = [...shape[2]!.split(/\b(?:round|at)\b/)[0]!.matchAll(/(-?[\d.]+)(%|px)?/g)].map((m) => ({ n: Number(m[1]), unit: m[2] }));
+  if (lengths.length === 0) return false;
+  const small = ({ n, unit }: { n: number; unit?: string }) => (unit === "%" ? n < 10 : n < 20);
+  if (shape[1]!.toLowerCase() === "inset") {
+    const [top, right = top, bottom = top, left = right] = lengths;
+    return ([[top, bottom], [left, right]] as const).some(([a, b]) => (a!.unit === "%" ? a!.n : 0) + (b!.unit === "%" ? b!.n : 0) > 80 || [a, b].some((l) => l!.unit === "px" && l!.n > 500));
+  }
+  if (shape[1]!.toLowerCase() !== "polygon") return lengths.some(small);
+  return [0, 1].some((axis) => {
+    const along = lengths.filter((_, i) => i % 2 === axis);
+    const span = Math.max(...along.map((l) => l.n)) - Math.min(...along.map((l) => l.n));
+    return along.every((l) => l.unit === "%" || l.n === 0) && span < 10;
+  });
+}
 
 /** Which declaration in this look hides the element, per group; `strict` also counts nearly hidden, for protected parts. */
 function hides(group: Group, look: Look, strict: boolean): string | null {
@@ -156,6 +189,14 @@ function hides(group: Group, look: Look, strict: boolean): string | null {
       const small = (n: number) => Math.abs(n) < (strict ? 0.25 : 0.01);
       if (get("transform")?.scales.some(small)) return "transform";
       return get("scale")?.numbers.some((n) => small(n.unit === "%" ? n.value / 100 : n.value)) ? "scale" : null;
+    }
+    case "veil": {
+      // Only for protected parts: on text these are effects.
+      if (!strict) return null;
+      if (filtersAway(get("filter")?.text ?? "")) return "filter";
+      if (clipsAway(get("clip-path")?.text ?? "")) return "clip-path";
+      // What a mask leaves depends on an image.
+      return GROUPS.veil.slice(2).find((p) => { const t = get(p)?.text; return t !== undefined && t !== "none"; }) ?? null;
     }
     case "box":
       if (!clipped(get)) return null;
@@ -332,7 +373,7 @@ export function findHidden<TContext>(
     return null;
   };
 
-  const WHOLE = ["display", "opacity", "place", "scale", "box"] as const;
+  const WHOLE = ["display", "opacity", "place", "scale", "box", "veil"] as const;
   const hiddenReason = (e: number, strict: boolean): string | null => {
     for (let i = e; i >= 0; i = elements[i]!.parent) {
       const reason = ownReason(i, strict, WHOLE);
@@ -349,24 +390,39 @@ export function findHidden<TContext>(
     return values.flatMap((v) => v.numbers).reduce((sum, { value, unit }) => sum + (unit === "s" ? value * 1000 : unit === "ms" ? value : 0), 0);
   };
   /** Why an animation or transition around a protected part can keep it out of sight. A short fade in is fine. */
+  const inTime = new Map<number, string | null>();
   const hiddenInTime = (e: number): string | null => {
-    const hiding = (declarations: Map<string, StyleValue>): boolean => {
+    for (let i = e; i >= 0; i = elements[i]!.parent) {
+      if (!inTime.has(i)) inTime.set(i, ownInTime(i));
+      if (inTime.get(i)) return inTime.get(i)!;
+    }
+    return null;
+  };
+  const hiding = (declarations: Map<string, StyleValue>): boolean => {
+    if (["color", "-webkit-text-fill-color"].some((p) => (parseColour(declarations.get(p)?.text ?? "")?.a ?? 1) < 0.5)) return true;
       const look: Look = new Map([...declarations].map(([p, value]) => [p, { value, line: 0, specificity: 0 }]));
       return ([...WHOLE, "visibility", "size"] as const).some((g) => hides(g, look, true) !== null || (g === "place" && hides(g, new Map([["position", { value: { numbers: [], words: ["relative"], scales: [] }, line: 0, specificity: 0 }], ...look]), true) !== null));
     };
-    for (let i = e; i >= 0; i = elements[i]!.parent) {
-      const settings = [looks[i]!, ...sometimes.filter((r) => matches(r)[i]).map((r): Look => new Map([...looks[i]!, ...[...r.declarations].map(([p, value]) => [p, { value, line: r.line, specificity: 0 }] as const)]))];
+  const hidingFrames = new Map([...css.frames].map(([name, frames]) => [name, frames.filter((f) => hiding(f.declarations))] as const).filter(([, frames]) => frames.length > 0));
+  const hidingStarts = css.rules.filter((r) => r.starting && hiding(r.declarations));
+  const animating = sometimes.filter((r) => TIMING.some((p) => r.declarations.has(p)));
+  const ownInTime = (i: number): string | null => {
+    if (hidingFrames.size > 0) {
+      const settings = [looks[i]!, ...animating.filter((r) => matches(r)[i]).map((r): Look => new Map([...looks[i]!, ...[...r.declarations].map(([p, value]) => [p, { value, line: r.line, specificity: 0 }] as const)]))];
       for (const look of settings) {
         const words = ["animation", "animation-name", "animation-direction", "animation-iteration-count", "animation-play-state"].flatMap((p) => look.get(p)?.value.words ?? []);
+        // The name may be in a variable: then it can be any of them.
+        const known = words.some((w) => css.frames.has(w));
+        if (!known && words.includes("var")) return `the animation ${[...hidingFrames.keys()][0]}`;
         for (const name of new Set(words)) {
-          const frames = css.frames.get(name)?.filter((f) => hiding(f.declarations));
-          if (!frames?.length) continue;
+          const frames = hidingFrames.get(name);
+          if (!frames) continue;
           const stays = frames.some((f) => f.last) || words.some((w) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/.test(w)) || look.has("animation-timeline") || time(look, "animation", "animation-duration", "animation-delay") > LAST;
           if (stays) return `the animation ${name}`;
         }
       }
-      if (css.rules.some((r) => r.starting && matches(r)[i] && hiding(r.declarations)) && time(looks[i]!, "transition", "transition-duration", "transition-delay") > LAST) return "a slow transition from @starting-style";
     }
+    if (hidingStarts.some((r) => matches(r)[i]) && time(looks[i]!, "transition", "transition-duration", "transition-delay") > LAST) return "a slow transition from @starting-style";
     return null;
   };
 
