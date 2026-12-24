@@ -144,7 +144,9 @@ for (let i = 0; i < Number(options.pages); i++) {
     count["refused for something else"]++;
     continue;
   }
-  shown = `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><main id="site"><div>${result.html}</div><p id="after">site</p></main>`;
+  // Without a shadow root the site puts the page's CSS in its own head.
+  const style = spec.isolation === "scoped-css" ? `<style>${result.css}</style>` : "";
+  shown = `<!doctype html><meta name="viewport" content="width=device-width">${style}<body style="margin:0"><main id="site"><div>${result.html}</div><p id="after">site</p></main>`;
   let problem = null;
   for (const width of [380, 1200]) {
     await page.setViewportSize({ width, height: 800 });
