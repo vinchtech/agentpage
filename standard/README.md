@@ -278,7 +278,13 @@ For images, audio and video made with AI, use C2PA or IPTC metadata in the files
 
 [tests/cases.json](tests/cases.json) holds pages that a host must accept or refuse, for any programming language. The file explains how to run them. Each case names the requirement it tests. How [pagebyagent](agentpage.md) does is in its own report.
 
-Requirements without a case need a person or a browser to check.
+Requirements without a case are checked by an agent. No person has to do it. The agent:
+
+- is not the one that made the page or the host, and starts without their conversation;
+- has what the requirement needs: a browser, a test account on the host, the host's code, or the record of what the other agent did;
+- answers pass, fail or can't tell for each requirement, with what it saw. Can't tell is not a pass.
+
+A case covers only what it shows, so an agent also checks the rest of a requirement that has cases.
 
 ## 11. Versions
 

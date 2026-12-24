@@ -44,7 +44,27 @@ for (const test of cases) {
 
 ## What a pass means
 
-It’s the least a check must do. Many rules need a person or a browser: who may edit a page, private previews, contrast, parts on top of each other. Your site follows the standard when it does those as well.
+It’s the least a check must do. Many rules have no test page: who may edit a page, private previews, contrast, parts on top of each other. An agent checks those.
+
+## Let an agent check the rest
+
+Rules without a test page say “An agent checks”. That means a second agent, not the one that made the page or the site, and not a person. Each of those rules has the steps on its own page, such as [H24](/standard/0.1/H24).
+
+Give it a browser, a test account and your code, and ask:
+
+```text
+Check my site against the Agent Page Standard: https://madebyagent.page/standard/0.1/whole.md
+You did not build it, so don't assume anything works.
+Each requirement has its steps under "How an agent checks it",
+at an address such as https://madebyagent.page/standard/0.1/H24.md
+Give me pass, fail or can't tell for each one, with what you saw.
+Can't tell is not a pass.
+Use only the test account, and change nothing else.
+```
+
+Your site follows the standard when it passes the tests and this check.
+
+## What pagebyagent covers
 
 pagebyagent passes all 62. Its [report](/standard/0.1/pagebyagent) also says what it can’t see. A report like that helps people more than a badge.
 

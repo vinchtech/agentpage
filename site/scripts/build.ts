@@ -130,10 +130,18 @@ const notes = new Map(readFileSync(`${root}content/requirements.md`, "utf8").spl
 for (const r of standard.requirements) if (!notes.has(r.id)) throw new Error(`content/requirements.md says nothing about ${r.id}.`);
 for (const id of notes.keys()) if (!standard.requirements.some((r) => r.id === id)) throw new Error(`content/requirements.md is about ${id}, which the standard doesn't have.`);
 
-const count = (n: number) => (n ? `${n} test${n > 1 ? "s" : ""}` : "Check by hand");
+/** The steps for an agent, under "### Check" in content/requirements.md. A requirement without a test must have them. */
+const steps = new Map<string, string>();
+for (const r of standard.requirements) {
+  const [note, check] = notes.get(r.id)!.split(/^### Check\n/m) as [string, string?];
+  notes.set(r.id, note.trim());
+  if (check) steps.set(r.id, check.trim());
+  else if (!r.tests.length) throw new Error(`${r.id} has no test, and content/requirements.md doesn't say how an agent checks it.`);
+}
+const count = (r: Requirement) => [r.tests.length && `${r.tests.length} test${r.tests.length > 1 ? "s" : ""}`, steps.has(r.id) && (r.tests.length ? "an agent checks" : "An agent checks")].filter(Boolean).join(" + ");
 const mustOf = (r: Requirement) => (r.must ? "must" : "should");
 const rule = (r: Requirement, level: "h2" | "h3") =>
-  html`<article class="rule ${mustOf(r)}${r.tests.length > 0 && " tested"}" id="${r.id}"><a href="${at(r.id)}" aria-label="${r.id}, ${r.title}">${r.id}</a><div><div class="head">${raw(`<${level}>${inline(r.title)}</${level}>`)}<span>${count(r.tests.length)}</span></div>${raw(numbers(toHtml(r.text), r.id))}</div></article>`.value;
+  html`<article class="rule ${mustOf(r)}${r.tests.length > 0 && " tested"}" id="${r.id}"><a href="${at(r.id)}" aria-label="${r.id}, ${r.title}">${r.id}</a><div><div class="head">${raw(`<${level}>${inline(r.title)}</${level}>`)}<span>${count(r)}</span></div>${raw(numbers(toHtml(r.text), r.id))}</div></article>`.value;
 
 const abouts: Record<string, [name: string, description: string, lead: string]> = {
   page: ["The page", "What a page designed by an agent must be: P1 to P7 of the Agent Page Standard.", "What every agent page must be, whoever made it and wherever it is. A page follows the standard when it meets every MUST here."],
@@ -199,16 +207,18 @@ standard.requirements.forEach((r, i) => {
   const name = `${r.id}. ${r.title.replace(/[`*]/g, "")}`;
   const say = r.tests.length === 1 ? "There is one test for this." : `There are ${r.tests.length} tests for this.`;
   const needsNote = r.tests.some((c) => (c.html + (c.css ?? "")).includes("{{contact"));
-  const none = "There is no test page for this. Somebody has to look at it.";
+  const none = "There is no test page for this. An agent checks it.";
+  const check = steps.has(r.id) ? `${steps.get(r.id)}\n\nThis is for a second agent, not the one that did the work. [Let an agent check](/build/tests#let-an-agent-check-the-rest) has the words to give it.` : "";
   const nav = `<nav class="buttons apart" aria-label="Before and after">${before ? button(at(before.id), `${before.id}. ${before.title.replace(/[`*]/g, "")}`) : "<span></span>"}${after ? button(at(after.id), `${after.id}. ${after.title.replace(/[`*]/g, "")}`) : ""}</nav>`;
   const body = [
     `<div class="box">${numbers(toHtml(r.text), r.id)}</div>`,
     h2("What it means"), toHtml(notes.get(r.id)!),
     h2("Tests"), toHtml(r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none),
     r.tests.length ? `<div class="grid">${r.tests.map((c) => testCard(c)).join("")}</div>` : "",
+    check && h2("How an agent checks it") + toHtml(check),
     nav,
   ].join("\n");
-  const markdown = [r.text, "## What it means", notes.get(r.id)!, "## Tests", r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none, ...r.tests.map((c) => `### ${readable(c.id)} (${EXPECT[c.expect].toLowerCase()})\n\n\`\`\`html\n${short(c.html)}\n\`\`\`${c.css ? `\n\n\`\`\`css\n${short(c.css)}\n\`\`\`` : ""}`)].join("\n\n");
+  const markdown = [r.text, "## What it means", notes.get(r.id)!, "## Tests", r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none, ...r.tests.map((c) => `### ${readable(c.id)} (${EXPECT[c.expect].toLowerCase()})\n\n\`\`\`html\n${short(c.html)}\n\`\`\`${c.css ? `\n\n\`\`\`css\n${short(c.css)}\n\`\`\`` : ""}`), ...(check ? ["## How an agent checks it", check] : [])].join("\n\n");
   const first = toText(toHtml(r.text)).replace(/\s+/g, " ");
   read(at(r.id), "Standard", name, first.length > 155 ? `${first.slice(0, 152).replace(/\s+\S*$/, "")}…` : first, markdown, { html: body, here: `${V}/${r.part}` });
 });
