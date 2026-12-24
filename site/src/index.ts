@@ -20,12 +20,21 @@ const answer = (body: string, status = 200, type = "text/html", more: Record<str
 const cached = { "cache-control": "public, max-age=300" };
 const missing = () => answer(notFound(), 404);
 const go = (to: string, status: 302 | 303 | 308) => new Response(null, { status, headers: { location: to, ...HEADERS } });
+/** Who is asking. Someone with IPv6 has the whole /64 to themselves. */
+const visitor = (request: Request): string => {
+  const ip = request.headers.get("cf-connecting-ip") ?? "";
+  if (!ip.includes(":")) return ip;
+  const [start, end] = ip.split("::").map((part) => part.split(":").filter(Boolean));
+  // "::" stands for as many zeros as there is room for.
+  const groups = end ? [...start!, ...Array.from({ length: 8 - start!.length - end.length }, () => "0"), ...end] : start!;
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":");
+};
 const pageOf = (url: URL) => Math.min(1000, Math.max(1, Math.trunc(Number(url.searchParams.get("page"))) || 1));
 
 export async function handle(request: Request, env: Env, open: Get = get): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") || "/" : url.pathname;
-  const allowed = async () => (await env.CHECKS.limit({ key: request.headers.get("cf-connecting-ip") ?? "" })).success;
+  const allowed = async () => (await env.CHECKS.limit({ key: visitor(request) })).success;
   const busy = (address: string) => answer(checkForm(address, "That was a lot of checks. Wait a minute, and try again."), 429, "text/html", { "retry-after": "60" });
 
   const own = () => answer(checkForm("", "This site has no agent pages of its own to check. The examples are made up."), 400);

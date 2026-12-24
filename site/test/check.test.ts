@@ -70,6 +70,11 @@ describe("a site", () => {
     expect(get.asked.filter((u) => u.includes("/p/"))).toHaveLength(20);
     expect(result.findings.find((f) => f.id === "7.1")!.text).toBe("We looked at 20 of the 900 pages on your list.");
   });
+  test("with a megabyte of tags that never end, without reading it again from each of them", async () => {
+    const web = { ...good(), [manifest.guide]: "<input ".repeat(140_000), [manifest.pages]: `<urlset>${"<loc>".repeat(200_000)}</urlset>` };
+    const { findings } = await checkSite(from(web), "shops.dev");
+    expect(findings.map((f) => f.title)).toContain("Your list is empty");
+  });
   test("without a list can't join, and has nothing to fix", async () => {
     const { pages: _, ...rest } = manifest;
     const result = await checkSite(from({ ...good(), [FILE]: JSON.stringify(rest) }), "shops.dev");
@@ -89,6 +94,9 @@ describe("a page", () => {
   test("marks are found in a shadow root and in any case", async () => {
     const marks = await readMarks(`<html lang=nl><head><TITLE>Caf&eacute; &#x26; bar</TITLE><META NAME="Agent-Page" CONTENT="0.1"></head><body><svg><title>No</title></svg><div><template shadowrootmode="open"><div AI-DISCLOSURE="Human-Only"><h1>Hi</h1></div></template></div></body></html>`);
     expect(marks).toEqual({ version: "0.1", words: "human-only", title: "Café & bar", h1: 1, lang: true });
+  });
+  test("an icon with an empty <title/> doesn't end the reading", async () => {
+    expect(await readMarks('<html lang="en"><svg><title/></svg><title>Anna</title><h1>Hi</h1><div ai-disclosure="human-only"></div>')).toEqual({ version: null, words: "human-only", title: "Anna", h1: 1, lang: true });
   });
   test("a mark in text or a comment doesn't count", async () => {
     expect((await readMarks(`<!-- <meta name="agent-page" content="0.1"> --><p>&lt;meta name="agent-page"&gt;</p>`)).version).toBeNull();

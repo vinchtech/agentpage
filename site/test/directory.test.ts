@@ -79,6 +79,12 @@ describe("looking again", () => {
     await nextDay();
     expect(await names()).toEqual([]);
   });
+  test("one page that fails doesn't take the turn of the others", async () => {
+    const failing: Tools = { ...tools(), get: async (url) => { if (url.endsWith("/p/anna")) throw new Error("odd page"); return from(web)(url); }, now: new Date((now += DAY + 1000)) };
+    await refresh(failing);
+    const { results } = await env.DB.prepare("SELECT url, misses, checked_at FROM pages ORDER BY url").all<{ url: string; misses: number; checked_at: string }>();
+    expect(results.map((p) => [p.url.slice(HOST.length), p.misses, Date.parse(p.checked_at) === now])).toEqual([["/p/anna", 1, true], ["/p/lou", 0, true]]);
+  });
   test("a site that takes its list or its file away loses its pages at once", async () => {
     const { pages: _, ...rest } = manifest;
     web[FILE] = JSON.stringify(rest);
@@ -136,6 +142,12 @@ describe("pages", () => {
     expect(await (await ask("/search?q=visitors+report")).text()).toContain("H22. ");
     expect(await (await ask("/search?q=%22%3E%3Cb%3E")).text()).not.toContain('"><b>');
     expect(await (await ask("/search?q=%25")).status).toBe(200);
+  });
+  test("everyone in one IPv6 network counts as one visitor", async () => {
+    const keys: string[] = [];
+    const limited = { ...env, CHECKS: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: true }) } } as unknown as Env;
+    for (const ip of ["2001:DB8:0:7::1", "2001:db8:0:7:9999:1:2:3", "2001:db8::7:0:0:0:1", "2001:db8::1", "192.0.2.1"]) await handle(new Request("https://madebyagent.page/check/shops.dev", { headers: { "cf-connecting-ip": ip } }), limited, from(web));
+    expect(keys).toEqual(["2001:db8:0:7", "2001:db8:0:7", "2001:db8:0:7", "2001:db8:0:0", "192.0.2.1"]);
   });
   test("checks are limited per visitor", async () => {
     const same = () => handle(new Request("https://madebyagent.page/check/shops.dev", { headers: { "cf-connecting-ip": "203.0.113.9" } }), env, from(web));

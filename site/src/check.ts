@@ -36,7 +36,7 @@ function trouble(got: Got): string {
   return `It answers with ${got.status}${got.status === 404 ? ", not found" : got.status === 401 || got.status === 403 ? ", not allowed" : ""}.`;
 }
 const opens = (got: Got): got is Got & { ok: true } => got.ok && got.status >= 200 && got.status < 300;
-const signIn = (got: Got & { ok: true }) => /<input[^>]+type\s*=\s*["']?password/i.test(got.text);
+const signIn = (got: Got & { ok: true }) => [...got.text.matchAll(/<input\s[^<>]*>/gi)].some(([tag]) => /\stype\s*=\s*["']?\s*password/i.test(tag));
 
 export async function each<T, R>(items: readonly T[], atOnce: number, work: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);

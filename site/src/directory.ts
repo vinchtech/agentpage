@@ -86,10 +86,10 @@ export async function refresh(tools: Tools, work: Work = HOURLY): Promise<void> 
   await drop(tools, left);
 
   const { results: sites } = await db.prepare("SELECT host, misses FROM sites WHERE status = 'listed' AND (checked_at IS NULL OR checked_at < ?) ORDER BY checked_at LIMIT ?").bind(old, work.sites).all<{ host: string; misses: number }>();
-  for (const s of sites) await readSite(tools, s, now);
+  for (const s of sites) await readSite(tools, s, now).catch(missed(db, "sites", "host", s.host, now));
 
   const { results: pages } = await db.prepare("SELECT p.url, p.slug, p.shown, p.misses, p.picture_at FROM pages p JOIN sites s ON s.host = p.host WHERE s.status = 'listed' AND (p.checked_at IS NULL OR p.checked_at < ?) ORDER BY p.checked_at LIMIT ?").bind(old, work.pages).all<Row>();
-  await each(pages, 5, (p) => readPage(tools, p, now));
+  await each(pages, 5, (p) => readPage(tools, p, now).catch(missed(db, "pages", "url", p.url, now)));
 
   // New pages first, then pictures older than a month. One that failed is tried again a day later.
   const month = new Date(now.getTime() - 30 * DAY).toISOString();
@@ -119,6 +119,12 @@ async function drop({ db, pictures }: Tools, pages: readonly { url: string; slug
   if (files.length) await pictures.delete(files);
   for (let i = 0; i < pages.length; i += 50) await db.batch(pages.slice(i, i + 50).map((p) => db.prepare("DELETE FROM pages WHERE url = ?").bind(p.url)));
 }
+
+/** One that fails goes to the back of the line, so the next ones get their turn. */
+const missed = (db: D1Database, table: "sites" | "pages", key: "host" | "url", name: string, now: Date) => async (error: unknown) => {
+  console.error("Not read", name, error);
+  await db.prepare(`UPDATE ${table} SET checked_at = ?, misses = misses + 1 WHERE ${key} = ?`).bind(now.toISOString(), name).run();
+};
 
 async function readSite(tools: Tools, { host, misses }: { host: string; misses: number }, now: Date): Promise<void> {
   const { db, get } = tools;

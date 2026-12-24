@@ -41,8 +41,22 @@ export function readManifest(text: string): { manifest: Manifest } | { problems:
 }
 
 const unescape = (text: string) => text.replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, "$1").replace(/&(amp|lt|gt|quot|apos);/g, (_, n: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[n]!).trim();
-const locs = (xml: string) => [...xml.matchAll(/<(?:\w+:)?loc>([\s\S]*?)<\/(?:\w+:)?loc>/g)].map((m) => unescape(m[1]!));
 const LISTS = 5;
+/** A sitemap may not have more addresses than this. */
+const MAX_LOCS = 50_000;
+function locs(xml: string): string[] {
+  const out: string[] = [];
+  let from = -1;
+  // One time over all tags: a list that never ends a <loc> is read once, and not again from each of them.
+  for (const { 0: tag, 1: end, index } of xml.matchAll(/<(\/?)(?:\w+:)?loc>/g)) {
+    if (!end) from = from < 0 ? index + tag.length : from;
+    else if (from >= 0) {
+      if (out.push(unescape(xml.slice(from, index))) === MAX_LOCS) break;
+      from = -1;
+    }
+  }
+  return out;
+}
 export const MAX_PAGES = 1000;
 
 /** Is `url` on this site, or on a name below it, such as anna.shops.example? */
@@ -85,6 +99,7 @@ export interface Marks {
   lang: boolean;
 }
 
+/** What a page says about itself, as far as it can be read. */
 export async function readMarks(text: string): Promise<Marks> {
   const marks: Marks = { version: null, words: null, title: "", h1: 0, lang: false };
   let title = "", first = true;
@@ -95,7 +110,18 @@ export async function readMarks(text: string): Promise<Marks> {
         if (e.getAttribute("name")!.trim().toLowerCase() === "agent-page") marks.version ??= e.getAttribute("content")?.trim().slice(0, 20) ?? "";
       },
     })
-    .on("title", { element: (e) => { const mine = first; first = false; if (mine) e.onEndTag(() => void (marks.title ||= title)); }, text: (t) => void (marks.title || (title += t.text)) })
+    .on("title", {
+      element(e) {
+        if (!first) return;
+        try {
+          e.onEndTag(() => void (marks.title ||= title));
+          first = false;
+        } catch {
+          // A <title/> in an SVG icon has no end, and no text either.
+        }
+      },
+      text: (t) => void (marks.title || (title += t.text)),
+    })
     .on("h1", { element: () => void marks.h1++ })
     .on("[ai-disclosure]", {
       element(e) {
@@ -104,7 +130,8 @@ export async function readMarks(text: string): Promise<Marks> {
       },
     })
     .transform(new Response(text, { headers: { "content-type": "text/html" } }))
-    .text();
+    .text()
+    .catch((error: unknown) => console.warn("A page could only be read in part", error));
   marks.title = decode(marks.title || title).replace(/\s+/g, " ").trim().slice(0, 120);
   return marks;
 }
