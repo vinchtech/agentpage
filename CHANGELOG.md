@@ -25,6 +25,12 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - `links.resolve` is asked once for each link. On preview and publish it was asked twice about links to a place on the page, so a resolver that counts went wrong.
 - The check on readable pages reads your `baseCss` and `themeVars` as the browser does, and not as if they were the page's CSS.
 
+### Admin MCP Standard 0.2
+
+- **Apps only take signed calls** (A9), and quote text from strangers in their questions (A10).
+- **The yes is given outside the agent** (S3, S4), such as with a passkey. A code or an answer through the client no longer counts.
+- New: the `approval` tool, no key over an open connection (S10), and telling the person what ran (S11). The calls are now contract 2.
+
 ### When you update
 
 - `pagebyagent/admin` and `pagebyagent/admin/check` are gone: this package is only about pages. The [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md) stays here, and `pagebyagent` 0.9.0 is the last version with that code.

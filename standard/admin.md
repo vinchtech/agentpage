@@ -1,6 +1,6 @@
 # Admin MCP Standard
 
-**Version 0.1, draft, 23 December 2026**
+**Version 0.2, draft, 24 December 2026**
 
 What an admin MCP server must do, and what an app must offer to be run by one.
 
@@ -9,8 +9,9 @@ An admin MCP server lets the person who runs an app do that through their agent:
 One admin server can run any number of apps. An app lists its admin actions once, by this standard, and doesn't need an MCP server, a key or a connection of its own for them.
 
 ```
-your agent ──key──► your admin server ──private connection──► app A
-                                                          └──► app B
+your agent ──key──► your admin server ──signed calls──► app A
+                        ▲                           └──► app B
+              you ──passkey
 ```
 
 MUST and SHOULD have the meaning of [BCP 14](https://www.rfc-editor.org/info/bcp14) when written in capitals. Each requirement has a number that never changes or gets reused. The calls are plain JSON, so an app and a server can be written in any language.
@@ -43,6 +44,10 @@ A `change` may also ask for a yes, for the one input that is risky.
 
 **A8.** When something breaks, the app MUST report the error to its own owner, and tell the agent only that it broke.
 
+**A9.** The app MUST refuse a call that the admin server didn't sign for this app, or signed more than a minute ago. It holds only the server's public key. A private connection alone isn't enough.
+
+**A10.** In a question, the app MUST show text from strangers as a quote on one line, so it can't pose as a part of the question.
+
 The app's own rules stay in the app. The admin server never decides what is allowed there.
 
 ## What an admin server must do
@@ -51,9 +56,9 @@ The app's own rules stay in the app. The admin server never decides what is allo
 
 **S2.** The server MUST refuse requests from web pages: anything with an `Origin` header it doesn't expect.
 
-**S3.** The server MUST show an app's question to the person word for word, and send `confirmed` only after their yes. It is the only one that may.
+**S3.** The server MUST show the person the app's question word for word, with the app, the action, its exact input and the reason the agent gave, each apart. It MUST send `confirmed` only after their yes. It is the only one that may.
 
-**S4.** The server MUST use the client's own way to ask (MCP elicitation) where there is one. Otherwise return the question with a signed code that expires, and accept the code only with the same call.
+**S4.** The server MUST take the yes in a place the agent can't reach, from something only the person can use, such as a passkey that checks a finger, face or PIN. A yes MUST count for one question and work once, and the question MUST expire. The server MUST NOT take a yes through the agent: no code, no field, and no answer from the client (MCP elicitation). Without a way to ask the person, it refuses risky actions.
 
 **S5.** The server MUST keep reading and changing apart, so a client can allow the one without the other.
 
@@ -70,13 +75,24 @@ The app's own rules stay in the app. The admin server never decides what is allo
 | `look_around` | What waits in every app |
 | `find_actions` | What an app can do, and what an action needs |
 | `read` | Looks something up |
-| `change` | Changes something, with a reason |
+| `change` | Changes something, with a reason, or answers where the person can say yes |
+| `approval` | Whether the person answered, and what the action did |
+
+**S10.** The server MUST refuse the key over a connection that isn't encrypted.
+
+**S11.** The server SHOULD tell the person, outside the agent, about every risky action that ran and every new way to say yes.
 
 ## The calls
 
-Everything is plain JSON.
+Everything is plain JSON. Each call also carries a `proof`: `<time>.<signature>`. The time is in milliseconds since 1970. The signature is Ed25519, in base64url without padding, over the lowercase hex SHA-256 of this JSON, with the keys of every object sorted and no spaces:
 
-**`describe()`** answers `{ contract, app, about, notes, actions }`. `contract` is the version of these calls, now 1, `about` is one line on what the app is, and `notes` is what an agent has to know first. Each action is `{ name, title, description, kind, input }`.
+```json
+{ "app": "shop", "at": 1766570000000, "call": null, "contract": 2, "for": "admin-call", "method": "overview" }
+```
+
+`call` is what `run` takes, or `null` for the other two.
+
+**`describe()`** answers `{ contract, app, about, notes, actions }`. `contract` is the version of these calls, now 2, `about` is one line on what the app is, and `notes` is what an agent has to know first. Each action is `{ name, title, description, kind, input }`.
 
 **`overview()`** answers what waits for the person in this app, in the form `run` answers in.
 
@@ -88,7 +104,7 @@ Everything is plain JSON.
 | `action`, `input` | What to do, and with what |
 | `mode` | `read` or `change` |
 | `reason` | Why. Required to change something |
-| `confirmed` | The `about` of an earlier question, after a yes to it |
+| `confirmed` | The `about` of an earlier question, after the person's yes to it |
 
 It answers one of these:
 
@@ -98,15 +114,15 @@ It answers one of these:
 | `refused` | `error: { code, message, details? }` | Not done, and why |
 | `ask` | `ask: { question, about }` | Nothing changed yet; the person has to say yes |
 
-These error codes have a fixed meaning: `wrong_contract`, `unknown_action`, `changes_something`, `reason_required`, `bad_input`, `failed`. An app adds its own, such as `not_found`.
+These error codes have a fixed meaning: `not_signed`, `wrong_contract`, `unknown_action`, `changes_something`, `reason_required`, `bad_input`, `failed`. An app adds its own, such as `not_found`.
 
 A change that an older app or server can't read raises `contract`.
 
 ## What it doesn't protect against
 
-- The key opens every connected app. Someone who has it can do anything short of what the person must confirm, and those questions go to whoever holds the key.
-- A client that can't show a question leaves the asking to the agent. The yes then rests on the agent really asking.
-- The connection between server and app is only as private as you make it. On Cloudflare, every Worker in the same account can hold a binding to the app.
+- The key opens every connected app. Someone who has it can read everything and make every `change`. Only the risky actions wait for the person.
+- Whoever can put code online where the server or an app runs, or read the signing key there, can get around all of this. So can someone who can change the app's database directly. Protect that account at least as well.
+- The person can say yes to something they didn't read. The question has to make clear what will happen.
 
 ## Check an app
 
@@ -116,4 +132,5 @@ Do this in the app's own tests, against test data. An action that forgets to ask
 2. Call every `risky` action with input that works. It has to answer `ask`, and nothing may have changed.
 3. Call it again with a made-up `confirmed`. It has to ask again.
 4. Call it with the right `confirmed` and one thing different: the input, the reason, or the state of what it touches. It has to ask again.
-5. Look at the names of the input fields. None may ask for a key or a password.
+5. Make each of the three calls without a signature, with one from another key, and with one for another app. All have to be refused.
+6. Look at the names of the input fields. None may ask for a key or a password.

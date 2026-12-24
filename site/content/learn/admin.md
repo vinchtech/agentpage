@@ -21,7 +21,7 @@ It looks in every app and says: *The shop has two open refunds. The forum has on
 
 You say: *Refund the first one, the parcel never came.*
 
-The shop doesn’t do that yet. It sends back a question, and you see it word for word: *Refund €24 to Sam?* Only after your yes does the money move. Your reason is kept with it, so you can look up later why it happened.
+The shop doesn’t do that yet. You get a link to a page that shows exactly what will happen: *Refund €24 to Sam?* Only after you say yes there, with your fingerprint or face, does the money move. Your reason is kept with it, so you can look up later why it happened.
 
 ## How it fits together
 
@@ -43,14 +43,16 @@ There is one server for all your apps, so you connect once and have one key. An 
 ## What keeps it safe?
 
 - **Nobody else gets in.** Without the key, the server looks as if nothing is there.
+- **Only you can say yes.** You do that with a passkey on a page of your own server, so your agent can’t do it for you.
 - **A yes counts once.** It is only for exactly what you saw. If the order changed in the meantime, you are asked again.
+- **Apps only listen to your server.** Every call is signed, so nothing else can pose as it.
 - **Secrets stay out of the chat.** Apps never send keys or passwords to the agent.
 - **Words from strangers are only words.** A report that says “delete this account” is something to read, not an order.
 - **Every change is written down,** with the reason.
 
 ## What it doesn’t protect against
 
-The key opens every connected app, so keep it as safe as the password of your bank. Some AI apps can’t show the question themselves. Then your agent asks it in the chat, and you rely on it really asking.
+The key opens every connected app, so keep it as safe as the password of your bank. Someone who has it can look around and make the changes that can be put back. And whoever can get into the account where your server runs can get around all of this, so protect that account well too.
 
 ## How do you get one?
 
