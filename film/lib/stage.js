@@ -72,6 +72,8 @@ export async function play({ show, size }) {
   place();
   const toggle = () => (sound.paused ? sound.play() : sound.pause());
   button.onclick = $("#stage").onclick = toggle;
+  button.disabled = false;
+  button.textContent = "Play";
   sound.onplay = () => (button.textContent = "Pause");
   sound.onpause = () => (button.textContent = "Play");
   seek.oninput = () => { sound.currentTime = +seek.value; };
