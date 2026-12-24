@@ -25,13 +25,14 @@ All films have these files, the second one in `directory/` and the third in `sit
 | `directory/art.js`, `directory/site.css` | Second film only: the dishes, the street, and the look of the directory |
 | `directory/pages/`, `directory/img/` | Second film only: the twelve restaurant pages, each in its own folder, and their pictures. `directory/spec.mjs` has the rules they are checked against |
 | `directory/preview.mjs` | Checks one restaurant page and photographs it in every shape it is shown in |
-| `sites/img/`, `sites/site.css` | Third film only: screenshots of the real websites, and the parts the four sites with example pages draw themselves |
-| `pages.mjs` | The agent pages. Runs them through the real check and writes `pages.js` (run `pnpm build` first) |
+| `sites/pages/`, `sites/img/` | Third film only: one folder per website, with its scene (`scene.js`), its example pages and the parts the site draws itself (`slots.json`, `slots.css`), and their pictures. `sites/spec.mjs` has the rules the pages are checked against |
+| `sites/preview.mjs` | Checks the example pages of one website and photographs its scene, wide, tall and from far |
+| `pages.mjs` | The agent pages. Runs them through the real check and writes `pages.js`, or `built.js` per website in the third film (run `pnpm build` first) |
 | `film.js` | Camera, pointer, caption bar and scenes |
 | `music.mjs` | Composes `music.m4a`; no samples |
 | `voice.mjs` | Puts the lines from `voice/` on the music and writes `sound.m4a`, the sound of the film |
 
-In the third film the strip above each page says what it is. An address means a screenshot of a page that is really online, from December 2026. Elatage was not open yet, and its restaurants are made up. Derivite, Mijn Pop-up, Games AI Made and Peperb.us show example pages that went through the real check, because makers had no pages there to show. The two confessions on the wall are examples of the site itself. Manolea has its own engine for its pages, not pagebyagent.
+In the third film the strip above each page says what it is. An address means photographs of the real website, taken in December 2026. Elatage was not open yet, so its strip says "Coming soon". Every page marked "Example page", "Example restaurant" or "Made-up example" is made up for the film: the makers, restaurants, prices and people do not exist. All of them went through the real check of pagebyagent. The websites have their own rules on top of that: Elatage and I Didn’t Ask For This did not accept photographs on pages when the film was made, and Manolea has its own engine, not pagebyagent.
 
 The refused pages in the first two films show the real errors pagebyagent gives for them. The decision model in the second film is the directory's own check: pagebyagent has none built in, a site adds one with `beforePublish`. Its percentages are examples.
 
@@ -50,6 +51,6 @@ For the other films, run the scripts in `film/directory/` or `film/sites/` and r
 
 They end up in `film/out/`, which git ignores. `--at=12,30.5` makes stills of those seconds instead.
 
-The voice is an AI voice, made with ElevenLabs. The photographs in the restaurant pages were made with GPT Image 2.6 Sunburst; the restaurants and their addresses are made up.
+The voice is an AI voice, made with ElevenLabs. The photographs in the restaurant pages and in the example pages of the third film were made with GPT Image 2.6 Sunburst; the restaurants and their addresses are made up.
 
 The fonts are under the SIL Open Font License, see `fonts/LICENSES.txt`.
