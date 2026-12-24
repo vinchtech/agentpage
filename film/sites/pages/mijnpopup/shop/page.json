@@ -1,16 +1,10 @@
 {
-  "alt": "",
+  "alt": "A shelf with three clay frogs: Boris, wrapped and sold, Gerald, green, glazed and for sale, and Ineke, still wet clay, against a wallpaper of a pond",
   "fonts": [
-    {
-      "family": "Abril Fatface",
-      "file": "abril-fatface-latin-400-normal",
-      "weight": "400"
-    },
-    {
-      "family": "Fraunces",
-      "file": "fraunces-latin-soft-normal",
-      "weight": "100 900"
-    }
+    { "family": "Milonga", "file": "milonga-latin-400-normal", "weight": "400" },
+    { "family": "Caprasimo", "file": "caprasimo-latin-400-normal", "weight": "400" },
+    { "family": "Cabin Sketch", "file": "cabin-sketch-latin-700-normal", "weight": "700" },
+    { "family": "Petit Formal Script", "file": "petit-formal-script-latin-400-normal", "weight": "400" }
   ],
   "variants": 4
 }

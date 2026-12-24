@@ -1,3 +1,8 @@
-.popup { background: #fff; color: #14241c; padding: .75em 1em; }
-.popup.go { background: #0f6b41; color: #fff; padding: .85em 1.6em; }
-.popup b { font-size: 1.5em; line-height: 1; }
+/* The buy block of mijnpopup.com: white, a thin line, the price in extra bold, a green button. */
+.popup { gap: .5em; padding: .5em .7em .56em; border: .05em solid #d9dbd8; border-radius: .22em; background: #fff; color: #1b1d1c; font-size: min(2.35cqw, 5.8cqh); box-shadow: 0 .06em .1em rgb(0 0 0 / .35), 0 .25em .5em rgb(0 0 0 / .35); }
+.popup b { font-weight: 800; font-size: 1.6em; line-height: 1; letter-spacing: -.02em; }
+.popup small { font-size: .62em; font-weight: 500; color: #626965; }
+.popup.from::after { right: auto; left: -.4em; font-size: .72em; transform-origin: 0 100%; }
+.popup.go { gap: .4em; padding: .5em 1.1em .56em .9em; border-color: #0f6b41; background: #0f6b41; color: #fff; font-size: min(2.7cqw, 6.6cqh); }
+.popup.go svg { width: 1.05em; height: 1.05em; }
+@container (max-aspect-ratio: 1.1/1) { .popup { font-size: 3.85cqw; } .popup.go { font-size: 4.3cqw; } }

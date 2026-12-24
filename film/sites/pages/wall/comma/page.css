@@ -1,0 +1,17 @@
+/* The last drawer. Everything stays quiet: one comma, one pin, one label. --u is ten pixels of a 1920 (or 1080) wide screen. */
+.ap-page { --u: calc(100cqw / 192); background: #fff; color: #17120d; font-family: "IM Fell Double Pica", serif; }
+.paper { position: absolute; inset: 0; background: url(img/wall-white.webp) 50% 50% / 100% 100%; }
+h1 { position: absolute; left: 50%; top: 45%; width: 1em; margin: -.86em 0 0 -.5em; font: 400 calc(var(--u) * 24)/1 "IM Fell Double Pica", serif; text-align: center; text-shadow: -.012em .018em .012em rgb(40 30 20 / .4); }
+
+/* A steel pin, straight through its neck. Not through its head: there it would look like an eye. */
+.pin { position: absolute; left: 50%; top: 45%; width: calc(var(--u) * 1.15); height: calc(var(--u) * 1.15); margin: calc(var(--u) * -.62) 0 0 calc(var(--u) * .26); border-radius: 50%; background: radial-gradient(circle at 62% 30%, #fff 0 12%, #d5d1cb 34%, #8e8982 70%, #55504a); box-shadow: calc(var(--u) * -.2) calc(var(--u) * .3) calc(var(--u) * .3) #000; }
+
+.label { position: absolute; left: 50%; top: calc(45% + var(--u) * 7); width: calc(var(--u) * 40); margin-left: calc(var(--u) * -20); text-align: center; }
+.label p { margin: 0; }
+.name { font: 400 calc(var(--u) * 3.8)/1.1 "IM Fell Great Primer", serif; }
+.found { padding-top: calc(var(--u) * .4); font-size: calc(var(--u) * 1.9); line-height: 1.2; text-wrap: balance; }
+
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page { --u: calc(100cqw / 108); }
+  .paper { background-image: url(img/wall-whitetall.webp); }
+}

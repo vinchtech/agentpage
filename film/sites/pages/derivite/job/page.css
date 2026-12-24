@@ -1,27 +1,129 @@
-.ap-page { background: #e9e4d8; color: #17181a; display: grid; grid-template-columns: 1.02fr 1fr; font-family: "Big Shoulders Display", sans-serif; }
-header { padding: 6cqh 1cqw 0 4cqw; }
-small { font: 700 1.35cqw/1.2 "Space Mono", monospace; background: #17181a; color: #e9e4d8; padding: .4em .7em; }
-h1 { margin: 5cqh 0 0; font-size: 6.9cqw; font-weight: 900; line-height: .92; letter-spacing: -.01em; }
-p { margin: 4cqh 0 0; font: 700 1.7cqw/1.4 "Space Mono", monospace; max-width: 25em; }
-.facts { display: flex; gap: 2.2cqw; margin-top: 11cqh; }
-.desk { display: flex; background: #26282c; padding: 5cqh 2cqw; gap: 1cqw; }
-.ch { flex: 1; display: flex; flex-direction: column; align-items: center; background: #33363c; padding: 3cqh 0 2.5cqh; color: #fff; }
-.lamp { width: 1.6cqw; height: 1.6cqw; border-radius: 50%; background: #ff5a1f; animation: lamp 1s steps(2) infinite; }
-.slit { position: relative; flex: 1; width: .7cqw; margin: 4cqh 0; background: #0c0d0f; }
-.slit i { position: absolute; left: -2.4cqw; width: 5.5cqw; height: 9cqh; margin-bottom: -4cqh; background: linear-gradient(#ff8a4d 0 44%, #fff 44% 56%, #ff5a1f 56%); animation: ride 2s ease-in-out infinite alternate; }
-.ch span { font-size: 2.3cqw; font-weight: 800; }
-.c0 i { bottom: 78%; animation-delay: -0s; } .c0 .lamp { animation-delay: -0s; }
-.c1 i { bottom: 46%; animation-delay: -0.37s; } .c1 .lamp { animation-delay: -0.25s; }
-.c2 i { bottom: 38%; animation-delay: -0.74s; } .c2 .lamp { animation-delay: -0.5s; }
-.c3 i { bottom: 6%; animation-delay: -1.1099999999999999s; } .c3 .lamp { animation-delay: -0.75s; }
-.c4 i { bottom: 92%; animation-delay: -1.48s; } .c4 .lamp { animation-delay: -1s; }
-.c3 .slit i { background: linear-gradient(#777 0 44%, #fff 44% 56%, #555 56%); animation: none; }
-.c3 .lamp { background: #555; animation: none; }
-@keyframes ride { from { transform: translateY(1.5cqh); } to { transform: translateY(-2.5cqh); } }
-@keyframes lamp { from { opacity: 1; } to { opacity: .25; } }
-@container (max-aspect-ratio: 1.1/1) {
-  .ap-page { grid-template-columns: 1fr; grid-template-rows: 60cqh 1fr; }
-  header { padding: 4cqh 6cqw 0; }
-  small { font-size: 2.9cqw; } h1 { font-size: 12.5cqw; margin-top: 3cqh; } p { font-size: 3.2cqw; margin-top: 2.2cqh; } .facts { margin-top: 7cqh; gap: 4cqw; }
-  .desk { padding: 2cqh 4cqw; gap: 2cqw; } .ch { padding: 1.5cqh 0; } .lamp { width: 3cqw; height: 3cqw; } .slit { width: 1.4cqw; margin: 3.2cqh 0; } .slit i { left: -5cqw; width: 11.4cqw; height: 5cqh; margin-bottom: -2cqh; } .ch span { font-size: 4.6cqw; }
+/* One mix of 24 seconds. For one second the band is all you hear, then every fader comes down and she comes up.
+   Every part follows the same two states: --y0 --k0 while the band is loud, --y1 --k1 when it is quiet. */
+.ap-page { --pitch: 12.8cqw; --zoom: 1; background: #0d0806 url(img/derivite-metal.webp) 0 0 / 12.7cqw auto; color: #f6ead6; font-family: "Caveat Brush", cursive; }
+h1, p { margin: 0; }
+img { display: block; }
+
+/* The hall, seen from the desk */
+.hall { position: absolute; left: 0; top: 0; width: 100%; height: 31cqw; overflow: hidden; background: #0d0304; }
+.room { position: absolute; left: 0; top: -8.6cqw; width: 100cqw; max-width: none; transform-origin: 74% 45%; animation: breathe 12s ease-in-out infinite alternate; }
+.loud { position: absolute; left: 3.3cqw; top: 0; transform-origin: 0 0; transform: translateY(var(--y1)) scaleY(var(--k1)); font: 400 14.1cqw/1 "Climate Crisis", sans-serif; letter-spacing: 0; white-space: nowrap; color: #ff3b1a; text-box: trim-both cap alphabetic; animation: pull 24s linear -22.5s infinite; }
+.loud b { display: block; font-weight: 400; text-box: trim-both cap alphabetic; transform-origin: 0 100%; animation: beat .5s ease-out infinite; }
+.loud.guitars { --y0: 3.6cqw; --k0: .81; --y1: 29cqw; --k1: .03; margin-left: calc((1 - var(--in, 1)) * -12cqw); }
+.loud.drums { --y0: 14.4cqw; --k0: .588; --y1: 29.7cqw; --k1: .02; font-size: 17.1cqw; margin-left: calc((1 - var(--in, 1)) * 12cqw); animation-delay: -22s; }
+.loud.ego { --y0: 22.7cqw; --k0: .323; --y1: 30.8cqw; --k1: .004; font-size: 29.7cqw; animation-delay: -21.5s; }
+h1 { position: absolute; left: 3.4cqw; top: 3.9cqw; font: 300 13.4cqw/.88 Newsreader, serif; font-optical-sizing: auto; letter-spacing: -.02em; white-space: nowrap; transform-origin: 0 0; --y0: 9cqw; animation: rise 24s linear -22.5s infinite; }
+h1 span:first-child { display: block; }
+
+/* The meters, on the edge between the hall and the desk */
+.bridge { position: absolute; left: 0; top: 30.4cqw; width: 100%; height: 10.4cqw; background: linear-gradient(#0a0605 0 4%, transparent 60%), #14100d url(img/derivite-metal.webp) 0 0 / 12.7cqw auto; box-shadow: 0 -.08cqw 0 #6d4a24, 0 -1.4cqw 2.4cqw #050202; }
+.meters { position: absolute; left: 0; top: 1.3cqw; display: flex; }
+.vu { position: relative; width: calc(var(--pitch) - .5cqw); aspect-ratio: 900 / 551; margin: 0 .25cqw; background: url(img/derivite-meter.webp) 0 0 / 100% 100%; }
+.vu svg { position: absolute; left: 0; top: 0; width: 100%; height: 73%; }
+.vu path { fill: none; stroke: #2a1408; }
+.arc { stroke-width: 6; }
+.vu .hot { stroke: #c01a10; stroke-width: 20; }
+.vu text { font: 700 54px/1 Archivo, sans-serif; fill: #2a1408; }
+.level { --a1: -30deg; --a0: 30deg; transform-origin: 450px 480px; transform: rotate(var(--a1)); animation: swing 24s linear -22.5s infinite; }
+.needle { transform-origin: 450px 480px; animation: kick .5s ease-out infinite; }
+.vu .needle path { stroke: #170a05; stroke-width: 9; }
+.her .level { --a0: -45deg; --a1: 6deg; }
+.her .needle { animation: sing 4s ease-in-out infinite alternate; }
+.guitars .level { --a0: 42deg; --a1: -24deg; }
+.drums .level { --a0: 34deg; --a1: -30deg; animation-delay: -22s; }
+.ego .level { --a0: 45deg; --a1: -47deg; animation-delay: -21.5s; }
+.ego .needle { animation: none; }
+.coffee .level { --a0: 41deg; --a1: 41deg; }
+.coffee .needle { animation: shake .25s linear infinite; }
+
+/* White tape, black marker */
+.tape { position: relative; width: max-content; box-sizing: border-box; height: 3.5cqw; padding: 0 1.6cqw; font-size: 2.45cqw; line-height: 3.4cqw; letter-spacing: .01em; white-space: nowrap; color: #17100c; background: url(img/derivite-tape-a.webp) 0 0 / 100% 100%; filter: drop-shadow(0 .16cqw .18cqw #000); }
+.tape.b { background-image: url(img/derivite-tape-b.webp); }
+.tape.c { background-image: url(img/derivite-tape-c.webp); }
+.for { position: absolute; left: 65.6cqw; top: 1.5cqw; }
+.for .c { margin: .55cqw 0 0 .8cqw; transform: rotate(-.6deg); }
+
+/* The faders. Every strip is a piece of the same photograph, with its slot in the middle. */
+.desk { position: absolute; left: 0; top: 40.8cqw; display: flex; }
+.strip { --run: calc(var(--pitch) * var(--zoom) * 1.4); position: relative; width: var(--pitch); height: calc(var(--pitch) * var(--zoom) * 2.5); overflow: hidden; background: url(img/derivite-desk.webp) calc(var(--pitch) * (.5 - var(--zoom) * (.5 + var(--n)))) 0 / calc(var(--pitch) * var(--zoom) * 5) auto; box-shadow: inset .06cqw 0 #3b2814, inset -.06cqw 0 #000; }
+.strip.her { --n: 0; --f0: .84; --f1: .28; } .strip.guitars { --n: 1; --f0: .13; --f1: .62; } .strip.drums { --n: 2; --f0: .2; --f1: .7; } .strip.ego { --n: 3; --f0: .13; --f1: .89; } .strip.coffee { --n: 4; --f0: .13; --f1: .13; }
+.cap { position: absolute; left: 50%; top: calc(var(--pitch) * var(--zoom) * .76); width: calc(var(--pitch) * var(--zoom) * .24); margin-left: calc(var(--pitch) * var(--zoom) * -.12); margin-top: calc(var(--pitch) * var(--zoom) * -.283); filter: drop-shadow(0 .7cqw .5cqw #000); transform: translateY(calc(var(--f1) * var(--run))); animation: slide 24s linear -22.5s infinite; }
+.drums .cap { animation-delay: -22s; } .ego .cap { animation-delay: -21.5s; }
+.led { position: absolute; left: 50%; top: calc(var(--pitch) * var(--zoom) * .26); width: calc(var(--pitch) * var(--zoom) * .055); aspect-ratio: 1; margin-left: calc(var(--pitch) * var(--zoom) * -.0275); border-radius: 50%; background: #ff5a2c; box-shadow: 0 0 0 .14cqw #0b0706, 0 0 1.1cqw .1cqw #ff4a1c; animation: blink .5s ease-out infinite; }
+.her .led { background: #ffd58a; box-shadow: 0 0 0 .14cqw #0b0706, 0 0 1.4cqw .25cqw #ffa63c; animation: glow 2s ease-in-out infinite alternate; }
+.drums .led { animation-duration: 1s; }
+.ego .led { background: #3a1d16; box-shadow: 0 0 0 .14cqw #0b0706; animation: none; }
+.her .cap { animation: slide 24s linear -22.5s infinite, ride 4s ease-in-out infinite alternate; }
+.names { position: absolute; left: -1cqw; top: calc(var(--pitch) * var(--zoom) * 2.33); width: calc(var(--pitch) * 5 + 2cqw); height: 4.4cqw; display: flex; padding: 0 1cqw; font-size: 3cqw; line-height: 4.3cqw; }
+.names span { flex: 1; text-align: center; }
+
+/* What she heard */
+.note { position: absolute; left: 65.6cqw; top: 41.9cqw; }
+.note .b { margin-top: .5cqw; transform: rotate(.5deg); }
+.note .c { margin: .5cqw 0 0 .5cqw; transform: rotate(-.4deg); }
+.mint { position: absolute; left: 27.6cqw; top: 8.7cqw; width: 5.8cqw; transform: rotate(-16deg); filter: drop-shadow(0 .4cqw .35cqw #000); }
+.note .me { margin-top: 2cqw; }
+.pen { position: absolute; left: 5cqw; top: 75.9cqw; width: 27cqw; transform: rotate(-2.2deg); filter: drop-shadow(0 .8cqw .5cqw #000); }
+
+.lamp { position: absolute; left: 58cqw; top: 55cqw; width: 48cqw; height: 27cqw; background: radial-gradient(closest-side, #f0a65073, #c46c2e2e 60%, transparent); mix-blend-mode: screen; animation: dusk 24s linear -22.5s infinite; }
+/* The light goes to what the site says */
+.dusk { position: absolute; inset: 0; z-index: 4; background: radial-gradient(34cqw 15cqw at 81cqw 68cqw, transparent 55%, #06020180); animation: dusk 24s linear -22.5s infinite; }
+.site { position: absolute; left: 66.2cqw; top: 64.1cqw; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 1.7cqw; }
+
+@keyframes breathe { from { transform: scale(1); } to { transform: scale(1.035); } }
+@keyframes pull {
+  0%, 4.2% { transform: translateY(var(--y0)) scaleY(var(--k0)); animation-timing-function: cubic-bezier(.7, 0, .2, 1); }
+  6.6%, 92% { transform: translateY(var(--y1)) scaleY(var(--k1)); animation-timing-function: cubic-bezier(.7, 0, .2, 1); }
+  95%, 100% { transform: translateY(var(--y0)) scaleY(var(--k0)); }
+}
+@keyframes rise {
+  0%, 7% { transform: translateY(var(--y0)) scaleY(.05); animation-timing-function: cubic-bezier(.6, 0, .1, 1); }
+  11.6%, 91.5% { transform: none; animation-timing-function: cubic-bezier(.7, 0, .2, 1); }
+  94%, 100% { transform: translateY(var(--y0)) scaleY(.05); }
+}
+@keyframes swing {
+  0%, 4.2% { transform: rotate(var(--a0)); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+  7%, 92% { transform: rotate(var(--a1)); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+  95%, 100% { transform: rotate(var(--a0)); }
+}
+@keyframes slide {
+  0%, 4.2% { transform: translateY(calc(var(--f0) * var(--run))); animation-timing-function: cubic-bezier(.7, 0, .2, 1); }
+  6.6%, 92% { transform: translateY(calc(var(--f1) * var(--run))); animation-timing-function: cubic-bezier(.7, 0, .2, 1); }
+  95%, 100% { transform: translateY(calc(var(--f0) * var(--run))); }
+}
+@keyframes dusk { 0%, 15% { opacity: 0; } 20%, 88% { opacity: 1; } 92%, 100% { opacity: 0; } }
+@keyframes beat { from { transform: none; } to { transform: scaleY(.9); } }
+@keyframes kick { from { transform: rotate(5deg); } to { transform: rotate(-7deg); } }
+@keyframes sing { 0% { transform: rotate(-9deg); } 30% { transform: rotate(3deg); } 55% { transform: rotate(-2deg); } 100% { transform: rotate(9deg); } }
+@keyframes blink { from { opacity: 1; } to { opacity: .25; } }
+@keyframes glow { from { opacity: .75; } to { opacity: 1; } }
+@keyframes ride { 0% { translate: 0 .35cqw; } 40% { translate: 0 -.3cqw; } 65% { translate: 0 .1cqw; } 100% { translate: 0 -.5cqw; } }
+@keyframes shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(1.6deg); } 60% { transform: rotate(-1.4deg); } }
+
+@container (max-aspect-ratio: .9/1) {
+  .ap-page { --pitch: 20cqw; --zoom: 1.15; background-size: 22cqw auto; }
+  .hall { height: 88cqw; }
+  .room { left: -116cqw; top: -15.6cqw; width: 260cqw; }
+  .loud.guitars { --y0: 7.8cqw; --k0: 2.5; --y1: 83.6cqw; --k1: .05; }
+  .loud.drums { --y0: 39.4cqw; --k0: 1.87; --y1: 85cqw; --k1: .035; }
+  .loud.ego { --y0: 65.4cqw; --k0: .9; --y1: 86.6cqw; --k1: .006; }
+  h1 { left: 5cqw; top: 7cqw; font-size: 25.4cqw; line-height: .93; --y0: 29.4cqw; }
+  h1 span { display: block; }
+  .bridge { top: 87cqw; height: 14cqw; }
+  .meters { top: 1.4cqw; }
+  .tape { height: 6.4cqw; padding: 0 3cqw; font-size: 4.8cqw; line-height: 6.3cqw; }
+  .for { left: 1.4cqw; top: 14.2cqw; }
+  .for .tape { font-size: 4.25cqw; }
+  .for .a { width: 97.2cqw; }
+  .for .c { position: absolute; right: 2.4cqw; top: 0; margin: 0; padding: 0; background: none; filter: none; transform: none; }
+  .desk { top: 109.5cqw; }
+  .names { left: -2cqw; width: 109cqw; height: 7.6cqw; padding: 0 7cqw 0 2cqw; font-size: 5.4cqw; line-height: 7.5cqw; }
+  .note { left: 5cqw; top: 171.4cqw; }
+  .note .b { margin-top: .6cqw; } .note .c { margin: .6cqw 0 0 1.4cqw; padding-right: 3cqw; }
+  .mint { left: 58cqw; top: 13cqw; width: 14cqw; }
+  .note .me { margin-top: 1.8cqw; }
+  .pen { left: 1cqw; top: 217cqw; width: 32cqw; transform: rotate(-64deg); }
+  .lamp { left: 24cqw; top: 192cqw; width: 90cqw; height: 48cqw; }
+  .site { left: 38cqw; top: 207cqw; gap: 2.2cqw; }
+  .dusk { background: radial-gradient(80cqw 34cqw at 64cqw 217cqw, transparent 55%, #06020180); }
 }

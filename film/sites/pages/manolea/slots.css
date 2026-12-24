@@ -1,0 +1,6 @@
+/* As Manolea draws them: Inter Tight medium, square corners, an ink line and a solid offset shadow. Amber is the one main action. */
+.price, .message { padding: .62em .85em .66em; border: .09em solid #0b0c0e; border-radius: .07em; box-shadow: .15em .15em 0 #0b0c0e; color: #0b0c0e; font-family: "Inter Tight Variable", sans-serif; font-size: min(1.8cqw, 4.4cqh); font-weight: 500; letter-spacing: -.02em; }
+.price { background: #fff; }
+.message { background: #e8b53a; }
+.message.from::after { font-size: .6em; letter-spacing: -.01em; }
+@container (max-aspect-ratio: 1.1/1) { .price, .message { font-size: 3.6cqw; } }

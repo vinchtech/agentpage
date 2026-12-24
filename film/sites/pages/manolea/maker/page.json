@@ -1,0 +1,9 @@
+{
+  "alt": "A Dutch master’s still life of flamed tulips, a wine glass and a lemon, with a green curtain drawn aside. Huge ivory letters among them say: I could tell you. A housefly is the full stop.",
+  "fonts": [
+    { "family": "Ibarra Real Nova", "file": "ibarra-real-nova-latin-700-normal", "weight": 700 },
+    { "family": "IM Fell French Canon", "file": "im-fell-french-canon-latin-400-italic", "weight": 400 },
+    { "family": "Inter Tight Variable", "file": "inter-tight-latin-wght-normal", "weight": "100 900" }
+  ],
+  "screens": { "wide": 1, "tall": 1 }
+}

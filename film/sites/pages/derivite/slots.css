@@ -1,2 +1,8 @@
-.derivite { background: #4a1424; color: #fff; padding: .8em 1.1em; }
-.derivite.go { background: #e3b45c; color: #2c0a14; }
+/* Derivite's own look: its oxblood leather, a brass hairline, the seal, Hanken Grotesk in medium. The button is the brass one of the site. */
+.keep.derivite { border-radius: .1em; padding: .5em .9em .5em .6em; background: #4a1620 url(img/derivite-leather.webp) 0 0 / 14em; color: #f3eadb; border: .045em solid #e3bd74; font: 500 2.75cqw/1.2 "Hanken Grotesk", sans-serif; letter-spacing: -.01em; box-shadow: 0 .16em .3em #000; }
+.keep.derivite svg { width: 1.7em; height: 1.7em; }
+.keep.derivite.go { padding: .62em 1.15em; background: #e3bd74; color: #17110e; border: 0; font-size: 2.1cqw; }
+@container (max-aspect-ratio: .9/1) {
+  .keep.derivite { font-size: 5.2cqw; }
+  .keep.derivite.go { font-size: 4.2cqw; }
+}

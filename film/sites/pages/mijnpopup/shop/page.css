@@ -1,17 +1,402 @@
-.ap-page {  color: #2b1608; font-family: Fraunces, serif; }
-.sign { position: absolute; left: 50%; top: 6cqh; transform: translateX(-50%); background: #fff; border: .5cqw solid #2b1608; padding: 2.4cqh 3.4cqw 3cqh; text-align: center; white-space: nowrap; }
-h1 { margin: 0; font: 400 6.2cqw/1 "Abril Fatface", serif; }
-p { margin: 0; font-size: 1.9cqw; font-weight: 600; line-height: 1.25; }
-.sign p { margin-top: 2.6cqh; }
-.shelf { position: absolute; left: 0; right: 0; bottom: 20cqh; display: flex; justify-content: center; align-items: flex-end; gap: 5cqw; border-bottom: 3.2cqh solid #7a4420; }
-.frog { width: 17cqw; animation: hop 1s infinite; } .frog svg { display: block; width: 100%; }
-.b { width: 23cqw; animation-delay: -.5s; } .c { animation-delay: -.25s; }
-.counter { position: absolute; left: 0; right: 0; bottom: 0; height: 20cqh; box-sizing: border-box; background: #2b1608; color: #ffeccd; display: flex; align-items: center; justify-content: space-between; padding: 0 4cqw; }
-.pay { display: flex; gap: 1.6cqw; }
-@keyframes hop { 0%, 30%, 100% { transform: none; } 12% { transform: translateY(-4cqh) scaleY(1.05); } 24% { transform: scaleY(.95); } }
-.frog { transform-origin: 50% 100%; }
+/* One shelf, one Gerald, four wallpapers: page.css is the shop, variant-1 to -4 are the worlds around him.
+   Nothing in a variant moves a frog, the price or the pay button. */
+.ap-page {
+  --ink: #2b1a10;
+  --card: #fbf4e3;
+  --fall: calc(max(0, 1 - var(--in, 1) * 2.8));
+  color: var(--ink);
+  background: #f3ead6;
+}
+
+p,
+h1 {
+  margin: 0;
+  font-weight: 400;
+}
+
+i {
+  display: block;
+}
+
+/* ---------- the wall ---------- */
+
+.wall,
+.paper,
+.light,
+.air {
+  position: absolute;
+  inset: 0;
+}
+
+.wall {
+  bottom: 24cqh;
+  overflow: hidden;
+}
+
+.paper {
+  background: var(--paper) 50% 0 / 106.7cqw auto;
+}
+
+/* The seams between the rolls, and the shelf's shadow on the paper. */
+.paper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.42) 0 0.08cqw, rgb(255 255 255 / 0.22) 0.08cqw 0.16cqw, transparent 0.16cqw 0.6cqw, transparent 25cqw, rgb(0 0 0 / 0.1) 26.6cqw 26.67cqw) 9cqw 0;
+}
+
+.paper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, rgb(10 6 2 / 0.72), rgb(10 6 2 / 0.34) 9cqh, transparent 26cqh),
+    linear-gradient(102deg, transparent 8%, rgb(255 255 255 / 0.13) 21%, transparent 33%, transparent 58%, rgb(255 255 255 / 0.09) 70%, transparent 84%);
+}
+
+.air {
+  pointer-events: none;
+}
+
+/* ---------- the sign ---------- */
+
+.sign {
+  position: absolute;
+  left: 4.6cqw;
+  right: 4.6cqw;
+  top: 10.4cqh;
+  height: 26.6cqh;
+  box-sizing: border-box;
+  transform-origin: 50% -20cqh;
+}
+
+.sign h1 {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.sign span {
+  width: 39.4cqw;
+  text-align: center;
+}
+
+.sign span + span {
+  width: 38.4cqw;
+}
+
+/* ---------- the counter ---------- */
+
+.counter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 29.4cqh;
+  background: #7a4c26 url(img/mijnpopup-counter.webp) 0 0 / 100% 50cqh;
+  box-shadow: 0 -0.4cqh 1.6cqh rgb(0 0 0 / 0.35);
+}
+
+.counter::before,
+.counter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: multiply;
+}
+
+.counter::before {
+  bottom: auto;
+  height: 11.7cqh;
+  background: var(--top);
+}
+
+.counter::after {
+  top: 11.7cqh;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.5), transparent 5cqh), var(--boards);
+}
+
+/* Cut into the edge of the oak. */
+.counter p {
+  position: absolute;
+  z-index: 1;
+  left: 3.4cqw;
+  top: 7.6cqh;
+  font: 400 1.56cqw/1 var(--hand);
+  color: var(--cut, #ffefcf);
+  text-shadow: 0 -0.08cqw 0.08cqw rgb(40 16 0 / 0.9), 0 0.1cqw 0.3cqw rgb(40 16 0 / 0.7);
+}
+
+.counter p + p {
+  left: auto;
+  right: 3.4cqw;
+}
+
+/* ---------- the frogs ---------- */
+
+.frog {
+  position: absolute;
+  bottom: 24.6cqh;
+}
+
+.frog::before {
+  content: "";
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  bottom: -2.2%;
+  height: 9%;
+  background: radial-gradient(closest-side, rgb(12 6 0 / 0.85), rgb(12 6 0 / 0.5) 55%, transparent);
+}
+
+.body {
+  position: relative;
+  transform-origin: 50% 100%;
+}
+
+.frog img {
+  display: block;
+  width: 100%;
+}
+
+.gerald {
+  --img: url(img/mijnpopup-gerald.webp);
+  left: 38.05cqw;
+  width: 23.9cqw;
+}
+
+.gerald .body {
+  animation: breathe 4s ease-in-out infinite;
+}
+
+.boris {
+  --img: url(img/mijnpopup-boris.webp);
+  left: 6.4cqw;
+  width: 12.2cqw;
+}
+
+.boris .body {
+  animation: rustle 4s linear infinite;
+}
+
+.ineke {
+  --img: url(img/mijnpopup-ineke.webp);
+  right: 7.4cqw;
+  width: 12cqw;
+}
+
+/* The same frog as a shadow on the paper, and as a mask for the colour of the light. */
+.cast,
+.tint {
+  position: absolute;
+  inset: 0;
+  -webkit-mask: var(--img) 0 0 / 100% 100% no-repeat;
+  mask: var(--img) 0 0 / 100% 100% no-repeat;
+}
+
+.cast {
+  inset: -14% -14%;
+  -webkit-mask: var(--img) 50% 50% / 78.125% 78.125% no-repeat;
+  mask: var(--img) 50% 50% / 78.125% 78.125% no-repeat;
+  background: rgb(8 4 0);
+  opacity: var(--cast, 0.5);
+  filter: blur(1cqw);
+  transform: translate(var(--sx, 3cqw), var(--sy, -1cqh));
+}
+
+.tint {
+  background: var(--tint);
+  mix-blend-mode: var(--tint-mode, soft-light);
+}
+
+/* A blink is a lid of the same glaze that comes down. */
+.lid {
+  position: absolute;
+  transform: scaleY(0);
+  transform-origin: 50% 0;
+}
+
+.gerald .lid {
+  left: 17.6%;
+  top: 9.3%;
+  width: 19.2%;
+  height: 11%;
+  border-radius: 10% 10% 50% 50% / 8% 8% 92% 92%;
+  background: linear-gradient(180deg, transparent 78%, rgb(60 44 14 / 0.7)), var(--img) 21.8% 4.5% / 521% 1900%, #1d3f22;
+  animation: blink 5s linear infinite;
+}
+
+.gerald .lid + .lid {
+  left: 63.8%;
+  background-position: 0 0, 78.4% 4.5%, 0 0;
+}
+
+.boris .lid {
+  left: 29.2%;
+  top: 2.2%;
+  width: 22.4%;
+  height: 16%;
+  border-radius: 50%;
+  background:
+    radial-gradient(26% 14% at 32% 26%, rgb(255 255 255 / 0.65), transparent),
+    linear-gradient(180deg, #6c90a9, #4b6f8b 62%, #35536b 88%, #1f3344);
+  animation: blink-twice 4s linear infinite;
+}
+
+.boris .lid + .lid {
+  left: 59.2%;
+  width: 20.8%;
+}
+
+.hat {
+  position: absolute;
+  left: 50%;
+  bottom: 88.6%;
+  width: 34%;
+  background: var(--hat) 50% 100% / contain no-repeat;
+  transform: translate(-50%, calc(var(--fall) * var(--drop, -13cqh))) rotate(calc(var(--fall) * 24deg));
+  filter: drop-shadow(0.1cqw 0.35cqw 0.25cqw rgb(6 12 4 / 0.6));
+}
+
+/* ---------- the thing on the counter that gives each world its light ---------- */
+
+.prop {
+  position: absolute;
+  bottom: 25.6cqh;
+  left: 22cqw;
+  width: 13cqw;
+  background: var(--prop) 50% 100% / contain no-repeat;
+}
+
+.prop::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 6%;
+  right: 0;
+  bottom: -3%;
+  height: 9%;
+  background: radial-gradient(closest-side, rgb(12 6 0 / 0.8), transparent);
+}
+
+.flame {
+  display: none;
+}
+
+/* ---------- what lies on the front of the counter ---------- */
+
+.front {
+  position: absolute;
+  left: 3.2cqw;
+  right: 3.2cqw;
+  bottom: 2.9cqh;
+  height: 13cqh;
+}
+
+/* Everything has its own fixed place, so no lettering ever pushes the price aside. */
+.card,
+.till {
+  position: absolute;
+}
+
+.card {
+  top: 1.5cqh;
+  box-sizing: border-box;
+  padding: 1.3cqh 1.3cqw 1.5cqh;
+  background: var(--card);
+  color: var(--ink);
+  font: 400 1.62cqw/1.22 var(--hand);
+  white-space: nowrap;
+  box-shadow: 0 0.1cqw 0.1cqw rgb(0 0 0 / 0.45), 0.25cqw 0.5cqw 0.7cqw rgb(0 0 0 / 0.4);
+}
+
+.card b {
+  display: block;
+  font-weight: 400;
+  font-size: 1.12em;
+}
+
+.sold {
+  left: 0;
+  transform: rotate(-1.6deg);
+}
+
+.now {
+  left: 17.2cqw;
+  transform: rotate(0.7deg);
+}
+
+.next {
+  right: 0;
+  transform: rotate(1.4deg);
+}
+
+.till {
+  z-index: 1;
+  left: 40.6cqw;
+  top: -0.6cqh;
+  height: 13cqh;
+  display: flex;
+  align-items: stretch;
+  gap: 2cqw;
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1, 1); }
+  45% { transform: scale(1.006, 1.012); }
+}
+
+@keyframes rustle {
+  0%, 60%, 72%, 100% { transform: none; }
+  61.5% { transform: rotate(-1.3deg) translateX(-0.12cqw); }
+  63.5% { transform: rotate(1.2deg) translateX(0.12cqw); }
+  65.5% { transform: rotate(-0.9deg); }
+  67.5% { transform: rotate(0.6deg); }
+}
+
+@keyframes blink {
+  0%, 48%, 54%, 100% { transform: scaleY(0); }
+  50%, 51.4% { transform: scaleY(1); }
+}
+
+@keyframes blink-twice {
+  0%, 38%, 42%, 45%, 49%, 100% { transform: scaleY(0); }
+  40%, 47% { transform: scaleY(1); }
+}
+
+/* ---------- tall ---------- */
+
 @container (max-aspect-ratio: 1.1/1) {
-  .sign { top: 7cqh; padding: 2cqh 4cqw 2.4cqh; border-width: 1cqw; } h1 { font-size: 10.4cqw; } p { font-size: 3.7cqw; } .sign p { margin-top: 1.6cqh; }
-  .shelf { bottom: 27cqh; gap: 2cqw; border-bottom-width: 2.4cqh; } .frog { width: 27cqw; } .b { width: 38cqw; }
-  .counter { height: 27cqh; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6cqh; padding: 0 6cqw; } .pay { gap: 4cqw; }
+  .wall { bottom: 27cqh; }
+  .paper { background-size: auto 100%; }
+  .paper::before { background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.42) 0 0.14cqw, rgb(255 255 255 / 0.22) 0.14cqw 0.28cqw, transparent 0.28cqw 1cqw, transparent 44cqw, rgb(0 0 0 / 0.1) 47.8cqw 48cqw) 26cqw 0; }
+  .paper::after { background: linear-gradient(0deg, rgb(10 6 2 / 0.72), rgb(10 6 2 / 0.3) 7cqh, transparent 20cqh), linear-gradient(102deg, transparent 8%, rgb(255 255 255 / 0.13) 30%, transparent 52%, rgb(255 255 255 / 0.08) 78%, transparent 96%); }
+
+  .sign { left: 5cqw; right: 5cqw; top: 6.4cqh; height: 25cqh; }
+  .sign h1 { flex-direction: column; justify-content: center; }
+  .sign h1 span { width: auto; }
+
+  .counter { height: 31.6cqh; background-size: 190% 37cqh; }
+  .counter::before { height: 8.7cqh; }
+  .counter::after { top: 8.7cqh; }
+  .counter p { left: 5cqw; top: 5.9cqh; font-size: 3.2cqw; }
+  .counter p + p { right: 5cqw; }
+
+  .frog { bottom: 28.2cqh; }
+  .gerald { left: 29.5cqw; width: 41cqw; }
+  .boris { left: 3cqw; width: 23.4cqw; }
+  .ineke { right: 3.4cqw; width: 22.6cqw; }
+  .cast { filter: blur(1.8cqw); }
+
+  .prop { left: 13cqw; width: 31cqw; bottom: 29.6cqh; }
+
+  .front { left: 5cqw; right: 5cqw; bottom: 2.2cqh; height: 19.4cqh; }
+  .card { font-size: 3.15cqw; padding: 0.9cqh 2.4cqw 1.1cqh; }
+  .sold, .next { top: -1cqh; padding: 0.7cqh 2cqw 0.9cqh; }
+  .now { left: 0; top: auto; bottom: 0; padding: 0.8cqh 1.5cqw 1cqh; font-size: 2.95cqw; }
+  .now span { display: block; }
+  .till { left: auto; right: 0; top: auto; bottom: 0; height: 9.6cqh; gap: 2.2cqw; }
 }

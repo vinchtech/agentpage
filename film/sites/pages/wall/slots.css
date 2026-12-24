@@ -1,0 +1,12 @@
+/* The agent holding its sign, as the site draws it (src/ui/agent.css). --p is one pixel of the site; two things nobody asked for make it 386 high. */
+.guilty { --p: .069cqw; display: block; width: calc(var(--p) * 220); height: calc(var(--p) * 386); font-size: calc(var(--p) * 21); color: #17130f; }
+.guilty > * { position: absolute; }
+.guilty .body { inset: 0 auto calc(var(--p) * 24) calc(var(--p) * 38); width: calc(var(--p) * 144); border-radius: calc(var(--p) * 72) calc(var(--p) * 72) calc(var(--p) * 16) calc(var(--p) * 16); background: #5db8ff; }
+.guilty .leg { bottom: 0; left: calc(var(--p) * 70); width: calc(var(--p) * 24); height: calc(var(--p) * 34); background: #5db8ff; }
+.guilty .leg + .leg { left: calc(var(--p) * 126); }
+.guilty .face { left: calc(var(--p) * 70); top: calc(var(--p) * 40); width: calc(var(--p) * 80); height: calc(var(--p) * 44); }
+.guilty .rope { left: 0; top: calc(var(--p) * 98); width: calc(var(--p) * 220); height: calc(var(--p) * 60); }
+.guilty .board { left: 0; top: calc(var(--p) * 150); width: calc(var(--p) * 220); min-height: calc(var(--p) * 136); padding: calc(var(--p) * 16) calc(var(--p) * 19); display: flex; align-items: center; box-sizing: border-box; background: #dba45f; color: #17130f; transform: rotate(-2deg); font: 800 calc(var(--p) * 21)/1.14 "Shantell Sans Variable", sans-serif; font-variation-settings: "BNCE" 14, "INFM" 100; letter-spacing: -.01em; white-space: normal; text-align: left; }
+.guilty .hand { left: calc(var(--p) * -12); top: calc(var(--p) * 206); width: calc(var(--p) * 28); height: calc(var(--p) * 28); border-radius: 50%; background: #5db8ff; }
+.guilty .hand.right { left: auto; right: calc(var(--p) * -12); }
+@container (max-aspect-ratio: 1.1/1) { .guilty { --p: .107cqw; } }

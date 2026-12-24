@@ -1,4 +1,4 @@
 {
-  "price": "<span class=\"keep from popup\"><b>€ 34</b>incl. VAT</span>",
-  "buy": "<span class=\"keep popup go\">Pay</span>"
+  "price": "<span class=\"keep from popup\"><b>€ 34</b><small>incl. VAT</small></span>",
+  "buy": "<span class=\"keep popup go\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg>Pay</span>"
 }

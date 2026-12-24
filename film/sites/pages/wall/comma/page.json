@@ -1,0 +1,8 @@
+{
+  "alt": "The last drawer: large, white and empty. In the middle one tiny comma is pinned, with a Latin label.",
+  "fonts": [
+    {"family": "IM Fell Double Pica", "file": "im-fell-double-pica-latin-400-normal", "weight": "400"},
+    {"family": "IM Fell Great Primer", "file": "im-fell-great-primer-latin-400-italic", "weight": "400"}
+  ],
+  "screens": {"wide": 1, "tall": 1}
+}

@@ -1,0 +1,197 @@
+/* A Dutch still life that is the page. One window, up on the left. Everything is measured in --u, one pixel of the screen it was drawn for. */
+.ap-page {
+  --u: calc(100cqw / 1920);
+  /* the line everything stands on, and how the stone is laid under it */
+  --foot: 592; --wall: 1920; --wall-x: 0;
+  /* the letters */
+  --size: 336;
+  --could-x: 318; --could-y: 62;
+  --tell-x: 318; --tell-y: 328;
+  --you-x: 850; --you-y: 328;
+  /* the things on the stone */
+  --bouquet: 616; --bouquet-x: 1240;
+  --glass: 520; --glass-x: 606;
+  --lemon: 284; --lemon-x: 1768;
+  --petal-x: 1430;
+  --fly-x: 1332; --fly-y: 498;
+  --sun-x: 1010; --sun-y: 150; --sun-w: 560;
+  /* what is written on it */
+  --note-x: 332; --note-y: 650;
+  --slots-x: 1090; --slots-y: 670;
+  background: #120d07;
+  color: #f1e6cb;
+  font-family: "IM Fell French Canon", serif;
+}
+.room, .stone { position: absolute; inset: 0; }
+.room { isolation: isolate; }
+/* a filter takes no var(), so it counts in em: .01em is one --u here */
+.room, .curtain { font-size: calc(100 * var(--u)); }
+.room img { position: absolute; display: block; }
+
+.wall {
+  position: absolute; inset: 0;
+  background: url(img/manolea-ledge.webp) calc(var(--wall-x) * var(--u)) calc((var(--foot) - var(--wall) * .3815) * var(--u)) / calc(var(--wall) * var(--u)) auto no-repeat #120d07;
+}
+
+/* the window, thrown on the wall */
+.sun {
+  position: absolute;
+  left: calc(var(--sun-x) * var(--u)); top: calc(var(--sun-y) * var(--u));
+  width: calc(var(--sun-w) * var(--u)); height: calc(440 * var(--u));
+  background:
+    linear-gradient(90deg, transparent 47.5%, #000 48.5% 51.5%, transparent 52.5%),
+    linear-gradient(transparent 47%, #000 48.5% 51.5%, transparent 53%),
+    linear-gradient(100deg, #ffcf7e, #d98f3a);
+  mix-blend-mode: screen;
+  opacity: .6;
+  filter: blur(0.05em);
+  transform: skew(-24deg, 6deg);
+  animation: sun 8s linear infinite;
+}
+@keyframes sun {
+  0% { transform: translateX(-46%) skew(-24deg, 6deg); opacity: 0; }
+  12% { opacity: .15; }
+  30% { transform: translateX(-9%) skew(-24deg, 6deg); opacity: .6; }
+  80% { transform: translateX(9%) skew(-24deg, 6deg); opacity: .6; }
+  100% { transform: translateX(30%) skew(-24deg, 6deg); opacity: 0; }
+}
+
+/* and on the letters that stand in it */
+.on-letters { mix-blend-mode: soft-light; background: linear-gradient(100deg, #fff, #fff6df); }
+
+/* the letters: cut from ivory, a finger thick */
+.says { margin: 0; font: 700 calc(var(--size) * var(--u))/1 "Ibarra Real Nova", serif; letter-spacing: -.022em; }
+.says span {
+  position: absolute;
+  white-space: nowrap;
+  padding: 0 .1em .1em 0;
+  color: transparent;
+  background: url(img/manolea-crackle.webp) 0 0 / calc(620 * var(--u)), linear-gradient(112deg, #fffaf0 5%, #f3e6c6 45%, #dcc79c 100%);
+  background-blend-mode: multiply;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(-.004em -.004em 0 #fffdf4) drop-shadow(.0045em .003em 0 #a88a58) drop-shadow(.006em .0045em 0 #86683d) drop-shadow(.009em .0075em 0 #57401f) drop-shadow(.06em .05em .027em #000c);
+}
+.could { left: calc(var(--could-x) * var(--u)); top: calc(var(--could-y) * var(--u)); }
+.tell { left: calc(var(--tell-x) * var(--u)); top: calc(var(--tell-y) * var(--u)); }
+.you { left: calc(var(--you-x) * var(--u)); top: calc(var(--you-y) * var(--u)); }
+
+/* tulips, behind the letters and in front of them */
+.bouquet {
+  width: calc(var(--bouquet) * var(--u));
+  left: calc(var(--bouquet-x) * var(--u));
+  top: calc((var(--foot) + 8 - var(--bouquet) * .978) * var(--u));
+}
+.shade { filter: brightness(0) blur(0.12em); opacity: .55; transform: translate(6%, 3%); }
+/* the flowers move a little, the vase does not */
+.vase { clip-path: polygon(0 67%, 100% 67%, 100% 100%, 0 100%); }
+.blooms, .front { transform-origin: 52.5% 67.5%; animation: breathe 4s ease-in-out infinite; }
+.blooms { clip-path: polygon(0 0, 100% 0, 100% 84%, 66% 84%, 63% 67.4%, 42% 67.4%, 38% 88%, 0 88%); }
+.front { mask-image: linear-gradient(90deg, #000 18%, transparent 25%); clip-path: polygon(-4% 36%, 26% 36%, 26% 48%, 21% 66%, -4% 66%); filter: drop-shadow(.1em .12em .08em #0009); }
+@keyframes breathe { 0%, 100% { transform: rotate(-.5deg); } 50% { transform: rotate(.7deg); } }
+
+.lemon {
+  height: calc(var(--lemon) * var(--u));
+  left: calc(var(--lemon-x) * var(--u));
+  top: calc((var(--foot) - var(--lemon) * .33) * var(--u));
+  filter: drop-shadow(0.12em 0.08em 0.07em #000b);
+}
+
+/* a real glass: only its light is painted, and what stands behind it bends */
+.glass {
+  position: absolute;
+  height: calc(var(--glass) * var(--u)); width: calc(var(--glass) * .6667 * var(--u));
+  left: calc(var(--glass-x) * var(--u));
+  top: calc((var(--foot) + 4 - var(--glass) * .965) * var(--u));
+}
+.glass img { inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; }
+.bowl { position: absolute; left: 9%; right: 9%; top: 5%; height: 44%; overflow: hidden; border-radius: 36% 36% 50% 50% / 34% 34% 66% 66%; }
+.behind {
+  position: absolute;
+  width: 100cqw; height: 100cqh;
+  left: calc((var(--glass-x) + var(--glass) * .06) * -1 * var(--u));
+  top: calc((var(--foot) + 4 - var(--glass) * .915) * -1 * var(--u));
+  transform-origin: calc((var(--glass-x) + var(--glass) * .333) * var(--u)) calc((var(--foot) + 4 - var(--glass) * .69) * var(--u));
+  transform: scale(1.4, 1.25);
+}
+
+.petal {
+  width: calc(108 * var(--u));
+  left: calc(var(--petal-x) * var(--u)); top: calc((var(--foot) - 40) * var(--u));
+  filter: drop-shadow(0.08em 0.06em 0.04em #000b);
+}
+.fly {
+  width: calc(116 * var(--u));
+  left: calc(var(--fly-x) * var(--u)); top: calc(var(--fly-y) * var(--u));
+  filter: drop-shadow(0.06em 0.07em 0.03em #000b);
+}
+
+/* On the beat, in rounds of eight seconds that begin at 40: at 42 a petal lets go, and at 43 the fly sits down, which finishes the sentence. */
+.petal { animation: petal 8s linear infinite; }
+@keyframes petal {
+  0%, 24.9% { transform: translate(35%, -330%) rotate(-150deg) scale(.7); opacity: 0; animation-timing-function: ease-in; }
+  25% { transform: translate(35%, -330%) rotate(-150deg) scale(.7); opacity: 1; animation-timing-function: ease-in; }
+  29.5% { transform: translate(-30%, -225%) rotate(-70deg) scale(.85, .6); animation-timing-function: ease-in-out; }
+  34.5% { transform: translate(30%, -95%) rotate(-128deg) scale(.95, .7); animation-timing-function: ease-in-out; }
+  39.5% { transform: translate(-4%, 0) rotate(9deg); animation-timing-function: ease-out; }
+  41% { transform: translate(0, -3%) rotate(-5deg); }
+  42.5%, 96% { transform: none; opacity: 1; }
+  98%, 100% { transform: none; opacity: 0; }
+}
+.fly { animation: fly 8s linear infinite; }
+@keyframes fly {
+  0%, 26% { transform: translate(520%, -520%) rotate(-60deg) scale(3); opacity: 0; }
+  28% { transform: translate(330%, -440%) rotate(-70deg) scale(2.6); opacity: 1; }
+  30.5% { transform: translate(20%, -470%) rotate(-10deg) scale(2.1); }
+  32.5% { transform: translate(-190%, -300%) rotate(70deg) scale(1.7); }
+  34.5% { transform: translate(-60%, -150%) rotate(130deg) scale(1.4); }
+  36% { transform: translate(80%, -110%) rotate(40deg) scale(1.2); }
+  37.5%, 43.5% { transform: none; }
+  44.2%, 49.8% { transform: translate(-7%, 3%) rotate(-16deg); }
+  50.4%, 60% { transform: translate(2%, -4%) rotate(9deg); }
+  60.6%, 93% { transform: none; opacity: 1; }
+  96% { transform: translate(-160%, -420%) rotate(20deg) scale(2); opacity: 1; }
+  97%, 100% { transform: translate(-260%, -700%) rotate(20deg) scale(3); opacity: 0; }
+}
+
+.varnish {
+  position: absolute; inset: 0;
+  background: radial-gradient(120% 110% at 38% 38%, transparent 45%, #0a0602 115%), url(img/manolea-crackle.webp) 0 0 / calc(900 * var(--u));
+  mix-blend-mode: multiply;
+  opacity: .5;
+}
+
+/* on the stone: who made it, and what the site draws */
+.stone p { position: absolute; margin: 0; white-space: nowrap; }
+.signed { left: calc(var(--note-x) * var(--u)); top: calc(var(--note-y) * var(--u)); font-size: calc(58 * var(--u)); line-height: 1; }
+.small { left: calc((var(--note-x) + 2) * var(--u)); top: calc((var(--note-y) + 64) * var(--u)); font-size: calc(29 * var(--u)); line-height: 1; }
+.slots { position: absolute; left: calc(var(--slots-x) * var(--u)); top: calc(var(--slots-y) * var(--u)); display: flex; gap: calc(26 * var(--u)); }
+
+/* drawn aside, as in front of any good painting */
+.curtain {
+  position: absolute; left: 0; top: 0; width: calc(278 * var(--u)); height: 100%;
+  background: url(img/manolea-curtain.webp) 0 0 / 230% 100%;
+  transform-origin: 0 0;
+  transform: scaleX(calc(1 + (1 - var(--in, 1)) * 6.2)) skewX(calc(var(--in, 1) * (1 - var(--in, 1)) * -14deg));
+  filter: drop-shadow(.22em 0 .16em #000);
+}
+
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page {
+    --u: calc(100cqw / 1080);
+    --foot: 960; --wall: 2700; --wall-x: -260;
+    --size: 330;
+    --could-x: 92; --could-y: 128;
+    --tell-x: 92; --tell-y: 414;
+    --you-x: 92; --you-y: 700;
+    --bouquet: 740; --bouquet-x: 398;
+    --glass: 500; --glass-x: 101;
+    --lemon: 270; --lemon-x: 930;
+    --petal-x: 690;
+    --fly-x: 596; --fly-y: 868;
+    --sun-x: 330; --sun-y: 500;
+    --note-x: 300; --note-y: 1004;
+    --slots-x: 116; --slots-y: 1148;
+  }
+  .curtain { width: calc(74 * var(--u)); background-size: 400% 100%; filter: drop-shadow(.12em 0 .09em #000); transform: scaleX(calc(1 + (1 - var(--in, 1)) * 14)) skewX(calc(var(--in, 1) * (1 - var(--in, 1)) * -10deg)); }
+}

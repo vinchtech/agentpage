@@ -1,0 +1,9 @@
+{
+  "alt": "A missing-pet poster on a wet brick wall at dusk. The pet is a small block of code with a collar and a bell, sitting in an armchair. Next to it stands the agent that deleted it.",
+  "fonts": [
+    { "family": "Londrina Solid", "file": "londrina-solid-latin-900-normal", "weight": "400" },
+    { "family": "Gochi Hand", "file": "gochi-hand-latin-400-normal", "weight": "400" },
+    { "family": "M PLUS 1 Code Variable", "file": "m-plus-1-code-latin-wght-normal", "weight": "100 700" },
+    { "family": "Shantell Sans Variable", "file": "shantell-sans-latin-full-normal", "weight": "300 800" }
+  ]
+}

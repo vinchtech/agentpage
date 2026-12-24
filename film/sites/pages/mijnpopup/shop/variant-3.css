@@ -1,2 +1,58 @@
-.ap-page { background: conic-gradient(#ff7a3d 25%, #fff0d2 0 50%, #ff7a3d 0 75%, #fff0d2 0) 0 0 / 11cqw 11cqw; }
-.sign { background: #bfe3ff; }
+/* 3. A child's pond. The daughter made the sign herself. */
+.ap-page {
+  --hand: "Cabin Sketch", sans-serif;
+  --paper: url(img/mijnpopup-paper-child.webp);
+  --hat: url(img/mijnpopup-hat-child.webp);
+  --prop: url(img/mijnpopup-prop-child.webp);
+  --ink: #20406b;
+  --card: #fffdf4;
+  --top: linear-gradient(#fff3d8, #f7e2b8);
+  --boards: linear-gradient(#ffd34d, #fbc63a);
+  --tint: linear-gradient(100deg, rgb(255 255 255 / 0.55), transparent 40%, rgb(40 110 190 / 0.4));
+  --cast: 0.34;
+  --sx: 2.4cqw;
+  --sy: 1.4cqh;
+}
+
+.sign {
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.07), transparent 0.7% 32.8%, rgb(0 0 0 / 0.06) 33.3%, rgb(255 255 255 / 0.5) 33.6%, transparent 35% 66%, rgb(0 0 0 / 0.06) 66.6%, rgb(255 255 255 / 0.5) 67%, transparent 68%), #fffdf4;
+  box-shadow: 0 0.2cqw 0.2cqw rgb(20 50 90 / 0.35), 0.8cqw 1.5cqh 1.3cqw rgb(20 50 90 / 0.4);
+  transform: rotate(calc(-0.8deg - var(--fall) * 4deg));
+}
+
+/* Tape. */
+.sign::before,
+.sign::after {
+  content: "";
+  position: absolute;
+  top: -2.6cqh;
+  width: 7cqw;
+  height: 5cqh;
+  background: rgb(246 214 120 / 0.88);
+  box-shadow: 0 0.1cqw 0.2cqw rgb(20 50 90 / 0.3);
+}
+
+.sign::before { left: -2.4cqw; transform: rotate(-32deg); }
+.sign::after { right: -2.4cqw; transform: rotate(30deg); }
+
+.sign h1 {
+  font: 700 8.4cqw/1 "Cabin Sketch", sans-serif;
+  color: #d5301f;
+}
+
+.sign h1 span { transform: rotate(-1.4deg); }
+.sign h1 span + span { color: #1f5fb4; transform: rotate(1.2deg); }
+
+.hat { aspect-ratio: 324 / 438; bottom: 86.6%; width: 22%; }
+.prop { aspect-ratio: 440 / 494; }
+
+/* Noon: hardly any shadow, one cloud passing. */
+.light {
+  background: linear-gradient(115deg, rgb(255 255 240 / 0.5), rgb(255 255 240 / 0.1) 40%, rgb(30 90 170 / 0.3));
+  mix-blend-mode: soft-light;
+}
+
+@container (max-aspect-ratio: 1.1/1) {
+  .sign::before, .sign::after { width: 13cqw; height: 3.4cqh; top: -1.6cqh; }
+  .sign h1 { padding: 0 0 1cqh; font-size: 14.6cqw; line-height: 0.88; }
+}

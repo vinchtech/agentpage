@@ -1,0 +1,10 @@
+/* The same page in one screen, for the view of all eight sites: what the site says sits on the meter bridge. */
+h1 { top: 5.6cqw; font-size: 11.2cqw; }
+.for { top: 34cqw; }
+.dusk, .lamp { opacity: 0; animation: none; }
+.site { left: 66cqw; top: 31.2cqw; gap: 1.2cqw; transform: scale(.64); transform-origin: 0 0; }
+@container (max-aspect-ratio: .9/1) {
+  h1 { top: 9.4cqw; font-size: 25.4cqw; }
+  .for { top: 118cqw; }
+  .site { left: 5cqw; top: 103cqw; gap: 3cqw; flex-direction: row; align-items: center; transform: scale(.8); }
+}

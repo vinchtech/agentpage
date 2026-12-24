@@ -1,15 +1,11 @@
 {
-  "alt": "",
+  "alt": "An application on a mixing desk: in a dark hall one singer stands in the light beside the words Row W will hear her, and below, faders and handwritten tape tell the rest",
   "fonts": [
-    {
-      "family": "Big Shoulders Display",
-      "file": "big-shoulders-display-latin-wght-normal",
-      "weight": "100 900"
-    },
-    {
-      "family": "Space Mono",
-      "file": "space-mono-latin-700-normal",
-      "weight": "700"
-    }
-  ]
+    { "family": "Climate Crisis", "file": "climate-crisis-latin-400-normal", "weight": "400" },
+    { "family": "Newsreader", "file": "newsreader-latin-standard-normal", "weight": "200 800" },
+    { "family": "Caveat Brush", "file": "caveat-brush-latin-400-normal", "weight": "400" },
+    { "family": "Hanken Grotesk", "file": "hanken-grotesk-latin-wght-normal", "weight": "100 900" }
+  ],
+  "screens": { "wide": 2, "tall": 2.02 },
+  "variants": 2
 }

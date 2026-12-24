@@ -1,0 +1,10 @@
+{
+  "alt": "Six museum drawers, one below the other. In every one lies the same iridescent stag beetle, with one more red stamp that says fixed and a new excuse on its label.",
+  "fonts": [
+    {"family": "IM Fell Double Pica", "file": "im-fell-double-pica-latin-400-normal", "weight": "400"},
+    {"family": "IM Fell Great Primer", "file": "im-fell-great-primer-latin-400-italic", "weight": "400"},
+    {"family": "Alfa Slab One", "file": "alfa-slab-one-latin-400-normal", "weight": "400"},
+    {"family": "Homemade Apple", "file": "homemade-apple-latin-400-normal", "weight": "400"}
+  ],
+  "screens": {"wide": 6, "tall": 6}
+}
