@@ -83,7 +83,7 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a layer over a protected p
     ["pulled up over a picture after the slot", `<div>${PAY}</div><svg viewBox="0 0 100 40"></svg>${O}`, "svg{display:block;width:100%;margin-bottom:-30%}.o{position:relative;background:#fff}"],
     ["a picture that a mask leaves a strip of", `${PAY}<div class="o"><img src="/a.png" alt=""></div>`, ".o{position:absolute;top:0;left:0;width:100%;pointer-events:none;mask-image:linear-gradient(#0000 90%,#000 95%)}img{width:100%}"],
     ["the first block in a shared grid cell", `<div class="g">${O}${PAY}</div>`, ".g{display:grid}.g>*{grid-area:1/1}.o{background:red}"],
-    ["the slot's own container", `<div class="o">${PAY}</div>`, ".o{position:absolute;inset:0;background:red}"],
+    ["the slot's own container", `<div class="s"><div class="o">${PAY}</div></div>`, ".s{position:relative;height:200px}.o{position:absolute;inset:0;background:red}"],
   ])("accepts a layer %s", async (_name, html, css) => {
     expect(await check(html, css)).toEqual([]);
   });

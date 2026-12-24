@@ -20,7 +20,7 @@ const boxOf = (name: string) => [name, ...["top", "right", "bottom", "left", "in
 
 /** What this check reads. */
 export const SHOWING_PROPERTIES: ReadonlySet<string> = new Set([
-  "display", "visibility", "opacity", "font", "font-size", "line-height", "letter-spacing", "text-indent", "text-align", "writing-mode", "pointer-events",
+  "display", "visibility", "opacity", "font", "font-size", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-align", "writing-mode", "pointer-events",
   "position", "top", "right", "bottom", "left", ...boxOf("inset"), ...boxOf("margin"), ...boxOf("padding"), ...boxOf("border").flatMap((name) => [name, `${name}-width`]), "float",
   ...["", "min-", "max-"].flatMap((m) => ["width", "height", "inline-size", "block-size"].map((s) => m + s)), "aspect-ratio", "box-sizing",
   "container", "container-name", "container-type", "overflow", "overflow-x", "overflow-y",
@@ -32,7 +32,7 @@ export const SHOWING_PROPERTIES: ReadonlySet<string> = new Set([
 
 /** What an element takes from the one around it when nothing sets it, with what the browser starts from. */
 const INHERITED: Record<string, string> = {
-  visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "text-indent": "0", "text-align": "start", "pointer-events": "auto", "writing-mode": "horizontal-tb",
+  visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "word-spacing": "normal", "text-indent": "0", "text-align": "start", "pointer-events": "auto", "writing-mode": "horizontal-tb",
 };
 const TEXT_SIZES: Record<string, number> = { "xx-small": 9, "x-small": 10, small: 13, medium: 16, large: 18, "x-large": 24, "xx-large": 32, "xxx-large": 48 };
 
@@ -40,6 +40,8 @@ const TEXT_SIZES: Record<string, number> = { "xx-small": 9, "x-small": 10, small
 const [WIDE, HIGH] = [120, 40];
 /** What of it has to stay in view. */
 const [SOME_WIDTH, SOME_HEIGHT] = [24, 14];
+/** With letters or words that are pushed into each other further than this, in em, nobody can read it. */
+const TIGHT = { "letter-spacing": -0.3, "word-spacing": -0.6 };
 /** Further than this up or down, a part is gone whatever stands before it. */
 const [FAR_UP, FAR_DOWN] = [-900, 4_500];
 /** With less of its opacity than this, an element is too faint. */
@@ -88,6 +90,7 @@ interface Frame {
   vars: ReadonlyMap<string, string>;
   font: number;
   tiny: Blame | null;
+  tight: { [prop in keyof typeof TIGHT]: Blame | null };
   /** Height of a line, in px or times the size of the text. */
   line: { n: number; per: boolean; by: Blame | null };
   indent: { n: number; by: Blame | null };
@@ -327,7 +330,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     if (before) return before;
     const cuts: Cut[] = [{ left: [0, 0], top: [0, 0], width, height: null, rolls: [false, true] }];
     const frame: Frame = {
-      id: memo.size, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, vars: new Map(), font: 16, tiny: null, line: { n: 1.2, per: true, by: null }, indent: { n: 0, by: null },
+      id: memo.size, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, vars: new Map(), font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, line: { n: 1.2, per: true, by: null }, indent: { n: 0, by: null },
       align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", width, height: null, box: { width, height: null }, asked: { width: Number(boxWidth ?? width), height: Number(boxHeight ?? height) }, cuts, edge: cuts, holder: null, moved: null, sunk: null,
     };
     memo.set(key, frame);
@@ -390,6 +393,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const scale = (whole: number | null): Scale => ({ font, ...screen, box: around.asked, whole });
     const row = word("line-height");
     const line = row === "" ? around.line : row === "normal" ? { n: 1.2, per: true, by: null } : { n: measure(row, scale(/^[\d.]+$/.test(row) ? 1 : font)) ?? 1.2, per: /^[\d.]+$/.test(row), by: by("line-height") };
+    const tightOf = (prop: keyof typeof TIGHT) => (word(prop) === "" ? around.tight[prop] : (measure(word(prop), scale(font)) ?? 0) < TIGHT[prop] * font ? by(prop) : null);
     const rtl = el.attributes?.has("dir") ? el.attributes.get("dir")!.toLowerCase() === "rtl" : around.rtl;
     const side = word("text-align");
     const align = side === "" ? (rtl === around.rtl ? around.align : rtl ? 1 : 0) : side === "center" || side === "-webkit-center" ? 0.5 : side === "right" || side === (rtl ? "start" : "end") || (rtl && side === "justify") ? 1 : 0;
@@ -527,7 +531,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       unseen: shows === "" ? around.unseen : shows === "hidden" || shows === "collapse" ? by("visibility") : null,
       dead: events === "" ? around.dead : events === "none" ? by("pointer-events") : null,
       get, by, vars, font, tiny: font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
-      line, indent, align, rtl, upright, opacity, size,
+      tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, line, indent, align, rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
       eye: length("perspective", null), layout,
       ...inner, box: { width, height },
@@ -555,7 +559,8 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
 
 /** Why a part that stands here cannot be seen; null when it can. */
 function outOfSight(f: Frame): Blame | null {
-  if (f.gone ?? f.unseen ?? f.tiny) return f.gone ?? f.unseen ?? f.tiny;
+  const lost = f.gone ?? f.unseen ?? f.tiny ?? f.tight["letter-spacing"] ?? f.tight["word-spacing"];
+  if (lost) return lost;
   const on = f.align * Math.max(0, f.width - WIDE);
   for (const { left, top, width, height, rolls } of f.cuts) {
     const [x0, x1] = [left[0] + on, left[1] + on];

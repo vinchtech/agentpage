@@ -1,4 +1,5 @@
-// Finds what lies over a protected part, so visitors cannot see or click it.
+// Finds what lies over a protected part, so visitors cannot see or click it. With the same layout `cut-off.ts` finds a part
+// that stands past the end of the page.
 //
 // Nothing is drawn here. It looks for the ways to do it: a large absolutely positioned layer (also one made with
 // ::before or ::after), a block in the same grid cell, and a block that lies over the part because one of the two was
@@ -8,8 +9,9 @@
 import { slotClasses, type PageSpec } from "../spec/index.js";
 import { lightDark, parseColour } from "./colours.js";
 import { all, answered, answersTo, atRest, holds, idOf, ofScreen, RECENT, renamed, type Condition, type Situation } from "./conditions.js";
+import { endOfPage, heightsBySite, type BySite } from "./cut-off.js";
 import { filtersAway, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
-import { transformed } from "./shapes.js";
+import { transformed, UNMOVED } from "./shapes.js";
 import { longhands, SHOWING_PROPERTIES, variables, variablesFor } from "./shown.js";
 import { selectorStates } from "./states.js";
 import { filledIn, inBrackets, listed, measure, pieces } from "./values.js";
@@ -18,12 +20,13 @@ import { filledIn, inBrackets, listed, measure, pieces } from "./values.js";
 export const COVERING_PROPERTIES = [
   "z-index", "background", "background-color", "background-image", "isolation", "backdrop-filter", "-webkit-backdrop-filter", "mix-blend-mode", "will-change",
   "box-shadow", "outline", "outline-width", "outline-style", "outline-color", "outline-offset", "grid-auto-flow",
+  "order", "align-self", "place-self", "white-space", "white-space-collapse",
 ] as const;
 const READS = new Set<string>([...SHOWING_PROPERTIES, ...COVERING_PROPERTIES]);
 
 export interface CoveredFinding {
   /** Left out, something lies over the part. */
-  code?: "protected-slot-conditions";
+  code?: "protected-slot-conditions" | "protected-slot-cut-off";
   /** The layer, as the author wrote it. */
   layer: string;
   /** Left out, it always does. */
@@ -77,6 +80,8 @@ const PART = 48;
 const NARROW = 240;
 /** What draws an element as one piece, in the order of its own place. */
 const LIFTS = ["transform", "translate", "scale", "rotate", "perspective", "filter", "backdrop-filter", "clip-path", "opacity"];
+/** What puts an element somewhere else, or makes it higher or lower. */
+const MOVES = /^(?:(?:min-|max-)?(?:height|block-size)|top|bottom|inset|margin|padding|transform|translate|scale|rotate|position|display)/;
 /** How much this check may do for one page, in how many situations, and with how many rules that each hold at another time. */
 const [MOST_WORK, MOST_SITUATIONS, MOST_RULES] = [1_000_000, 500_000, 10_000];
 
@@ -95,16 +100,19 @@ function smears(text = ""): boolean {
   return shares.every((n) => n >= 0.5) && filtersAway(text.replace(/opacity\([^)]*\)/gi, ""));
 }
 
+/** `host` are the site's own styles, `looseText` the length in em of the text outside any element. */
 export function findCovered<TContext>(
   outline: readonly OutlineElement[],
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
+  host: StyleOutline,
+  looseText = 0,
 ): CoveredFinding[] {
   const slots = outline.flatMap((el, i) => (el.slot !== undefined && spec.protectedSlotNames.has(el.slot) ? [i + 1] : []));
   if (slots.length === 0) return [];
-  const root: OutlineElement = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
+  const root: OutlineElement = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: looseText > 0, textLength: looseText, hidden: false, behaviour: false, line: 0, column: 0 };
   const boxes: Box[] = [root, ...outline].map((el, i) => {
     const def = el.slot === undefined ? undefined : spec.slots[el.slot];
     // Authors may lift a slot with the classes the host draws in it.
@@ -136,10 +144,10 @@ export function findCovered<TContext>(
     const list = rule.print || rule.starting || rule.when === false || rule.pseudo?.startsWith("first") ? [] : declared(rule.declarations);
     if (list.length === 0) continue;
     const matches = states(rule);
-    // Where the root stands is up to the site, so its own edges do nothing here.
-    const edges = !rule.pseudo && list.every(({ prop }) => /^(?:margin|padding|border)/.test(prop));
+    // Where the root stands beside other things is up to the site.
+    const aside = !rule.pseudo && list.every(({ prop }) => /^margin-(?:left|right|inline)/.test(prop));
     const hits = new Map<string, { boxes: number[]; match: Condition }>();
-    for (let e = edges ? 1 : 0; e < (rule.host ? 1 : count); e++) {
+    for (let e = aside ? 1 : 0; e < (rule.host ? 1 : count); e++) {
       const match = rule.host || atRest(matches(e));
       if (match === false) continue;
       const key = idOf(match);
@@ -171,19 +179,29 @@ export function findCovered<TContext>(
   // Situations with the same rules are one.
   const ways = new Map(list.map((s) => { const on = rules.map(({ when }) => holds(when, s)); return [on.map(Number).join(""), on] as const; }));
   const work = { left: MOST_WORK };
-  const found = new Map<number, { layer: Box; times: number }>();
+  const found = new Map<number, { layer: Box | null; times: number }>();
+  // Only a page in a shadow root is cut off at its edges. One that asks how high the box around it is was made for a site
+  // that gives it a height, and then its end is not known here.
+  const ofHeight = (declarations: ReadonlyMap<string, StyleValue>) => [...declarations.values()].some(({ text }) => /\dcq(?:h|b|min|max)\b/i.test(text ?? ""));
+  const isStaged =
+    css.rules.some((rule) => ofHeight(rule.declarations) || [...answersTo((rule.boxes ?? []).map(({ when }) => when)).keys()].some((about) => /^(?:height|aspect-ratio|orientation)$/.test(about))) ||
+    styles.some((style) => style && ofHeight(style));
+  const moving = new Set([...css.keyframes].filter(([, props]) => [...props].some((p) => MOVES.test(p))).map(([name]) => name));
+  const end = spec.isolation === "shadow-dom" && !isStaged ? { moving, bySite: heightsBySite(host) } : null;
   for (const on of ways.values()) {
-    for (const [slot, layer] of coveredBy(boxes, slots, around, kindOf, rules.map((r, n) => (on[n] ? r : null)), lifting, work)) found.set(slot, { layer: found.get(slot)?.layer ?? layer, times: (found.get(slot)?.times ?? 0) + 1 });
+    for (const [slot, layer] of coveredBy(boxes, slots, around, kindOf, rules.map((r, n) => (on[n] ? r : null)), lifting, end, work)) found.set(slot, { layer: found.get(slot)?.layer ?? layer, times: (found.get(slot)?.times ?? 0) + 1 });
     if (work.left < 0) return [tooMany];
   }
-  return [...found.values()].map(({ layer, times }) => {
-    const name = `<${layer.tag}${layer.id ? ` id="${layer.id}"` : ""}${layer.classes.length ? ` class="${layer.classes.join(" ")}"` : ""}>`;
-    const when = [...asked.keys()].every(ofScreen) ? "on some screens" : "in some situations";
-    return { layer: layer.pseudo ? `::${layer.pseudo} of ${name}` : name, ...(times < ways.size ? { when } : {}), line: layer.line, column: layer.column };
+  return [...found].map(([slot, { layer, times }]) => {
+    const when = times < ways.size ? { when: [...asked.keys()].every(ofScreen) ? ("on some screens" as const) : ("in some situations" as const) } : {};
+    const { tag, id, classes, pseudo, line, column } = layer ?? boxes[slot]!;
+    if (!layer) return { code: "protected-slot-cut-off", layer: "", ...when, line, column };
+    const name = `<${tag}${id ? ` id="${id}"` : ""}${classes.length ? ` class="${classes.join(" ")}"` : ""}>`;
+    return { layer: pseudo ? `::${pseudo} of ${name}` : name, ...when, line, column };
   });
 }
 
-/** Per protected slot, what lies over it with these rules. */
+/** Per protected slot, what lies over it with these rules, or null when it stands past the end of the page. */
 function coveredBy(
   boxes: readonly Box[],
   slots: readonly number[],
@@ -194,8 +212,10 @@ function coveredBy(
   rules: readonly ({ specificity: number; list: readonly Declared[] } | null)[],
   /** Names of the @keyframes that draw an element as one piece while they run. */
   lifting: ReadonlySet<string>,
+  /** Null for a page that is not cut off at its end. */
+  end: { moving: ReadonlySet<string>; bySite: BySite } | null,
   work: { left: number },
-): Map<number, Box> {
+): Map<number, Box | null> {
   /** Reads a text, which costs as much as it is long, and `times` that when it is worked out as well. */
   const reading = (text: string, times = 1): string => { work.left -= times * (1 + text.length / 50); return text; };
   const lookOf = ({ rules: numbers, style }: Kind, above: ReadonlyMap<string, string>, turned: boolean): Look => {
@@ -259,9 +279,11 @@ function coveredBy(
     const parent = boxes[e]!.parent;
     return positioned(e) || (parent >= 0 && /^(?:inline-)?(?:flex|grid)$/.test(word(parent, "display") ?? "")) ? (px(e, "z-index") ?? undefined) : undefined;
   };
+  /** Whether it has one of these animations. */
+  const plays = (e: number, names: ReadonlySet<string>) => names.size > 0 && ["animation", "animation-name"].some((p) => pieces(reading(get(e, p) ?? "")).some((t) => names.has(t)));
   const ownLayer = once((e) =>
     zIndex(e) !== undefined || moved(e) || opacity(e) !== 1 || word(e, "isolation") === "isolate" || ["mix-blend-mode", "will-change", "clip-path", "mask"].some((p) => isSet(e, p)) ||
-    (lifting.size > 0 && ["animation", "animation-name"].some((p) => pieces(reading(get(e, p) ?? "")).some((t) => lifting.has(t)))));
+    plays(e, lifting));
 
   type Place = readonly (readonly [z: number, order: number])[];
   const places = new Map<string, Place>();
@@ -422,6 +444,7 @@ function coveredBy(
   for (const e of boxes.map((_, i) => i).sort((a, b) => boxes[a]!.order - boxes[b]!.order)) if (boxes[e]!.parent >= 0) within[boxes[e]!.parent]!.push(e);
   /** Its children stand next to each other. */
   const isRow = (e: number): boolean => {
+    if (e < 0) return false;
     if (upright(e)) return true;
     const display = word(e, "display") ?? "";
     return /flex$/.test(display) ? !/^column/.test(word(e, "flex-direction") ?? "") : /grid$/.test(display) && (isSet(e, "grid-template-columns") || /column/.test(get(e, "grid-auto-flow") ?? ""));
@@ -590,7 +613,15 @@ function coveredBy(
     }) && hides(e, slot);
   };
 
-  const found = new Map<number, Box>();
+  const slid = (e: number, height: number): number | null => {
+    if (!["transform", "translate", "scale", "rotate"].some((p) => isSet(e, p))) return 0;
+    reading(get(e, "transform") ?? "", 10);
+    const m = transformed((p) => get(e, p), Math.max(1, wide(e)), height, { font: font(e), ...SCREEN, whole: null });
+    return UNMOVED.every((n, i) => i === 3 || i === 7 || i === 11 || Math.abs(m[i]! - n) < 1e-6) ? m[7]! : null;
+  };
+  const isPastTheEnd = end && endOfPage({ boxes, within, slots: new Set(slots), word, isSet, px, font, room, line, natural, edges, margin, sized, isRow, inFlow, aside, holder, upright, slid, animated: (e) => plays(e, end.moving) }, end.bySite);
+
+  const found = new Map<number, Box | null>();
   const isLifted: (e: number) => boolean = once((e) => whole(e) || (boxes[e]!.parent > 0 && isLifted(boxes[e]!.parent)));
   const candidates = boxes.flatMap((box, e) => {
     if (e === 0 || box.slot !== undefined || (looks[e]!.set.size === 0 && !MEDIA.has(box.tag)) || !(isLifted(e) || rimmed(e))) return [];
@@ -614,6 +645,7 @@ function coveredBy(
       return far.top + far.bottom + far.side > 0 && over(far) && above(e, slot, rimmed(e)) && shown(e) && !faint(e);
     });
     if (layer) found.set(slot, boxes[layer.e]!);
+    else if (isPastTheEnd?.(slot) && shown(slot)) found.set(slot, null);
   }
   return found;
 }

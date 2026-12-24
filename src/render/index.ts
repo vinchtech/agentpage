@@ -359,13 +359,13 @@ export async function renderPage<TContext = Record<string, unknown>>(
     };
     const page = outlineWith("slots");
     const hidden = findHidden(page, css, scopeClass, spec.isolation, inlineOutline);
-    const covered = findCovered(page, css, spec, scopeClass, inlineOutline).map(({ code = "protected-slot-covered", layer, when, line, column }) => {
+    const theme = serializeThemeVars(input.themeVars);
+    const host = hostOutline(`${options.baseCss ?? ""}\n${spec.isolation === "shadow-dom" ? ":host" : `.${scopeClass}`}{${theme}}`, spec.isolation);
+    const covered = findCovered(page, css, spec, scopeClass, inlineOutline, host, h.looseText).map(({ code = "protected-slot-covered", layer, when, line, column }) => {
       const params = { layer, where: when ? ` ${when}` : "" };
       return createIssue(code, line, column, enMessage(code, params), params);
     });
-    h.errors.push(...formatIssues(covered, options.formatter));
-    const theme = serializeThemeVars(input.themeVars);
-    const host = hostOutline(`${options.baseCss ?? ""}\n${spec.isolation === "shadow-dom" ? ":host" : `.${scopeClass}`}{${theme}}`, spec.isolation);
+    h.errors.push(...formatIssues(covered.filter((c) => c.code !== "protected-slot-cut-off"), options.formatter));
     const known: { line: number; column: number; cssLine: number | undefined }[] = [];
     const refuse = (list: Issue[], code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions", line: number, column: number, reason: string) =>
       list.push(...formatIssues([createIssue(code, line, column, enMessage(code, { reason }), { reason })], options.formatter));
@@ -384,6 +384,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
       if (code !== "protected-slot-hidden" || !known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine))) refuse(h.errors, code, line, column, reason);
       if (code === "protected-slot-hidden") gone.push({ line, column });
     }
+    // One message for one mistake. A part that a rule of the page hides may be this one: its place is not known (-1).
+    const told = (c: Issue) => gone.some((k) => k.line < 0 || (k.line === c.line && k.column === c.column));
+    h.errors.push(...formatIssues(covered.filter((c) => c.code === "protected-slot-cut-off" && !told(c)), options.formatter));
     h.warnings.push(...formatIssues(hidden.slice(0, MAX_HIDDEN_WARNINGS).map(({ reason, line, column }) => createIssue("text-hidden", line, column, enMessage("text-hidden", { reason }), { reason })), options.formatter));
     // The host's own base styles count too: they may already keep images within the page.
     const all = mergeOutlines(host, common, c.outline);
@@ -392,9 +395,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
     const filled = outlineWith("all");
     const inSlots = findHardToReadInSlots(filled, host, all, spec, scopeClass, inlineOutline, { theme: input.theme, hidden: unseen(findHidden(filled, all, scopeClass, spec.isolation, inlineOutline)) });
     // A part in the colour of its background was reported as hidden, and what the author wrote in a slot is in both.
-    const told = (f: (typeof inSlots)[number]) =>
+    const reported = (f: (typeof inSlots)[number]) =>
       gone.some((k) => k.line === f.line && k.column === f.column) || reading.some((r) => r.code === f.code && r.params.text === f.params.text && r.params.background === f.params.background);
-    reading.push(...inSlots.filter((f) => !told(f)));
+    reading.push(...inSlots.filter((f) => !reported(f)));
     for (const { code, params, line, column } of reading) {
       (code === "contrast-unreadable" ? h.errors : h.warnings).push(...formatIssues([createIssue(code, line, column, enMessage(code, params), params)], options.formatter));
     }

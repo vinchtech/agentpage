@@ -23,7 +23,7 @@ pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a p
 
 - text under another element;
 - a protected part under a small layer: one with `position: absolute` that is less than 60% of the screen wide, or a block of less than 240 pixels. What lies over a part is worked out roughly, with one line for each piece of text and 150 pixels for a picture without a height;
-- a protected part below the end of a box that cuts it off, because the content before it fills a fixed height or because it is moved down further than the content goes. A page in a shadow root stands in such a box, so there a part can still be hidden this way;
+- a protected part below the end of a box that cuts it off, because the content before it fills a fixed height. A page in a shadow root is cut off at its own end too. There a part that stands past the end is refused, but only when that is certain: not with a table, a slot or a picture without a height after it, and not on a page that asks how high the box around it is;
 - a protected part in something that a visitor opens, such as a tab, a drawer or the next scene of a tour. That counts as shown;
 - a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;

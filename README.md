@@ -346,6 +346,8 @@ app.register(mcpServer, getCaller);
 
 If you draw your pages with more than `baseCss`, such as CSS that they share, a theme or a language, return that from `renderInput` in the adapter. The check and the preview then see what your visitors see.
 
+With `shadow-dom` a page is cut off at its end, and the check takes that to be where its content ends. If your site makes the page higher, say so in `baseCss`, such as `.ap-page { min-height: 60vh }`.
+
 If chat apps that don't pass on tool calls should show pages too, add a public `httpFallbackUrl` that answers with the `view` tool's result. To wire the parts up yourself, use `createDesignMcpTools()`, `createDesignViewTool()` and `buildPreviewViewerHtml()`.
 
 The viewer only shows the buttons that work in the chat app at hand:
@@ -462,6 +464,8 @@ pnpm build
 pnpm test
 pnpm playground
 ```
+
+`node scripts/compare-with-browser.mjs` makes random pages and compares what the check says about a protected part with what a real browser shows. Its first lines say how to run it.
 
 ### Playground
 

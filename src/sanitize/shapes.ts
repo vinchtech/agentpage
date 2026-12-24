@@ -4,7 +4,7 @@ import { inBrackets, listed, measure, pieces, type Scale } from "./values.js";
 /** Four rows of four numbers. A point is a column, so the matrix on the left works last. */
 export type Matrix = readonly number[];
 
-const UNMOVED: Matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+export const UNMOVED: Matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const rows = [0, 1, 2, 3];
 export const times = (a: Matrix, b: Matrix): Matrix => rows.flatMap((r) => rows.map((c) => rows.reduce((sum, i) => sum + a[r * 4 + i]! * b[i * 4 + c]!, 0)));
 

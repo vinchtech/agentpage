@@ -164,6 +164,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "protected-slot-hidden": "Cannot hide protected slot with {reason}.",
   "protected-slot-replaced": "{attr} would take the place of a protected slot. Put the slot outside that element.",
   "protected-slot-covered": "{layer} lies over a protected slot{where}. Put it behind the content with z-index: -1, make it smaller, or give the slot's container position: relative and a higher z-index. A see-through decoration may stay on top with pointer-events: none.",
+  "protected-slot-cut-off": "A protected slot stands past the end of the page{where}, where it is cut off. Keep it in the flow, move it down less, or give the box around it enough height or padding.",
   "protected-slot-disabled": "Cannot disable pointer interaction on protected slot.",
   "protected-slot-conditions": "Cannot tell whether the protected slot always shows: it depends on too many things at once. Use fewer @media, @supports, attribute and state rules and fewer values per variable on it and on what is around it, and fewer moved or layered blocks on the page.",
   "protected-slot-var": "var() is not allowed in \"{prop}\" on a protected slot.",

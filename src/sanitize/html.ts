@@ -120,6 +120,8 @@ export interface SanitizeHtmlResult {
   toc: TocEntry[];
   /** The page's elements in order, for the check on hidden text and parts. @internal */
   outline: OutlineElement[];
+  /** How long the text outside any element is on one line, in em. @internal */
+  looseText: number;
   /** Links to a place that nothing in the HTML has; a slot may still draw it. Empty with `skipCardinalityChecks`. */
   missingAnchors: { id: string; line: number; column: number }[];
 }
@@ -494,6 +496,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       searchText: "",
       toc: [],
       outline: [],
+      looseText: 0,
       missingAnchors: [],
     };
   }
@@ -527,6 +530,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   let openTemplate: { use: SlotUse; outer: DesignPart[] } | null = null;
 
   const outline: OutlineElement[] = [];
+  let looseText = 0;
   /** Children written so far have this as their last sibling; -1 is the page's root. */
   const lastChild = new Map<number, number>();
   const openElement = (): number => {
@@ -1150,12 +1154,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         }
         for (const entry of stack) if (entry.link) entry.link.text += decoded;
         buf += escText(decoded);
-        const el = outline[openElement()];
-        if (el && decoded.trim()) {
-          el.text = true;
+        if (decoded.trim()) {
           const shown = decoded.replace(/\s+/g, " ");
           // Chinese, Japanese and Korean characters are as wide as they are high; most others about half.
-          el.textLength = (el.textLength ?? 0) + (shown.length + (shown.match(/[\u1100-\u11ff\u2e80-\ud7af\uf900-\ufaff\uff00-\uffef]/g)?.length ?? 0)) / 2;
+          const long = (shown.length + (shown.match(/[\u1100-\u11ff\u2e80-\ud7af\uf900-\ufaff\uff00-\uffef]/g)?.length ?? 0)) / 2;
+          const el = outline[openElement()];
+          if (el) [el.text, el.textLength] = [true, (el.textLength ?? 0) + long];
+          else looseText += long;
         }
         const pre = stack.find((e) => e.tag === "pre" && e.el !== undefined);
         if (pre) {
@@ -1747,6 +1752,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     searchText: text.slice(0, spec.html.maxText),
     toc,
     outline,
+    looseText,
     // A link that the host's own rule answers is the host's to know.
     missingAnchors: spec.links.resolve ? missingAnchors.filter((_, i) => unanswered.has(missingAt[i]!)) : missingAnchors,
   };

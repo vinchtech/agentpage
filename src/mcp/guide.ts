@@ -213,7 +213,7 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
     }
     if (def.protected) {
       notes.push(
-        "Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it, a rule for every link or element, only on some screens, only in some state, or until an animation has run. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll" +
+        "Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade or disable it, move it off-screen or past the end of the page, or give its text the colour of its background, also not through an element around it, a rule for every link or element, only on some screens, only in some state, or until an animation has run. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll" +
           `${replacing.length ? `, and out of elements whose content a behaviour writes itself: ${replacing.join(", ")}` : ""}.`,
       );
     }
