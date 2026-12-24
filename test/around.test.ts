@@ -191,6 +191,12 @@ describe("security header", () => {
     expect(d["base-uri"]).toEqual(["'none'"]);
   });
 
+  it("takes no source from an address that would write its own rules", async () => {
+    const spec = definePageSpec({ name: "t", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: { validateSrc: (s) => ({ ok: true, resolvedSrc: s }) } } });
+    const page = await renderPage(spec, { html: ["https://a;form-action/a.png", "https://a,b/a.png", "https://*.com/a.png", "https://img.example:8443/a.png"].map((src) => `<img src="${src}" alt="A">`).join("") });
+    expect(directives(contentSecurityPolicy(page))["img-src"]).toEqual(["'self'", "https://img.example:8443"]);
+  });
+
   it("adds the host's own sources and refuses what would break out of the header", async () => {
     const page = await renderPage(makeSpec(), { html: "<p>Hi</p>" });
     expect(directives(contentSecurityPolicy(page, { "connect-src": ["'self'"], "frame-ancestors": ["'none'"] }))).toMatchObject({ "connect-src": ["'self'"], "frame-ancestors": ["'none'"], "frame-src": ["'none'"] });

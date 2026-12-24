@@ -2,7 +2,7 @@
   --horizon: 46cqh;
   --photo: max(127cqh, 56.25cqw);
   --edge: 4.6cqw;
-  --small: 1.2cqw;
+  --small: max(1.2cqw, 6px);
   --size: 13.2cqw;
   --x: 28cqw;
   --ground: 22cqh;

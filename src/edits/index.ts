@@ -65,6 +65,8 @@ interface Span {
   readonly editIndex: number;
 }
 
+/** Far over what any page may hold: one short edit with replaceAll must not fill the memory before the page is checked. */
+const MAX_RESULT_CHARS = 1_000_000;
 const ENOUGH = 12;
 const quote = (s: string) => JSON.stringify(s.length > 60 ? `${s.slice(0, 60)}…` : s);
 
@@ -130,6 +132,9 @@ function applyTextEdits(
       }
     }
   }
+
+  const length = spans.reduce((n, s) => n + s.replacement.length - (s.end - s.start), source.length);
+  if (length > MAX_RESULT_CHARS) errors[pathPrefix] = `The ${label} would become ${length} characters long. Replace a longer target, or fewer places.`;
 
   // Only skip splicing if any error occurred for this field (still return original source).
   if (Object.keys(errors).some((k) => k === pathPrefix || k.startsWith(`${pathPrefix}.`))) {

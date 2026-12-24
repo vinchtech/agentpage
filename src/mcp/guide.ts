@@ -9,7 +9,7 @@ import { CSS_RULES } from "../sanitize/css.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
 import { HEAD_LIMITS } from "../render/head.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
-import { resolveSlotCardinality, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, resolveSlotCardinality, type PageSpec, type SlotDef } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { resolveToolNames, type DesignToolNames } from "./names.js";
 
@@ -187,6 +187,8 @@ function attrsJsonSchema(schema: z.ZodTypeAny | undefined): Record<string, unkno
 
 function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefined): GuideSlot[] {
   const out: GuideSlot[] = [];
+  const attr = (name: string) => `data-${spec.behaviourPrefix}-${name}`;
+  const replacing = [...spec.enabledBehaviours].flatMap((b) => (behaviourContract(spec, b).replaces ?? []).map((part) => (part === "" ? attr(b) : part === "<p>" ? `the first <p> in ${attr(b)}` : attr(part))));
   for (const [name, def] of Object.entries(spec.slots)) {
     const dynamic = typeof def.cardinality === "function";
     let cardinality: GuideSlot["cardinality"];
@@ -211,7 +213,8 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
     }
     if (def.protected) {
       notes.push(
-        "Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it, a rule for every link or element, or only on small screens. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll.",
+        "Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it, a rule for every link or element, only on some screens, only in some state, or until an animation has run. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll" +
+          `${replacing.length ? `, and out of elements whose content a behaviour writes itself: ${replacing.join(", ")}` : ""}.`,
       );
     }
     if (def.fallback && def.fallback !== "none") {
@@ -251,7 +254,7 @@ function behaviourEntry(prefix: string, name: string, description: string, child
   return {
     attribute: `data-${prefix}-${name}`,
     name,
-    description,
+    description: description.replace(/\bdata-b-/g, `data-${prefix}-`),
     // Some states are accepted as child attributes too, but writing them in the HTML does nothing.
     childAttributes: childAttrs.filter((a) => !stateAttrs.includes(a)).map((a) => `data-${prefix}-${a}`),
     ...(stateAttrs.length ? { stateAttributes: stateAttrs.map((a) => `data-${a}`) } : {}),
@@ -271,6 +274,7 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
   }
   const custom: GuideBehaviour[] = [];
   for (const def of spec.customBehaviours.values()) {
+    if (!spec.enabledBehaviours.has(def.name.toLowerCase())) continue;
     custom.push(behaviourEntry(prefix, def.name, def.description ?? "Host-provided behaviour.", def.childAttrs));
   }
   return {
@@ -433,7 +437,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     "expression(), behavior and -moz-binding",
   ];
   if (spec.isolation === "scoped-css") {
-    refused.push(`on the root itself (:scope): position, offsets, margin, transform, overflow, animation and display none/contents; style an element inside instead. Also :scope + x and :scope ~ x`);
+    refused.push(`on the root itself (:scope): position, offsets, margin, transform, overflow, mix-blend-mode, animation and display none/contents; style an element inside instead. Also :scope + x and :scope ~ x`);
   }
   if (!spec.css.allowContainerQueries) refused.push("@container");
   const css = spec.css;
@@ -445,6 +449,7 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
   if (css.contentStrings !== true) refused.push('text in content: only none, normal, "", the quote keywords and one counter() with a digit or bullet style');
   refused.push(["attr()", "env() other than the safe-area insets", "path()", ...(css.refusedFunctions ?? []).map((f) => `${f}()`)].join(", "));
   if (!positions.includes("sticky")) refused.push("position: sticky");
+  refused.push(`counters above ${CSS_RULES.limits.counterValue}: write such a number in the HTML, with start on <ol> or value on <li>`);
   if (css.urlsOnlyInImageProperties !== false) refused.push("url() / image-set() outside background, list-style, border-image, mask and custom properties");
   const allowed = [
     hooks
@@ -675,18 +680,14 @@ export function designGuideToMarkdown(guide: DesignGuide): string {
   lines.push("");
 
   lines.push("## Behaviours", "", guide.behaviours.syntax, guide.behaviours.note, "");
-  for (const [bundle, list] of Object.entries(guide.behaviours.bundles)) {
+  for (const [bundle, list] of Object.entries({ ...guide.behaviours.bundles, custom: guide.behaviours.custom })) {
+    if (!list?.length) continue;
     lines.push(`### ${bundle}`, "");
-    for (const b of list ?? []) {
+    for (const b of list) {
       const kids = b.childAttributes.length ? ` Parts: ${b.childAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
       const states = b.stateAttributes?.length ? ` Sets, for your CSS: ${b.stateAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
       lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${states}`);
     }
-    lines.push("");
-  }
-  if (guide.behaviours.custom.length) {
-    lines.push("### custom", "");
-    for (const b of guide.behaviours.custom) lines.push(`- \`${b.attribute}\`: ${b.description}`);
     lines.push("");
   }
   if (guide.behaviours.styleHooks?.length) {

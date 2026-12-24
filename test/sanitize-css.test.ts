@@ -62,6 +62,14 @@ describe("sanitizeCss", () => {
     expect(outside.css).not.toContain("evil.test");
   });
 
+  // They stand beside the page there, so a rule without a name in it could lay one of them over the page.
+  it("keeps the elements that hold the CSS out of sight in a shadow root", () => {
+    const hides = "link,script,style{display:none!important}";
+    expect(sanitizeCss(":first-child:not(h1){display:block;position:absolute;inset:0}", shadowSpec).css).toContain(hides);
+    expect(sanitizeCss(".a{display:grid}*{margin:0}:first-child::before{display:block}[hidden]{display:none}", shadowSpec).css).not.toContain(hides);
+    expect(sanitizeCss(":first-child{display:block}", scopedSpec).css).not.toContain(hides);
+  });
+
   it("supports Shadow DOM :host custom props and rewrites html/body/:root", () => {
     const res = sanitizeCss(
       `:host { --brand: #123456; }
@@ -135,6 +143,15 @@ describe("sanitizeCss", () => {
     expect(sanitizeCss(":is(:scope) { margin: 0; } :is(.c-post) + p { margin: 0; }", scopedSpec).css).toMatch(/^\.c-post :is\([^{]+\{margin:0\}\.c-post :is\([^{]+\{margin:0\}$/);
     const strict = definePageSpec({ name: "strict", isolation: "scoped-css", rootClass: "c-site", links: scopedSpec.links, media: scopedSpec.media, css: { rootRefusedProperties: /^(?:display|padding.*)$/ } });
     expect(sanitizeCss(":scope { display: grid; } :scope > p { display: grid; }", strict).errors.map((e) => e.code)).toEqual(["root-property"]);
+  });
+
+  it("keeps < in a query as written, and lets no text end the style element", () => {
+    const res = sanitizeCss('@media (400px<=width<900px){.a{color:red}}@container (width < 30rem){.a{color:red}}.b{--x:"</style><!-- 1 < 2"}', shadowSpec);
+    expect(res.errors).toEqual([]);
+    expect(res.css).toMatch(/400px\s*<=\s*width\s*<\s*900px/);
+    expect(res.css).toMatch(/\(width\s*<\s*30rem\)/);
+    expect(res.css).toContain("1 < 2");
+    expect(res.css).not.toMatch(/<[/!]/);
   });
 
   it("rejects @import, @font-face, @layer, disallowed fonts, and external urls", () => {

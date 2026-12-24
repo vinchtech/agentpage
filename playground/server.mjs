@@ -119,8 +119,7 @@ async function behavioursPage() {
           .filter((b) => b.bundle === bundle)
           .map(async (b) => {
             const s = BEHAVIOUR_SAMPLES[b.name];
-            const html = s.html.replaceAll("{media}", host.media);
-            const r = await host.renderSample({ html, css: s.css ?? "" });
+            const r = await host.renderSample({ html: s.html, css: s.css ?? "" });
             const problems = formatIssues([...r.errors, ...r.warnings.filter((w) => w.code !== "html-h1-count")]).map((i) => `<p class="problem">${esc(i.message)}</p>`).join("");
             return `<article class="sample" id="${b.name}"><h3>${b.name}</h3><p class="muted">${esc(s.tip ?? b.description)}</p><div class="page">${r.html}</div>${problems}<details><summary>Source</summary><pre>${esc(s.html)}</pre>${s.css ? `<pre>${esc(s.css)}</pre>` : ""}</details></article>`;
           }),

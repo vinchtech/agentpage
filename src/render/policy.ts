@@ -1,22 +1,21 @@
 // The second lock of the standard (H18): a Content Security Policy that allows what this page needs and nothing else.
+import { isWeb, readAddress } from "../sanitize/address.js";
 import type { SceneUse, VideoEmbed } from "../sanitize/index.js";
 
 /** Extra sources per directive, such as `{ "connect-src": ["'self'"] }`. */
 export type PolicyAdditions = Readonly<Record<string, readonly string[]>>;
 
 const DIRECTIVE_RE = /^[a-z]+(?:-[a-z]+)*$/;
-const HERE = "https://this-site.invalid";
+/** What a web address starts with. A host name can hold more, such as `;`, which would start a new rule in the policy. */
+const ORIGIN_RE = /^https?:\/\/[a-z0-9.:_[\]-]+$/;
 
 /** Where an address loads from, as a source: `'self'` for a path, `data:` for inline data, else its origin. */
 function sourceOf(address: string): string | null {
-  try {
-    const url = new URL(address, HERE);
-    if (url.origin === HERE) return "'self'";
-    if (url.protocol === "data:") return "data:";
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-  } catch {
-    return null;
-  }
+  const read = readAddress(address);
+  if (!read) return null;
+  if (!read.outside) return "'self'";
+  if (read.url.protocol === "data:") return "data:";
+  return isWeb(read.url) && ORIGIN_RE.test(read.url.origin) ? read.url.origin : null;
 }
 
 /**

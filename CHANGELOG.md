@@ -9,6 +9,20 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **A link or button that cannot be read is refused:** `contrast-unreadable`, for text with a contrast below 2 with its background. Until now it only gave a warning. Where a screen size changes the colours it still does.
 - **A protected part cannot be hidden with a mixed colour or a blend mode.** `color: color-mix(in srgb, #fff 99%, #111)` on a white page is refused like `#fff`, and so are `lab()`, `lch()`, `hwb()`, `color()` and `light-dark()` when they give the colour of the background. `mix-blend-mode` on or around the part is refused when it makes the text disappear, such as `lighten` with dark text on white.
 - **Nor with a `backdrop-filter`.** It is refused when it leaves the text of a protected part unreadable, such as `brightness(0)` behind dark text, and so is a layer over the part that blurs or darkens it away. A blur behind readable text is fine. A thin see-through background no longer hides that the text has the colour of what is under it.
+- **A protected part has to show in every state, on every screen and in every browser.** A page could hide it on phones, until a hover or for one attribute, as long as some other rule showed it again, also a rule that never applies. A part that stands in two places, one for each screen size, is still fine. When too much depends on states and screen sizes to tell, the page is refused with `protected-slot-conditions`.
+- **More ways to hide it are found:** in capitals, through `var()` or `calc()`, before a value that browsers skip (`display: none; display: bogus`), turned on its side, faded in two steps, clipped to a far corner, cut to a line, moved by a percentage or pushed out by a wide border. CSS escapes in values are refused, except in text. Not found yet: a part that is moved down past the end of the page, where a shadow root cuts it off. The [standard](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) lists what else the check can't see.
+- **What lies over a protected part is judged by what it paints,** with its padding, border, shadow, outline and scale, and also when it is an earlier block, a later one or a picture. A part that the page leaves out, and that you draw above or below it, can't be covered either.
+- **What your site has around the page counts as unknown.** `nav ~ div` and `:host > div` can find the page itself, and could hide, cover or fade a protected part without a message. The part now has to show with and without them. `* + * { margin-top: 1rem }` is still fine.
+- **Your own styles excuse only what they do themselves.** With `button:disabled { opacity: .4 }` in `baseCss`, a page with `button { opacity: 0 }` passed.
+- **The checks read the page as a browser nests it,** with what you draw in the slots: also lists and tables without end tags, or blocks in a `<p>`. A protected part in an `<svg>`, an `<rp>` or a second open `<details>` of a group is refused, because browsers never show it. `html-copied` refuses a page with so many open text tags that browsers would make it many times larger.
+- **No protected slot where a behaviour puts something else,** such as in a typewriter, a countdown or a video facade (`protected-slot-replaced`).
+- **No slot in an element that it ends** (`slot-misplaced`), such as one that draws a button and stands deeper in a `<button>`. What comes after it would fall out of the page.
+- **Addresses in behaviours follow your rules for links and media:** the sound of `audio` and `tour`, the image of `hover-swap`, the video of `video-facade` and the address of `share`. They count in your limits, and are in `media`, `videos` and `links`. Any other behaviour value may not hold an address (`behaviour-value-address`).
+- **Addresses are judged as a browser reads them.** `https:/x.nl`, `/\x.nl` and `ht<tab>tps://x.nl` all lead to x.nl, and passed as something else. Your own rules get the full address, and it is written in full. This holds for links, media, CSS, SVG paint and Markdown, where `checkMarkdownLinks()` now also finds reference links and links in HTML.
+- **`image-set()` takes only addresses, types and gradients,** so no `var()`: that could load an image from anywhere.
+- **CSS counters stay between -100 and 100** (`counter-value`) and draw digits or bullets, no letters, so a page can't draw an amount, a phone number or a word that is not in its text. `list-style: upper-alpha` still works.
+- `mix-blend-mode` on the page's root is refused with `scoped-css`, because it changes what you draw inside it.
+- An edit can't make a page longer than a million characters.
 
 ### Better
 
@@ -18,12 +32,29 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **Contrast with `color-mix()`,** `lab()`, `lch()`, `hwb()` and `color()` is measured. It was skipped.
 - **No contrast message over a `backdrop-filter` that changes colours,** such as white text on glass that `brightness(.2)` makes dark.
 - The message says which CSS rule decided the colour, and which one lost from it.
+- **`checkPage()`** in `pagebyagent/render` is the check that the design tools use, for apps that also save pages in another way. It takes the slots and styles you draw with.
+- **`onePiece()`** in `pagebyagent/sanitize` makes one closed piece of HTML, for apps that join the `parts` of a page with their own elements.
+- **`renderInput` in the adapter** gives the shared CSS, theme and language that you draw pages with, so the check and the preview in the chat see the page that your visitors see.
+- **All text for review.** `text` stopped at `html.maxText` without saying so. Now it is whole, with what a copy button copies and the numbers of a list. `searchText` is the first part of it, for search.
+- **Your own behaviours** can say in `holds` which values are words or an address, and in `replaces` where they put something in the place of what the page wrote. The same checks then apply as for the built-in ones.
+- **Pages made to be slow are not.** 300 KB of tags that never close took up to 50 seconds, and now a third of a second. Small pages with many variables, screen sizes or layers took up to a minute, and now a few seconds at most.
+- The design guide writes your own prefix in the text about behaviours, and leaves out players for files that you don't take.
 
 ### Fixed
 
+- **A page can't end the elements around it.** With an `<li>` in a `<div>` in an `<li>`, and other HTML that a browser nests in its own way, one end tag was left over. It closed the page's root or an element of your site, so what came after it moved or got lost, and the check looked at another page than your visitors got. The output of `sanitizeHtml()` and `renderPage()` is one closed piece now.
+- In a shadow root, a page can no longer show the elements that hold the CSS. `:first-child { display: block }` drew their text, or laid one of them over the page.
 - In a shadow root `body a { … }` and `html a { … }` weighed as much as a class, so `body a { color: inherit }` won from `.button { color: #fff }`. They weigh what they do on an ordinary page now. `body { … }` on its own still goes before your base styles.
 - `links.resolve` is asked once for each link. On preview and publish it was asked twice about links to a place on the page, so a resolver that counts went wrong.
 - The check on readable pages reads your `baseCss` and `themeVars` as the browser does, and not as if they were the page's CSS.
+- `<` and `<=` in media and container queries work. They were written as an escape, so the rules inside never applied.
+- `data-b-count-up` keeps the notation of the page: € 12,50 became € 1,250. Bold text and links in it stay too.
+- An image address can't add rules of its own to the policy of `contentSecurityPolicy()`.
+- `fieldsSchema` also checks fields that come from `edits`, a preview or an earlier version.
+- Publishing works after more than 40 previews in a row. It was refused as if someone else had changed the page.
+- All character names show as their character, such as `&Aring;` and `&scaron;`, and `&copy=` in an address stays as it is.
+- Of two attributes with one name the first counts, as in a browser.
+- On the site: a page or site that fails no longer stops the hourly run of the directory, and the checker reads large files in one go.
 
 ### Admin MCP Standard 0.2
 
@@ -37,7 +68,19 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - Pass the colours of what you draw in `baseCss`, or a page may get a message about a part that has its own background.
 - Pages with a `mix-blend-mode` or `backdrop-filter` around a protected part are looked at more closely, also `-webkit-backdrop-filter`, for older versions of Safari. An element with `isolation: isolate` around it keeps blending inside, as in the browser, but not a filter.
 - The weight of `body a` also changes on live pages. A page that needed it to win from a class shows the class's colour now.
-- If you translate the messages yourself: `contrast-unreadable` is new, and `contrast-low` has a `because`.
+- If you translate the messages yourself: `contrast-unreadable` is new, and `contrast-low` has a `because`. Also new are `protected-slot-conditions`, `protected-slot-replaced`, `slot-misplaced`, `behaviour-value-address`, `counter-value` and `html-copied`. A bad `fill`, `stroke`, `clip-path` or `mask` in SVG gives `attr-invalid-value` instead of `attr-not-allowed`.
+- **Live pages keep rendering.** Whether a protected part shows is only checked on preview and publish. What is left out of live pages at once: addresses in behaviours that your rules refuse, a behaviour that would replace a protected slot, `image-set()` with a `var()`, values with a CSS escape, and counters above 100 or in letters (`counter(x, upper-alpha)`). A protected slot in an `<svg>`, an `<rp>` or a second open `<details>` goes to its place above or below the page, and stays when it has none.
+- Rules in a media query with `<` start to work on live pages.
+- A page that was not one closed piece is written out as a browser nests it, so without a `<td>` or `<tr>` that is in no table. Other pages keep the HTML they had.
+- Do you join the `parts` of a page yourself? Pass the result through `onePiece()`.
+- Links and buttons that can't be read are no longer in `warnings` as `contrast-low`, but in `errors` as `contrast-unreadable`. Look for both.
+- Pages that hide a part with `opacity: 0` and show it with an animation are refused when the animation is off for people who want less motion. Put the `opacity: 0` in the animation itself. A part that only shows from a certain width needs a second place for smaller screens. In a shadow root, a rule that hides one bare element next to another, such as `p + div { opacity: 0 }`, has to start with a class of the page.
+- Do you save pages without the design tools? Call `checkPage()` there.
+- Use `searchText` where you relied on `text` being short.
+- `audio` and `video-facade` only work with a rule for those files (`media.audio`, `media.video`). Without it they are not in the guide or the list of behaviours either.
+- `links.resolve` is also asked about the address of a share button.
+- `fieldsSchema` has to accept what it returns, because stored fields go through it again.
+- Two new dependencies on the server, `parse5` and `entities`. `entities` asks for Node 20.19 or newer. What an app loads grows by 80 to 90 KB compressed in all: `spec`, `sanitize` and `render` together go from about 140 to 225 KB, minified. Nothing changes in the browser.
 
 ## 0.9.0, 23 December 2026
 

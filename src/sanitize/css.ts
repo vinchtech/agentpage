@@ -3,8 +3,8 @@
 // Security guarantees:
 // - Parses via `css-tree/parser` -> plain AST -> validated/rewritten -> `css-tree/generator`.
 // - Comments, CSS escapes in names/selectors, and unknown syntax do not survive.
-// - Every `<` in generated output is escaped as `\3c ` so decoded values like `content:"\3c/style>"`
-//   can never break out of a `<style>` element.
+// - `</` and `<!` in generated output are escaped as `\3c /` and `\3c !`, so decoded values like `content:"\3c/style>"`
+//   can never break out of a `<style>` element. A `<` on its own stays: `@media (width < 48rem)` needs it.
 // - Shadow DOM mode: `:host` is allowed only on its own and may set custom properties (`--*`) only
 //   (protecting outer host `contain: paint; isolation: isolate` from `:host { contain: none !important }`).
 //   `html`, `body`, and `:root` rewrite cleanly to `.${rootClass}`. In `body a` the root keeps the weight of an
@@ -18,14 +18,19 @@
 import parse from "css-tree/parser";
 import generate from "css-tree/generator";
 import convertor from "css-tree/convertor";
+import { ident } from "css-tree/utils";
 import type { CssNode, CssNodePlain } from "css-tree";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { behaviourStateAttrs } from "../behaviours/manifest.js";
 import { SCENE_STATE_ATTRS } from "../scene/styles.js";
 import { isFontAllowed, type PageSpec } from "../spec/index.js";
+import { isUnsafeScheme, judgeMedia, readAddress } from "./address.js";
+import { all, containerCondition, maybe, mediaCondition, supportsCondition } from "./conditions.js";
 import { COVERING_PROPERTIES } from "./covered.js";
-import { HIDING_PROPERTIES, THEME_STATE, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
-import { READING_PROPERTIES, TEXT_PROPERTIES } from "./legibility.js";
+import { HIDING_PROPERTIES, THEME_STATE, type Ask, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
+import { READING_PROPERTIES } from "./legibility.js";
+import { SHOWING_PROPERTIES } from "./shown.js";
+import { ABSOLUTE_UNITS, declarations, valueText } from "./values.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
 
@@ -158,24 +163,23 @@ const ALLOWED_FUNCTIONS = words(`
 /** env() only reads the safe-area insets. */
 const SAFE_ENV_VARS = words("safe-area-inset-top safe-area-inset-right safe-area-inset-bottom safe-area-inset-left");
 const IMAGE_SET_FUNCTIONS = words("image-set -webkit-image-set");
+const IMAGE_SET_PARTS = /^(?:url|type|(?:repeating-)?(?:linear|radial|conic)-gradient)$/i;
 /** Properties where url() and image-set() may appear when urlsOnlyInImageProperties is on. */
 const IMAGE_PROPERTIES = words(`background background-image list-style list-style-image border-image border-image-source
   mask mask-image -webkit-mask -webkit-mask-image`);
 /** Properties that may point at an SVG part of the page itself: url(#gradient). */
-const SVG_REFERENCE_PROPERTIES = words("fill stroke clip-path filter");
+const SVG_REFERENCE_PROPERTIES = words("fill stroke clip-path filter mask");
 const PAGE_REFERENCE_RE = /^#[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;
-/** counter() / counters() styles that draw digits or bullets, never words. */
-const COUNTER_STYLES = words(`decimal decimal-leading-zero lower-roman upper-roman lower-alpha upper-alpha lower-latin
-  upper-latin lower-greek disc circle square none`);
-/** px per unit for absolute lengths. */
-const ABSOLUTE_UNITS: Record<string, number> = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
-
+/** counter() / counters() styles that draw digits or bullets, never words: with letters, every number is a word. */
+const COUNTER_STYLES = words("decimal decimal-leading-zero lower-roman upper-roman disc circle square none");
+const COUNTER_PROPERTIES = words("counter-reset counter-set counter-increment");
 /**
  * Scoped-CSS mode: what a rule for the page's root box may not set. The box sits between the host's own lines, so it
- * may not move, slide over them, disappear or undo its clipping (shadow-dom mode protects `:host` the same way).
+ * may not move, slide over them, disappear, undo its clipping or mix with what the host paints behind it (shadow-dom
+ * mode protects `:host` the same way). What fades, cuts or moves a protected part in it, the check on those parts sees.
  */
 const ROOT_REFUSED_RE =
-  /^(?:position|top|right|bottom|left|inset(?:-.+)?|margin(?:-.+)?|transform|translate|rotate|scale|float|order|isolation|contain|overflow(?:-[xy])?|animation(?:-.+)?|zoom)$/;
+  /^(?:position|top|right|bottom|left|inset(?:-.+)?|margin(?:-.+)?|transform|translate|rotate|scale|float|order|isolation|mix-blend-mode|contain|overflow(?:-[xy])?|animation(?:-.+)?|zoom)$/;
 
 const NO_VAR_PROPERTIES = words(`content quotes position z-index cursor filter backdrop-filter -webkit-backdrop-filter clip-path
   display visibility pointer-events writing-mode list-style list-style-type text-overflow`);
@@ -218,9 +222,13 @@ const SYSTEM_FONT_FAMILIES = new Set([
 ]);
 const GENERIC_FONT_FAMILIES = words("serif sans-serif monospace cursive fantasy system-ui ui-sans-serif ui-serif ui-monospace ui-rounded math emoji fangsong inherit initial unset revert");
 
+/** No character takes less than a byte, so text that is far too long is not encoded first. */
+export const isOverBytes = (text: string, max: number): boolean => text.length > max || new TextEncoder().encode(text).length > max;
+
 const hasEscape = (v: unknown): boolean => typeof v === "string" && v.includes("\\");
 
-const escCssOutput = (css: string): string => css.replace(/</g, String.raw`\3c `);
+/** CSS for inside a `<style>` element: what could end the element there is escaped. */
+export const escStyleText = (css: string): string => css.replace(/<(?=[/!])/g, String.raw`\3c `);
 
 function locOf(node: PlainNode | null | undefined): { line: number; column: number } {
   const loc = node?.loc as { start?: { line?: number; column?: number } } | undefined;
@@ -405,11 +413,12 @@ function validateUrl<TContext>(urlStr: string, node: PlainNode, s: SanitizerCtx<
     return null;
   }
   if (PAGE_REFERENCE_RE.test(trimmed)) return trimmed;
-  if (/^(?:javascript|vbscript|data):/i.test(trimmed)) {
+  const address = readAddress(trimmed);
+  if (address && isUnsafeScheme(address.url)) {
     s.err(node, "url-not-allowed", { url: trimmed.slice(0, 40), reason: "unsafe scheme" });
     return null;
   }
-  const res = s.spec.media.images.validateSrc(trimmed, s.ctx);
+  const res = judgeMedia(s.spec.media.images, trimmed, s.ctx);
   if (!res.ok) {
     s.err(node, "url-not-allowed", { url: trimmed.slice(0, 80), reason: res.reason ?? "not an allowed media URL" });
     return null;
@@ -542,6 +551,11 @@ function checkValueNodes<TContext>(
       s.err(n, "css-invalid-value", { prop });
       return false;
     }
+    // Nobody needs one in a word, and it hides from a reader what the word says.
+    if (hasEscape(n.type === "Dimension" ? n.unit : n.type === "Hash" ? n.value : n.name)) {
+      s.err(n, "css-escape-not-allowed", { where: "values, except between quotes" });
+      return false;
+    }
     if (n.type === "String") {
       if (!opts.allowString) {
         s.err(n, "string-not-allowed", { prop });
@@ -579,7 +593,7 @@ function checkValueNodes<TContext>(
     }
     if (n.type === "Function") {
       const fn = String(n.name ?? "").toLowerCase();
-      if (hasEscape(fn) || !ALLOWED_FUNCTIONS.has(fn) || s.refusedFunctions.has(fn)) {
+      if (!ALLOWED_FUNCTIONS.has(fn) || s.refusedFunctions.has(fn)) {
         s.err(n, "function-not-allowed", { name: fn });
         return false;
       }
@@ -599,12 +613,16 @@ function checkValueNodes<TContext>(
           s.err(n, "url-not-allowed", { url: "", reason: "urls are not allowed here" });
           return false;
         }
-        // image-set("a.png" 1x, url(b.png) 2x): a string here is a URL, so it goes through the same check.
+        // image-set("a.png" 1x, url(b.png) 2x): a string here is an address, so it goes through the same check. var() and
+        // the like could bring one in from a place where it was only text.
         for (const c of listChildren(n)) {
           if (c.type === "String") {
             const resolved = validateUrl(String(c.value ?? ""), c, s);
             if (resolved === null) return false;
             c.value = resolved;
+          } else if (c.type === "Function" && !IMAGE_SET_PARTS.test(String(c.name))) {
+            s.err(c, "url-not-allowed", { url: `${String(c.name)}()`, reason: `write the address itself in ${fn}()` });
+            return false;
           } else if (!checkValueNodes(decl, prop, [c], { ...opts, allowString: false }, s)) return false;
         }
         continue;
@@ -734,6 +752,13 @@ function cleanDeclaration<TContext>(
 
   const firstToken = tokens.find((c) => c.type !== "WhiteSpace");
   const firstIdent = firstToken?.type === "Identifier" ? String(firstToken.name ?? "").toLowerCase() : "";
+
+  // A counter may count, but not draw an amount or a phone number that is not in the page's text.
+  const counts = (t: PlainNode) => t.type === "WhiteSpace" || t.type === "Identifier" || (t.type === "Number" && Number.isInteger(Number(t.value)) && Math.abs(Number(t.value)) <= DEFAULTS.counterValue);
+  if (COUNTER_PROPERTIES.has(prop) && !tokens.every(counts)) {
+    s.err(decl, "counter-value", { prop, max: DEFAULTS.counterValue });
+    return false;
+  }
 
   if (opts.rootOnly && prop === "display" && tokens.some((t) => t.type !== "WhiteSpace" && (t.type !== "Identifier" || /^(?:none|contents)$/i.test(String(t.name ?? ""))))) {
     s.err(decl, "root-property", { prop: "display: none, contents or var()" });
@@ -1369,49 +1394,10 @@ function cleanNodeList<TContext>(nodes: PlainNode[], depth: number, s: Sanitizer
   return out;
 }
 
-/** What `findHidden`, `findCovered` and `findHardToRead` look at. */
-const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...READING_PROPERTIES]);
+/** What `findHidden`, `findUnseen`, `findCovered` and `findHardToRead` look at. */
+const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...SHOWING_PROPERTIES, ...READING_PROPERTIES]);
 /** Pseudo-classes that follow from the HTML alone. */
 const STRUCTURAL_RE = /^(?:not|is|where|empty|(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
-
-/** The numbers and words of a value, functions included. */
-function styleValue(nodes: readonly PlainNode[], into: StyleValue = { numbers: [], words: [], scales: [] }): StyleValue {
-  for (const n of nodes) {
-    if (n.type === "Identifier" || n.type === "Function") into.words.push(n.type === "Function" ? String(n.name).toLowerCase() : String(n.name));
-    if (n.type === "Hash") into.words.push(`#${String(n.value)}`);
-    if (n.type === "Number") into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: Number.parseFloat(String(n.value)) === 0 ? "px" : "" });
-    else if (n.type === "Percentage") into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: "%" });
-    else if (n.type === "Dimension") {
-      const unit = String(n.unit).toLowerCase();
-      const value = Number.parseFloat(String(n.value));
-      into.numbers.push(unit in ABSOLUTE_UNITS ? { value: Math.round(value * ABSOLUTE_UNITS[unit]! * 1000) / 1000, unit: "px" } : { value, unit });
-    } else if (n.type === "Function") {
-      const inner = styleValue(listChildren(n));
-      if (/^scale/i.test(String(n.name))) into.scales.push(...inner.numbers.map((x) => (x.unit === "%" ? x.value / 100 : x.value)));
-      into.numbers.push(...inner.numbers);
-      into.words.push(...inner.words);
-      into.scales.push(...inner.scales);
-    }
-  }
-  return into;
-}
-
-function hidingDeclarations(written: readonly PlainNode[]): Map<string, StyleValue> {
-  const out = new Map<string, StyleValue>();
-  for (const d of written) {
-    const prop = String(d.property ?? "");
-    if (d.type !== "Declaration" || !(OUTLINE_PROPERTIES.has(prop) || prop.startsWith("--"))) continue;
-    const value = styleValue(listChildren(d.value as PlainNode | undefined));
-    if (prop.startsWith("--") || TEXT_PROPERTIES.has(prop)) value.text = generate(convertor.fromPlainObject(structuredClone(d.value) as CssNodePlain) as CssNode).trim();
-    // The first length in `font` is its size; the names after it say nothing here.
-    if (prop === "font") {
-      const weight = /(?:^|\s)(bold|[1-9]00)\s/.exec(value.text ?? "")?.[1];
-      out.set("font-weight", { numbers: [], words: [], scales: [], text: weight ?? "normal" });
-      out.set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [], ...(value.text?.includes("(") ? { text: "calc()" } : {}) });
-    } else out.set(prop, value);
-  }
-  return out;
-}
 
 /** Whether this tests the theme on the page's root, itself or in a `:not()`. */
 function themeTest(n: PlainNode): Omit<ThemeTest, "part"> | null {
@@ -1427,6 +1413,25 @@ function themeTest(n: PlainNode): Omit<ThemeTest, "part"> | null {
   return n.matcher === "=" ? { is: String(value?.value ?? value?.name ?? ""), not: false } : null;
 }
 
+/** What this asks of an element besides its names. */
+function asksOf(n: PlainNode): Ask[] {
+  const name = String(n.name ?? "").toLowerCase();
+  if (n.type === "AttributeSelector" && !n.flags) {
+    const value = n.value as PlainNode | null | undefined;
+    return [{ attribute: String((n.name as PlainNode | undefined)?.name ?? "").toLowerCase(), ...(n.matcher ? { matcher: String(n.matcher) } : {}), value: String(value?.value ?? value?.name ?? "") }];
+  }
+  const place = /^(?:(first|last|only)|nth(-last)?)-(child|of-type)$/.exec(name);
+  if (place) {
+    const [, end, last, kind] = place;
+    const ofType = kind === "of-type";
+    if (end) return (end === "only" ? [false, true] : [end === "last"]).map((fromEnd) => ({ step: 0, offset: 1, fromEnd, ofType }));
+    const nth = listChildren(n)[0] as (PlainNode & { nth?: PlainNode; selector?: unknown }) | undefined;
+    const word = String(nth?.nth?.name ?? "").toLowerCase();
+    if (nth?.nth && !nth.selector) return [{ step: word ? 2 : Number(nth.nth.a ?? 0), offset: word ? (word === "odd" ? 1 : 0) : Number(nth.nth.b ?? 0), fromEnd: Boolean(last), ofType }];
+  }
+  return [{ state: n.type === "PseudoClassSelector" && listChildren(n).length === 0 ? name : valueText(n) }];
+}
+
 /** `:host` is the element around the root: what the root itself has always wins from it, whatever the weights. */
 const AROUND_ROOT = 1e-20;
 
@@ -1439,15 +1444,16 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
   const themes: ThemeTest[] = [];
   let pseudo: StyleRule["pseudo"];
   let specificity = 0;
-  let test: ReturnType<typeof selectorTest>;
   let theme: ReturnType<typeof themeTest>;
   for (const n of listChildren(sel)) {
     const part = parts[parts.length - 1]!;
-    const name = String(n.name ?? "");
+    const name = ident.decode(String(n.name ?? ""));
+    const test = n.type === "PseudoClassSelector" ? selectorTest(n) : null;
+    const ask = () => (part.asks ??= []).push(...(test ? [{ not: test.not, any: test.any }] : asksOf(n)));
     if (n.type === "Combinator") parts.push({ combinator: name as SelectorPart["combinator"], ids: [], classes: [] });
     else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name.toLowerCase()))) {
       const which = name.toLowerCase();
-      if (which !== "before" && which !== "after") return null;
+      if (which !== "before" && which !== "after" && which !== "first-line" && which !== "first-letter") return null;
       pseudo = which;
     }
     else if (n.type === "TypeSelector") {
@@ -1463,51 +1469,55 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
       specificity += 100;
     } else if ((theme = themeTest(n))) {
       themes.push({ part: parts.length - 1, ...theme });
+      ask();
       state = true;
       states.push(THEME_STATE);
       dynamic ||= !theme.not;
       specificity += 100;
-    } else if (n.type === "PseudoClassSelector" && ["is", "where", "not", "link"].includes(name.toLowerCase()) && (test = selectorTest(n))) {
-      (part.tests ??= []).push(test);
+    } else if (test?.plain) {
+      (part.tests ??= []).push({ not: test.not, any: test.any });
       specificity += test.specificity;
     } else {
       // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
       if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
+        ask();
         state = true;
         states.push(n.type === "PseudoClassSelector" ? name.toLowerCase() : "[");
         if (n.type !== "PseudoClassSelector" || !STRUCTURAL_RE.test(name.toLowerCase())) dynamic = true;
       }
       else {
-        host = true;
+        host = part.host = true;
         // `:host(…)`: only when that element also matches what is in it.
         for (const inner of listChildren(n).flatMap((arg) => (arg.type === "Selector" ? listChildren(arg) : [arg]))) {
           const on = themeTest(inner);
+          (part.asks ??= []).push(...(on ? asksOf(inner) : [{ state: valueText(inner) }]));
           if (on) themes.push({ part: -1, ...on });
           states.push(on ? THEME_STATE : "host");
           state = dynamic = true;
         }
       }
-      specificity += 100;
+      specificity += test?.specificity ?? 100;
     }
   }
-  const alone = host && parts.length === 1;
-  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: alone, ...(pseudo ? { pseudo } : {}), specificity: alone ? specificity * AROUND_ROOT : specificity };
+  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
 }
 
 /** Above every other weight. Only the host's own styles have it: it is taken out of a page's CSS. */
 const IMPORTANT = 1e15;
-/** More alternatives than this in one :is() or :not() are not looked into. */
+/** More alternatives than this in one :is() or :not(), or parts in one of them, are a question of their own for the checks that only read names. */
 const MAX_ALTERNATIVES = 20;
 
-/** `:is()`, `:where()`, `:not()` and `:link` with names only inside; null when it also depends on a state. */
-function selectorTest(n: PlainNode): (SelectorTest & { specificity: number }) | null {
+/** `:is()`, `:where()`, `:not()` and `:link`; `plain` with only names inside. Null when one of them is for another place. */
+function selectorTest(n: PlainNode): (SelectorTest & { plain: boolean; specificity: number }) | null {
   const name = String(n.name ?? "").toLowerCase();
-  if (name === "link") return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], specificity: 100 };
-  const written = listChildren(n).flatMap((arg) => (arg.type === "SelectorList" ? listChildren(arg) : [arg]));
-  if (written.length === 0 || written.length > MAX_ALTERNATIVES) return null;
-  const inner = written.map(selectorOutline);
-  if (!inner.every((s) => s !== null && !s.state && !s.host && !s.pseudo)) return null;
-  return { not: name === "not", any: inner.map((s) => s!.parts), specificity: name === "where" ? 0 : Math.max(...inner.map((s) => s!.specificity)) };
+  if (name === "link") return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], plain: true, specificity: 100 };
+  if (name !== "is" && name !== "where" && name !== "not") return null;
+  const inner = listChildren(n).flatMap((arg) => (arg.type === "SelectorList" ? listChildren(arg) : [arg])).map(selectorOutline);
+  if (inner.length === 0 || !inner.every((s) => s !== null && !s.pseudo)) return null;
+  return {
+    not: name === "not", any: inner.map((s) => s!.parts), plain: inner.length <= MAX_ALTERNATIVES && inner.every((s) => !s!.state && s!.parts.length <= MAX_ALTERNATIVES),
+    specificity: name === "where" ? 0 : Math.max(...inner.map((s) => s!.specificity)),
+  };
 }
 
 /** A selector as it was written, before it was rewritten; the start of a long one. */
@@ -1518,29 +1528,31 @@ function writtenAt(sel: PlainNode, source: string): string {
 }
 
 /** The checked rules that can hide something, with the place they were written. */
-function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOutline = noOutline(), at: Pick<StyleRule, "screen" | "print" | "dark" | "starting" | "layer"> = { screen: false, print: false, dark: false }): StyleOutline {
+function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOutline = noOutline(), at: Pick<StyleRule, "screen" | "print" | "dark" | "starting" | "layer" | "when" | "boxes"> = { screen: false, print: false, dark: false, when: true }): StyleOutline {
   for (const node of nodes) {
     const block = node.block as PlainNode | undefined;
     if (node.type === "Rule") {
-      const all = listChildren(block);
       for (const important of [false, true]) {
-        const declarations = hidingDeclarations(all.filter((d) => Boolean(d.important) === important));
-        if (declarations.size === 0) continue;
+        const { known, recent } = declarations(listChildren(block).filter((d) => Boolean(d.important) === important), OUTLINE_PROPERTIES);
+        if (known.size + recent.size === 0) continue;
         for (const sel of listChildren(node.prelude as PlainNode)) {
           const parsed = selectorOutline(sel);
-          if (parsed) out.rules.push({ ...parsed, ...at, declarations, line: locOf(sel).line, selector: writtenAt(sel, source), specificity: parsed.specificity + (important ? IMPORTANT * (parsed.host ? AROUND_ROOT : 1) : 0) });
+          if (!parsed) continue;
+          const rule = { ...parsed, ...at, line: locOf(sel).line, selector: writtenAt(sel, source), specificity: (parsed.specificity + (important ? IMPORTANT : 0)) * (parsed.host ? AROUND_ROOT : 1) };
+          if (known.size) out.rules.push({ ...rule, declarations: known });
+          if (recent.size) out.rules.push({ ...rule, declarations: recent, recent: true });
         }
       }
     } else if (node.type === "Atrule") {
       const name = String(node.name ?? "").toLowerCase();
       if (name === "keyframes") {
         const name = String(listChildren(node.prelude as PlainNode)[0]?.name ?? "");
-        const props = new Set(listChildren(block).flatMap((frame) => [...hidingDeclarations(listChildren(frame.block as PlainNode | undefined)).keys()]));
-        out.keyframes.set(name, props);
-        out.frames.set(name, listChildren(block).map((frame) => ({
+        const frames = listChildren(block).map((frame) => ({
           last: listChildren(frame.prelude as PlainNode).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
-          declarations: hidingDeclarations(listChildren(frame.block as PlainNode | undefined)),
-        })));
+          declarations: declarations(listChildren(frame.block as PlainNode | undefined), OUTLINE_PROPERTIES).known,
+        }));
+        out.keyframes.set(name, new Set(frames.flatMap((f) => [...f.declarations.keys()])));
+        out.frames.set(name, frames);
         continue;
       }
       if (name === "layer") {
@@ -1555,10 +1567,13 @@ function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOut
         styleOutline(listChildren(block), source, out, { ...at, starting: true });
         continue;
       }
-      const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(node.prelude) as CssNodePlain) as CssNode) : "";
+      const prelude = node.prelude as PlainNode | undefined;
+      const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(prelude) as CssNodePlain) as CssNode) : "";
       const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
       const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
-      styleOutline(listChildren(block), source, out, { ...at, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
+      const when = all(at.when, name === "media" ? mediaCondition(prelude) : name === "supports" ? supportsCondition(prelude) : true);
+      const boxes = name === "container" ? { boxes: [...(at.boxes ?? []), containerCondition(prelude)] } : {};
+      styleOutline(listChildren(block), source, out, { ...at, ...boxes, when, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
     }
   }
   return out;
@@ -1585,16 +1600,18 @@ export function hostOutline(css: string, isolation: PageSpec["isolation"]): Styl
     if (isolation !== "scoped-css") return [];
     if (head!.classes.length || head!.ids.length || head!.tests || (next && next.combinator !== " ")) return [r];
     const states = r.states.filter((s) => s !== "root");
-    const known = { states, state: states.length > 0, dynamic: states.length > 0 && r.dynamic };
+    const asked = (head!.asks ?? []).filter((a) => !("state" in a && a.state === "root")).map((a) => maybe(`html ${JSON.stringify(a)}`));
+    const known = { states, state: states.length > 0, dynamic: states.length > 0 && r.dynamic, when: all(r.when, ...asked) };
     if (!next) return [{ ...r, ...known, host: true, specificity: r.specificity * AROUND_ROOT - (head!.tag === "body" ? 0 : 1) }];
     return place({ ...r, ...known, parts: r.parts.slice(1), ...(r.themes ? { themes: r.themes.map((t) => ({ ...t, part: Math.max(-1, t.part - 1) })) } : {}) });
   };
   return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })) };
 }
 
-/** What a checked `style` attribute sets, for `findHidden`. */
-export function inlineOutline(style: string): Map<string, StyleValue> {
-  return hidingDeclarations(listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" })) as PlainNode));
+/** What a checked `style` attribute sets, for the same checks; with `recent` the values that only some browsers take. */
+export function inlineOutline(style: string, recent = false): Map<string, StyleValue> {
+  const set = declarations(listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" })) as PlainNode), OUTLINE_PROPERTIES);
+  return recent ? set.recent : set.known;
 }
 
 /** The fixed rules above, for the design guide: what it documents is what is checked. */
@@ -1625,8 +1642,7 @@ export function sanitizeCss<TContext = Record<string, unknown>>(
     return { css: "", errors: [], warnings: [], media: [], usedFonts: [], outline: noOutline() };
   }
 
-  const byteLen = new TextEncoder().encode(raw).length;
-  if (byteLen > spec.css.maxBytes) {
+  if (isOverBytes(raw, spec.css.maxBytes)) {
     s.err(null, "css-too-large", { max: spec.css.maxBytes });
     return {
       css: "",
@@ -1683,8 +1699,14 @@ export function sanitizeCss<TContext = Record<string, unknown>>(
     out = "";
   }
 
+  // In a shadow root the elements with the site's and the page's CSS stand beside the page: a rule without a name in it
+  // can find them, and would draw their text, or a layer over the page.
+  const showsStyles = spec.isolation === "shadow-dom" && outline.rules.some(({ parts, pseudo, declarations }) => {
+    const { tag, ids, classes } = parts.at(-1)!;
+    return !pseudo && !tag && ids.length + classes.length === 0 && declarations.has("display") && declarations.get("display")!.words[0] !== "none";
+  });
   return {
-    css: escCssOutput(out),
+    css: escStyleText(out) + (showsStyles ? "link,script,style{display:none!important}" : ""),
     errors: formatIssues(s.errors, options.formatter),
     warnings: formatIssues(s.warnings, options.formatter),
     media: s.media,
@@ -1723,10 +1745,28 @@ export function sanitizeInlineStyle<TContext = Record<string, unknown>>(
     }
   }
   return {
-    css: escCssOutput(out),
+    css: escStyleText(out),
     errors: formatIssues(s.errors, options.formatter),
     warnings: formatIssues(s.warnings, options.formatter),
     media: s.media,
     usedFonts: s.usedFonts,
   };
+}
+
+/**
+ * The value of an SVG attribute that browsers read as CSS, such as `mask="url(#m)"` or `fill="var(--ink)"`: checked and
+ * written like CSS, with only parts of the page itself behind url(). Null when it is not allowed.
+ */
+export function sanitizeSvgValue<TContext = Record<string, unknown>>(name: string, value: string, spec: PageSpec<TContext>, context: TContext): string | null {
+  // A word, a number or a hex colour.
+  if (/^[\w\s#.,%+-]*$/.test(value)) return value;
+  if (hasEscape(value)) return null;
+  const s = makeCtx(spec, context, spec.rootClass);
+  try {
+    const ast = convertor.toPlainObject(parse(value, { context: "value" })) as PlainNode;
+    if (!checkValueNodes(ast, name, listChildren(ast), { allowUrl: false, allowString: false, allowVar: true, targetsProtectedSlot: false }, s)) return null;
+    return escStyleText(generate(convertor.fromPlainObject(ast) as CssNode));
+  } catch {
+    return null;
+  }
 }

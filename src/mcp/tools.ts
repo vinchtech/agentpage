@@ -7,8 +7,8 @@
 import { z } from "zod";
 import { applyDesignEdits, mergeHead, PageHeadEditSchema, DesignEditsSchema, type DesignDraft, type DesignEdits } from "../edits/index.js";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter } from "../i18n/index.js";
-import { renderPage, type RenderPageOptions, type RenderPageResult } from "../render/index.js";
-import { isFontAllowed, type PageSpec } from "../spec/index.js";
+import { checkPage, type PageCheck, type RenderPageInput, type RenderPageOptions, type RenderPageResult } from "../render/index.js";
+import type { PageSpec } from "../spec/index.js";
 import { DISCLOSURE_VALUES, type Disclosure } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown, type DesignGuideOptions } from "./guide.js";
 import { resolveToolNames, type DesignToolNames } from "./names.js";
@@ -148,6 +148,20 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   ): Promise<{ images: readonly DesignImageEntry[]; nextCursor?: string }> | { images: readonly DesignImageEntry[]; nextCursor?: string };
   /** Render options (slot resolver, icons, fonts, base CSS) for previews and publishing. */
   renderOptions?(ctx: TContext): Omit<RenderPageOptions<TContext>, "context">;
+  /**
+   * What your site draws the page with besides the design itself: CSS shared by its pages, theme values, light or dark,
+   * and its language. Without it, the check and the preview in the chat see another page than your visitors.
+   */
+  renderInput?(ctx: TContext): Pick<RenderPageInput, "sharedCss" | "themeVars" | "theme" | "lang">;
+}
+
+/** A design as the site draws it: for the check and for the preview in the chat. */
+export function pageInput<TContext, TCaller, TFields extends DesignFields>(
+  adapter: DesignHostAdapter<TContext, TCaller, TFields>,
+  { html, css, fonts, head, disclosure }: DesignDraft<TFields>,
+  ctx: TContext,
+): RenderPageInput {
+  return { ...adapter.renderInput?.(ctx), html, css, ...(fonts ? { fonts } : {}), ...(head ? { head } : {}), ...(disclosure ? { disclosure } : {}) };
 }
 
 export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>> {
@@ -163,7 +177,10 @@ export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>>
   noun?: string;
   /** Options passed to `buildDesignGuide`. */
   guide?: Omit<DesignGuideOptions<TContext>, "toolNames" | "toolPrefix" | "targetField" | "context">;
-  /** Schema for host `fields` (default: any JSON object). */
+  /**
+   * Schema for host `fields` (default: any JSON object). Everything that is saved goes through it, also fields changed
+   * with edits or brought back from an earlier version, so it has to accept its own output.
+   */
   fieldsSchema?: z.ZodTypeAny;
   /** Locale formatter for diagnostics. */
   formatter?: IssueFormatter;
@@ -236,10 +253,11 @@ const DESTRUCTIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: tru
 const MAX_VERSIONS = 50;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
-function zodErrors(error: z.ZodError): Record<string, string> {
+function zodErrors(error: z.ZodError, field?: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const issue of error.issues) {
-    const key = issue.path.length ? issue.path.join(".") : "_";
+    const path = field ? [field, ...issue.path] : issue.path;
+    const key = path.length ? path.join(".") : "_";
     if (!(key in out)) out[key] = issue.message;
   }
   return out;
@@ -253,13 +271,11 @@ function invalid(errors: Record<string, string>, extra: Record<string, unknown> 
   return { status: "invalid", errors, ...extra };
 }
 
-interface ValidationOutcome {
-  rendered: RenderPageResult;
-  htmlErrors: Issue[];
-  cssErrors: Issue[];
-  fontErrors: Issue[];
+interface ValidationOutcome<TFields extends DesignFields> {
+  /** The design to save: its fields as the host's schema reads them. */
+  draft: DesignDraft<TFields>;
+  rendered: PageCheck;
   fieldErrors: Record<string, string>;
-  warnings: Issue[];
   ok: boolean;
 }
 
@@ -374,57 +390,33 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     return { ok: true, ctx: res.context };
   }
 
-  async function validate(draft: DesignDraft<TFields>, ctx: TContext): Promise<ValidationOutcome> {
-    const renderOpts = adapter.renderOptions?.(ctx) ?? {};
-    const rendered = await renderPage(
-      spec,
-      { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.head ? { head: draft.head } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) },
-      { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false },
-    );
-    const htmlErrors = rendered.htmlErrors;
-    const cssErrors = rendered.cssErrors;
-    const fontErrors: Issue[] = [];
-    const fonts = draft.fonts ?? [];
-    fonts.forEach((family, i) => {
-      if (!isFontAllowed(spec, family)) {
-        fontErrors.push(createIssue("font-not-allowed", 0, i + 1, `Font family "{family}" is not in the allowed font catalogue.`, { family }));
-      }
-    });
-    if (new Set(fonts.map((f) => f.toLowerCase())).size > spec.fonts.maxFonts) {
-      fontErrors.push(createIssue("font-too-many", 0, 0, "At most {max} font families per page.", { max: spec.fonts.maxFonts }));
-    }
-    const fieldErrors = adapter.validateFields ? await adapter.validateFields(draft.fields, ctx) : {};
-    const formattedFonts = formatIssues(fontErrors, fmt);
-    return {
-      rendered,
-      htmlErrors,
-      cssErrors,
-      fontErrors: formattedFonts,
-      fieldErrors,
-      warnings: rendered.warnings,
-      ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0 && rendered.headErrors.length === 0,
-    };
+  async function validate(written: DesignDraft<TFields>, ctx: TContext): Promise<ValidationOutcome<TFields>> {
+    const fields = written.fields === undefined ? undefined : options.fieldsSchema?.safeParse(written.fields);
+    const draft = fields?.success ? { ...written, fields: fields.data as TFields } : written;
+    const rendered = await checkPage(spec, pageInput(adapter, draft, ctx), { ...adapter.renderOptions?.(ctx), context: ctx, formatter: fmt });
+    const fieldErrors = fields?.error ? zodErrors(fields.error, "fields") : ((await adapter.validateFields?.(draft.fields, ctx)) ?? {});
+    return { draft, rendered, fieldErrors, ok: rendered.ok && Object.keys(fieldErrors).length === 0 };
   }
 
-  function invalidDesign(v: ValidationOutcome): DesignToolResult {
-    const errors: Record<string, string> = { ...v.fieldErrors };
-    if (v.htmlErrors.length) errors.html = `${v.htmlErrors.length} problem(s) in the HTML: see html_errors.`;
-    if (v.cssErrors.length) errors.css = `${v.cssErrors.length} problem(s) in the CSS: see css_errors.`;
-    if (v.rendered.headErrors.length) errors.head = v.rendered.headErrors.map((e) => e.message).join(" ");
-    if (v.fontErrors.length) errors.fonts = v.fontErrors.map((e) => e.message).join(" ");
+  function invalidDesign({ rendered, fieldErrors }: ValidationOutcome<TFields>): DesignToolResult {
+    const { htmlErrors, cssErrors, headErrors, fontErrors, warnings } = rendered;
+    const errors: Record<string, string> = { ...fieldErrors };
+    if (htmlErrors.length) errors.html = `${htmlErrors.length} problem(s) in the HTML: see html_errors.`;
+    if (cssErrors.length) errors.css = `${cssErrors.length} problem(s) in the CSS: see css_errors.`;
+    if (headErrors.length) errors.head = headErrors.map((e) => e.message).join(" ");
+    if (fontErrors.length) errors.fonts = fontErrors.map((e) => e.message).join(" ");
     return invalid(errors, {
-      ...(v.htmlErrors.length ? { html_errors: v.htmlErrors } : {}),
-      ...(v.cssErrors.length ? { css_errors: v.cssErrors } : {}),
-      ...(v.warnings.length ? { warnings: v.warnings } : {}),
+      ...(htmlErrors.length ? { html_errors: htmlErrors } : {}),
+      ...(cssErrors.length ? { css_errors: cssErrors } : {}),
+      ...(warnings.length ? { warnings } : {}),
     });
   }
 
-  function summary(v: ValidationOutcome, resolved: Extract<Resolved, { ok: true }>): Record<string, unknown> {
-    const r = v.rendered;
+  function summary(r: RenderPageResult, resolved: Extract<Resolved, { ok: true }>): Record<string, unknown> {
     const dropped = resolved.droppedDisclosure;
     const warnings = dropped
-      ? [...v.warnings, ...formatIssues([createIssue("disclosure-dropped", 0, 0, enMessage("disclosure-dropped", { value: dropped }), { value: dropped })], fmt)]
-      : v.warnings;
+      ? [...r.warnings, ...formatIssues([createIssue("disclosure-dropped", 0, 0, enMessage("disclosure-dropped", { value: dropped }), { value: dropped })], fmt)]
+      : r.warnings;
     return {
       ...(warnings.length ? { warnings } : {}),
       ...(resolved.draft.disclosure ? { disclosure: resolved.draft.disclosure } : {}),
@@ -682,14 +674,14 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
       const basedOn = r.basedOn ?? (r.source === "full" || r.source === "from_version" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
-      const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
+      const saved = await adapter.savePreview(target, v.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
       return {
         status: "ok",
         preview_id: saved.id,
         preview_url: saved.url,
         ...(saved.expiresAt ? { expires_at: saved.expiresAt } : {}),
         next: `Show preview_url to the person. To publish: ${names.publish} with from_preview: "${saved.id}". To change: ${names.preview} with from_preview: "${saved.id}" + edits.`,
-        ...summary(v, r),
+        ...summary(v.rendered, r),
       };
     },
   });
@@ -726,13 +718,13 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
       if (adapter.beforePublish) {
-        const mod = await adapter.beforePublish(r.draft, v.rendered, c.ctx, info);
+        const mod = await adapter.beforePublish(v.draft, v.rendered, c.ctx, info);
         if (!mod.ok) return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
         // A review can take a while.
         const late = await newer();
         if (late) return late;
       }
-      const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(r.basedOn ? { basedOn: r.basedOn } : {}) });
+      const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(r.basedOn ? { basedOn: r.basedOn } : {}) });
       if (previewId && adapter.markPreviewPublished) {
         // Only redirect previews of this target.
         const prv = r.preview ?? (await adapter.getPreview(previewId, c.ctx));
@@ -743,7 +735,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         url: saved.url,
         source: r.source,
         ...(previewId ? { preview_id: previewId } : {}),
-        ...summary(v, r),
+        ...summary(v.rendered, r),
       };
     },
   });

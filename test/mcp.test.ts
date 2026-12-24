@@ -317,6 +317,26 @@ describe("createDesignMcpTools", () => {
     expect(await preview.run({ target: "missing", html: GOOD_HTML }, owner)).toEqual({ status: "not_found" });
   });
 
+  it("holds fields that come in through edits to the host's rules", async () => {
+    const { adapter, live } = memoryAdapter();
+    live.set("w1", { draft: { html: GOOD_HTML, css: GOOD_CSS, fields: { price: 10 } }, url: "u" });
+    const publish = byKey(createDesignMcpTools(spec, adapter, { fieldsSchema: z.object({ price: z.number().max(100) }).strict() }), "publish");
+    const run = (fields: Record<string, unknown>) => publish.run({ target: "w1", from_live: true, edits: { fields } }, owner);
+    expect(await run({ price: 1000 })).toMatchObject({ status: "invalid" });
+    expect(await run({ verified: true })).toMatchObject({ status: "invalid" });
+    expect(live.get("w1")!.draft.fields).toEqual({ price: 10 });
+    expect(await run({ price: 20 })).toMatchObject({ status: "ok" });
+    expect(live.get("w1")!.draft.fields).toEqual({ price: 20 });
+  });
+
+  it("checks a design with what the site draws around it", async () => {
+    const { adapter } = memoryAdapter();
+    const html = GOOD_HTML.replace("<shop-vote></shop-vote>", '<div class="away"><shop-vote></shop-vote></div>');
+    const run = (host: typeof adapter) => byKey(createDesignMcpTools(spec, host), "publish").run({ target: "w1", html, css: GOOD_CSS }, owner);
+    expect(await run({ ...adapter, renderInput: () => ({ sharedCss: ".away{display:none}" }) })).toMatchObject({ status: "invalid" });
+    expect(await run(adapter)).toMatchObject({ status: "ok" });
+  });
+
   it("blocks publishing through beforePublish moderation", async () => {
     const beforePublish = vi.fn((..._args: unknown[]) => ({ ok: false as const, reason: "Hidden text aimed at AI.", issues: [{ rule: 3 }] }));
     const { adapter, live } = memoryAdapter({ beforePublish });
@@ -629,6 +649,18 @@ describe("MCP App viewer", () => {
       const second = await run("preview", { from_preview: first.preview_id, edits: edit("Fast.", "Two.") });
       const third = await run("preview", { from_preview: second.preview_id, edits: edit("Two.", "Three.") });
       for (const p of [second, third, third]) expect(await run("publish", { from_preview: p.preview_id })).toMatchObject({ status: "ok" });
+    });
+
+    it("publishes after a long row of small edits, and still sees newer work", async () => {
+      const { run } = await start();
+      const row = async (word: string) => {
+        let last = await run("preview", { from_live: true, edits: edit("Fast.", `${word} 0.`) });
+        for (let i = 0; i < 45; i++) last = await run("preview", { from_preview: last.preview_id, edits: edit(`${word} ${i}.`, `${word} ${i + 1}.`) });
+        return last.preview_id;
+      };
+      const [mine, theirs] = [await row("Mine"), await row("Theirs")];
+      expect(await run("publish", { from_preview: mine })).toMatchObject({ status: "ok" });
+      expect(await run("publish", { from_preview: theirs })).toMatchObject({ status: "invalid" });
     });
 
     it("compares full html with the revision it started from", async () => {

@@ -19,14 +19,17 @@ Checked on 23 December 2026 with pagebyagent 0.9.0. `test/standard.test.ts` runs
 
 ## Limits of the check on hidden content
 
-pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
+pagebyagent works out from the HTML and CSS whether text (H20, a warning) or a protected part (H16, an error) is hidden, also by an element around it. It reads the HTML as a browser nests it. A protected part has to show in every state, on every screen and in every browser that the CSS asks about, and for text one of them is enough. What the site has around the page is not known, so the part also has to show with and without a rule that finds the page through it, such as `nav ~ div`. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
 
 - text under another element;
-- a protected part under a small layer, or under a layer whose size or place comes from its content, `var()` or `calc()`. Large layers, blocks pulled up over a part, and shared grid cells are refused;
+- a protected part under a small layer: one with `position: absolute` that is less than 60% of the screen wide, or a block of less than 240 pixels. What lies over a part is worked out roughly, with one line for each piece of text and 150 pixels for a picture without a height;
+- a protected part below the end of a box that cuts it off, because the content before it fills a fixed height or because it is moved down further than the content goes. A page in a shadow root stands in such a box, so there a part can still be hidden this way;
+- a protected part in something that a visitor opens, such as a tab, a drawer or the next scene of a tour. That counts as shown;
 - a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
-- sizes and places set with `var()` or `calc()`;
-- text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
+- text whose size, place or opacity comes from `var()`, and text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
+
+A page on which too much depends on states and screen sizes to tell is refused, with what to use less of.
 
 ## Limits of the check on readable pages
 

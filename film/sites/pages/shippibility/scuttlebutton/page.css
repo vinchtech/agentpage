@@ -354,6 +354,7 @@ h2 { font: 400 2.45cqw/.98 "Rakkas", serif; color: #2f1206; }
 .sea {
   position: absolute;
   z-index: 5;
+  pointer-events: none;
   left: calc(var(--hull-left) - 1cqw);
   top: var(--hull-top);
   width: calc(var(--hull) + 2cqw);

@@ -2,6 +2,7 @@
 // them, the check cleans them, and the host puts them in <head> with `renderHead()` or in its framework's own way.
 import type { PageHead } from "../edits/index.js";
 import { createIssue, enMessage, type Issue } from "../i18n/index.js";
+import { judgeMedia } from "../sanitize/address.js";
 import { withoutTrickCharacters } from "../sanitize/deceptive.js";
 import { escAttr } from "../sanitize/index.js";
 import type { PageSpec } from "../spec/index.js";
@@ -37,7 +38,7 @@ export function cleanHead<TContext>(
     else head[field] = text;
   }
   if (typeof input?.image === "string" && input.image.trim()) {
-    const res = spec.media.images.validateSrc(input.image.trim(), ctx);
+    const res = judgeMedia(spec.media.images, input.image.trim(), ctx);
     if (res.ok) head.image = res.resolvedSrc;
     else issue(errors, "head-image", { reason: res.reason ?? "this address is not allowed" });
   }

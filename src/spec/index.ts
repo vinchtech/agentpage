@@ -7,6 +7,9 @@ import {
   DEFAULT_BEHAVIOUR_PREFIX,
   behavioursInBundles,
   type BehaviourBundle,
+  type BehaviourContract,
+  type BehaviourDefinition,
+  type BehaviourValueKind,
 } from "../behaviours/manifest.js";
 
 export type IsolationMode = "shadow-dom" | "scoped-css";
@@ -83,11 +86,12 @@ export type LinkResolution =
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   policy: "https-and-anchors" | "allowlist";
   /**
-   * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above.
-   * Use it for what only your app knows: which addresses are the same place, a cap of its own, an attribute to
-   * write. It is asked once for each link, in their order, each time a page is checked or drawn: keep a count in the
-   * context of that one time. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. A link
-   * resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
+   * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above,
+   * and about the address a share button shares. Use it for what only your app knows: which addresses are the same
+   * place, a cap of its own, an attribute to write. It is asked once for each link, in their order, each time a page is
+   * checked or drawn: keep a count in the context of that one time. `href` is what the author wrote, or the full address
+   * when a browser reads something else in it (`https:/x.nl`, `/\x.nl`). Unsafe schemes never get here, and the answer is
+   * checked too. A link resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
    */
   resolve?: (href: string, ctx: TContext) => LinkResolution;
   /** Your own link rules in plain words, for the design guide: what `resolve` refuses or changes. */
@@ -191,7 +195,8 @@ export interface ScenesConfig<TContext = Record<string, unknown>> {
   files?: MediaAssetRule<TContext>;
 }
 
-export interface CustomBehaviourDef {
+/** With `holds` and `replaces` the checks know what your own behaviour shows, opens or takes away. */
+export interface CustomBehaviourDef extends BehaviourContract {
   name: string;
   childAttrs?: readonly string[];
   labelAttrs?: readonly string[];
@@ -214,7 +219,7 @@ export interface CssConfig<TContext = Record<string, unknown>> {
   /**
    * Allow quoted text in `content` (default false). When false, `content` takes only none/normal, the quote
    * keywords, an empty string and one counter()/counters() in a digit or bullet style, so a page can never draw
-   * text (a fake badge, say) from CSS.
+   * text (a fake badge, say) from CSS. Text that CSS draws is not in the page's `text` for review.
    */
   contentStrings?: boolean;
   /** Functions refused on top of the built-in allowlist, e.g. ["attr", "env"]. */
@@ -245,6 +250,7 @@ export interface HtmlConfig {
   maxBytes?: number;
   maxElements?: number;
   maxDepth?: number;
+  /** How much of the page's text goes into `searchText` (default 20,000 characters). `text`, for review, is always whole. */
   maxText?: number;
   maxAttributeLength?: number;
   maxPathLength?: number;
@@ -296,6 +302,10 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
   readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
   readonly allowedChildAttrs: ReadonlySet<string>;
   readonly allowedLabelAttrs: ReadonlySet<string>;
+  /** The child attributes that hold words or an address (`holds` of the enabled behaviours). */
+  readonly childValues: ReadonlyMap<string, BehaviourValueKind>;
+  /** The child attributes on parts that an enabled behaviour fills itself (`replaces`). */
+  readonly replacedParts: ReadonlySet<string>;
   readonly head: boolean;
   readonly slotTag: string;
   readonly iconTag: string;
@@ -337,6 +347,20 @@ export function slotNeedsItem<TContext>(slot: SlotDef<TContext>, ctx: TContext):
   return typeof slot.needsItem === "function" ? slot.needsItem(ctx) : slot.needsItem === true;
 }
 
+const CATALOG: Readonly<Record<string, BehaviourDefinition | undefined>> = BEHAVIOUR_CATALOG;
+
+/** What a behaviour holds and replaces, whether it is built in or the site's own. */
+export function behaviourContract(spec: { customBehaviours: ReadonlyMap<string, CustomBehaviourDef> }, name: string): BehaviourContract {
+  return spec.customBehaviours.get(name) ?? CATALOG[name] ?? {};
+}
+
+/** Whether the site takes files of this kind at all. */
+export function takesKind<TContext>({ audio, video }: MediaConfig<TContext>, kind: BehaviourValueKind): boolean {
+  if (kind === "audio") return !!audio;
+  if (kind === "video") return !!(video?.validateSrc || video?.embeds?.youtube || video?.embeds?.vimeo);
+  return true;
+}
+
 /** Check whether a font family is allowed by the spec's font configuration. */
 export function isFontAllowed<TContext>(spec: PageSpec<TContext>, rawFamily: string): boolean {
   const family = rawFamily.trim().replace(/^["']|["']$/g, "");
@@ -372,30 +396,43 @@ export function definePageSpec<TContext = Record<string, unknown>>(
   );
 
   const customBehaviours = new Map<string, CustomBehaviourDef>();
-  // Child/label attributes are allowed only for behaviours this spec enables (filled in below).
+  // What parts may carry is known once the enabled behaviours are (filled in below).
   const allowedChildAttrs = new Set<string>();
   const allowedLabelAttrs = new Set<string>();
+  const childValues = new Map<string, BehaviourValueKind>();
+  const replacedParts = new Set<string>();
 
   for (const cb of input.customBehaviours ?? []) {
     const key = cb.name.toLowerCase();
-    customBehaviours.set(key, { ...cb, name: key });
+    // One that takes the place of a built-in behaviour keeps that one's contract, unless it brings its own.
+    customBehaviours.set(key, { holds: CATALOG[key]?.holds, replaces: CATALOG[key]?.replaces, ...cb, name: key });
     enabledBehaviours.add(key);
-    for (const a of cb.childAttrs ?? []) allowedChildAttrs.add(a.toLowerCase());
-    for (const a of cb.labelAttrs ?? []) allowedLabelAttrs.add(a.toLowerCase());
   }
 
-  // Ensure any canonical behaviour listed explicitly in enabledBehaviours exposes its child/label attrs.
   for (const name of enabledBehaviours) {
-    const def = (BEHAVIOUR_CATALOG as Record<string, { childAttrs?: readonly string[]; labelAttrs?: readonly string[] }>)[name];
-    if (def?.childAttrs) for (const a of def.childAttrs) allowedChildAttrs.add(a);
-    if (def?.labelAttrs) for (const a of def.labelAttrs) allowedLabelAttrs.add(a);
+    const { holds = {}, replaces = [] } = behaviourContract({ customBehaviours }, name);
+    // A player for files that this site does not take has nothing to play.
+    if (holds[""] && !takesKind(input.media, holds[""])) {
+      enabledBehaviours.delete(name);
+      continue;
+    }
+    for (const def of [customBehaviours.get(name), CATALOG[name]]) {
+      for (const a of def?.childAttrs ?? []) allowedChildAttrs.add(a.toLowerCase());
+      for (const a of def?.labelAttrs ?? []) allowedLabelAttrs.add(a.toLowerCase());
+    }
+    for (const [part, kind] of Object.entries(holds)) if (part && !part.endsWith(":")) childValues.set(part.toLowerCase(), kind);
+    for (const part of replaces) if (/^[a-z]/i.test(part)) replacedParts.add(part.toLowerCase());
   }
 
   const slotTag = (input.slotTag ?? "ap-slot").toLowerCase();
   const iconTag = (input.iconTag ?? "ap-icon").toLowerCase();
   const sceneTag = (input.sceneTag ?? "ap-scene").toLowerCase();
   const sceneInput = input.scenes === true ? {} : input.scenes || null;
-  if (sceneInput) allowedChildAttrs.add("scene-send");
+  if (sceneInput) {
+    allowedChildAttrs.add("scene-send");
+    // What a button sends, a scene can draw.
+    childValues.set("scene-send", "text");
+  }
 
   const slots = input.slots ?? {};
   const slotTagToName = new Map<string, string>();
@@ -430,6 +467,8 @@ export function definePageSpec<TContext = Record<string, unknown>>(
     customBehaviours,
     allowedChildAttrs,
     allowedLabelAttrs,
+    childValues,
+    replacedParts,
     head: input.head ?? false,
     slotTag,
     iconTag,

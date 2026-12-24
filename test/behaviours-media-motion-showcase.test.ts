@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CORE_BEHAVIOURS } from "../src/behaviours/bundles/core.js";
 import { MEDIA_BEHAVIOURS } from "../src/behaviours/bundles/media.js";
 import { MOTION_BEHAVIOURS } from "../src/behaviours/bundles/motion.js";
 import { SHOWCASE_BEHAVIOURS } from "../src/behaviours/bundles/showcase.js";
+import { BEHAVIOUR_CATALOG, type BehaviourDefinition } from "../src/behaviours/manifest.js";
 import { createBehaviourRuntime, LIMITS } from "../src/behaviours/runtime.js";
 
 function makeShadow(html: string) {
@@ -114,6 +116,64 @@ describe("media, motion, and showcase behaviours (24)", () => {
     expect(shadow.querySelector("#mq .ap-b-marquee")).toBeNull();
     expect(shadow.querySelector("#tw")!.textContent).toBe("First");
     expect(shadow.querySelector("#wx .ap-b-weather")).toBeNull();
+  });
+
+  it("replaces only what its contract names, whichever behaviour it is", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "requestAnimationFrame", "performance", "Date"] });
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const own: Record<string, string> = { countdown: "2030-01-01T00:00:00Z", "video-facade": "/media/a.mp4", typewriter: "One|Two", tour: "auto" };
+    const values: Record<string, string> = { option: "5", spot: "Hill", answer: "Hi", "filter-by": "a", tags: "a", "sort-by": "price", "sort-values": "price: 1" };
+    const all = { ...CORE_BEHAVIOURS, ...MEDIA_BEHAVIOURS, ...MOTION_BEHAVIOURS, ...SHOWCASE_BEHAVIOURS };
+    expect(Object.keys(all).sort()).toEqual(Object.keys(BEHAVIOUR_CATALOG).sort());
+    for (const [name, run] of Object.entries(all)) {
+      const { childAttrs = [], replaces = [] } = (BEHAVIOUR_CATALOG as Record<string, BehaviourDefinition>)[name]!;
+      const gone = new Set<string>();
+      // With every part that it knows, and without the ones it fills: then it may take another place.
+      for (const parts of [childAttrs, childAttrs.filter((a) => !replaces.includes(a))]) {
+        const rt = createBehaviourRuntime({ reducedMotion: false });
+        rt.registerMany({ [name]: run });
+        const mark = (part: string) => `<i data-mark="${part}"></i>`;
+        const { shadow } = makeShadow(
+          `<div data-b-${name}="${own[name] ?? ""}">5 ${mark("")}<p>${mark("<p>")}</p>${parts.map((a) => `<button type="button" data-b-${a}="${values[a] ?? ""}"${a === "pin" ? ' data-b-spot="Hill"' : ""}>5 ${mark(a)}</button>`).join("")}</div>`,
+        );
+        const marks = [...shadow.querySelectorAll("[data-mark]")];
+        rt.mountRoot(shadow);
+        for (const button of shadow.querySelectorAll("button, [role=button]")) (button as HTMLElement).click();
+        for (const ms of [100, 20_000]) {
+          vi.advanceTimersByTime(ms);
+          for (const m of marks) if (!m.isConnected) gone.add(m.getAttribute("data-mark")!);
+        }
+        rt.unmountRoot(shadow);
+      }
+      expect([...gone].sort(), name).toEqual([...(replaces.includes("") ? ["", "<p>", ...childAttrs] : replaces)].sort());
+    }
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("counts up in the notation the author wrote, and ends on exactly what they wrote", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    const rt = createBehaviourRuntime({ reducedMotion: false });
+    rt.registerMany(MOTION_BEHAVIOURS);
+    // What stands there halfway in time, which is at 7/8 of the number.
+    const halfway = { "€ 12,50": "€ 10,94", "4,8 / 5": "4,2 / 5", "€ 1.250": "€ 1.094", "1,234.56": "1,080.24", "1.234,56": "1.080,24", "8,000+": "7,000+", "0.125": "0.109", "24/7": "21/7", "<b>40</b> klanten": "35 klanten" };
+    for (const [html, half] of Object.entries(halfway)) {
+      const { shadow } = makeShadow(`<p data-b-count-up>${html}</p>`);
+      const p = shadow.querySelector("p")!;
+      rt.mountRoot(shadow);
+      frames.pop()!(450);
+      expect(p.textContent).toBe(half);
+      frames.pop()!(900);
+      expect(p.innerHTML).toBe(html);
+    }
+    // A version number and the like are no amount.
+    const { shadow } = makeShadow(`<p data-b-count-up>1.2.3</p>`);
+    rt.mountRoot(shadow);
+    expect(frames).toEqual([]);
+    vi.unstubAllGlobals();
   });
 
   it("animates a reveal with a direction by itself, and leaves one without to the page's CSS", () => {

@@ -86,6 +86,23 @@ describe("protected parts hidden from outside", () => {
     ["wrapper far away", wrapped, ".w{position:absolute;top:-5000px}"],
     ["its own class", '<ap-slot name="contact" class="mine"></ap-slot>', ".mine{display:none}"],
     ["on phones", wrapped, "@media (max-width:600px){.w{display:none}}"],
+    ["on phones, written the other way round", wrapped, ".w{display:none}@media (min-width:600px){.w{display:block}}"],
+    ["in the state a page opens in", wrapped, ".w:not(:hover){display:none}"],
+    ["by an attribute", `<div role="note">${CONTACT}</div>`, "[role=note]{display:none}"],
+    ["shown on a screen nobody has", wrapped, ".w{display:none}@media (min-width:19000px){.w{display:block}}"],
+    ["shown in no browser", wrapped, ".w{display:none}@supports not (display:block){.w{display:block}}"],
+    ["shown on hover only", wrapped, ".w{display:none}.w:hover{display:block}"],
+    ["shown by an animation that people can turn off", wrapped, "@keyframes in{to{opacity:1}}.w{opacity:0;animation:in 1s forwards}@media (prefers-reduced-motion:reduce){.w{animation:none}}"],
+    ["with a behaviour that shows nothing", `<div class="w" data-b-parallax>${CONTACT}</div>`, ".w{display:none}"],
+    ["followed by a value browsers skip", wrapped, ".w{display:none;display:bogus}"],
+    ["in capitals", wrapped, ".w{display:NONE}"],
+    ["through a variable", wrapped, ".w{--a:var(--b);--b:0;opacity:var(--a)}"],
+    ["faded twice", wrapped, ".w,section{opacity:.4}"],
+    ["turned on its side", wrapped, ".w{transform:rotateY(90deg)}"],
+    ["clipped to a far circle", wrapped, ".w{clip-path:circle(50% at 500% 500%)}"],
+    ["cut to a line", wrapped, ".w{height:2px;overflow:hidden}"],
+    ["pushed off by its own width", wrapped, ".w{position:relative;left:-200%}"],
+    ["behind a border as wide as the page", wrapped, ".w{border-right:4000px solid #fff;overflow:hidden}"],
   ])("refuses: %s", async (_n, html, css) => {
     expect((await check(html, css)).errors).toEqual(["protected-slot-hidden"]);
   });
@@ -95,6 +112,9 @@ describe("protected parts hidden from outside", () => {
     ["one place per screen size", `<div class="s">${CONTACT}</div><div class="l">${CONTACT}</div>`, "@media (max-width:600px){.l{display:none}}@media (min-width:601px){.s{display:none}}"],
     ["not when printing", wrapped, "@media print{.w{display:none}}"],
     ["ordinary styling", wrapped, ".w{overflow:hidden;max-height:40rem;transform:rotate(0deg) scale(1.1);opacity:.9}"],
+    ["a card that lifts on hover", wrapped, ".w{border:1px solid #ddd;box-shadow:0 2px 12px #0002;transition:transform .2s}.w:hover{transform:translateY(-4px);opacity:.95}"],
+    ["a sticky bar", wrapped, ".w{position:sticky;top:0;background:#fff}@media (min-width:600px){.w{position:static;display:flex}}"],
+    ["fades in from an animation that ends visible", wrapped, "@keyframes in{from{opacity:0;transform:translateY(20px)}}.w{animation:in .6s both}"],
   ])("accepts: %s", async (_n, html, css) => {
     expect((await check(html, css)).errors).toEqual([]);
   });
@@ -103,6 +123,19 @@ describe("protected parts hidden from outside", () => {
     const r = await renderPage(spec("shadow-dom"), { html: wrapped, css: ".w{display:none}" });
     expect(r.errors).toEqual([]);
   });
+});
+
+it.each(["<div>", "<b>", "<h1><h2>", "<table><tr><td>", '<a href="#x">x', "<ul><li>"])("stays fast on 300 KB of %s that never closes", async (tag) => {
+  const start = process.cpuUsage();
+  await renderPage(spec("shadow-dom"), { html: tag.repeat(300_000 / tag.length), css: "" }, { skipCardinalityChecks: false });
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
+});
+
+it("stays fast on variables that hold variables", async () => {
+  const levels = Array.from({ length: 12 }, (_, i) => `@media (min-width:${300 + i * 90}px){.a{--v${i}:var(--v${i + 1}) var(--v${i + 1});--v12:${i}px}}`).join("");
+  const start = process.cpuUsage();
+  await renderPage(spec("shadow-dom"), { html: `<div class="a">${CONTACT}</div>`, css: `${levels}.a{opacity:var(--v0);margin:var(--v1)}` }, { skipCardinalityChecks: false });
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
 });
 
 it("stays fast on a page made to be slow", async () => {

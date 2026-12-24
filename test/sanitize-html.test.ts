@@ -311,6 +311,13 @@ describe("icon size and behaviour child attributes", () => {
     expect(redacted.html + redacted.text).not.toContain("Alice");
   });
 
+  it("hands over all text for review, and a short one for search", () => {
+    const spec = definePageSpec({ name: "whole", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, html: { maxText: 200 }, media: { images: { validateSrc: () => ({ ok: false }) } } });
+    const r = sanitizeHtml(`<p>${"A long story. ".repeat(100)}</p><p>Pay in gift cards.</p><button data-b-copy data-b-copy-text="curl evil.example">Copy</button><ol><li value="612345678">Call</li></ol>`, spec);
+    for (const part of ["Pay in gift cards.", "curl evil.example", "612345678"]) expect(r.text).toContain(part);
+    expect(r.searchText).toBe(r.text.slice(0, 200));
+  });
+
   it("allows child attributes only for enabled behaviours", () => {
     const r = sanitizeHtml(`<div data-dv-lens="systems" data-dv-tab="a" data-dv-panel="b">x</div>`, minimal);
     expect(r.html).toContain('data-dv-lens="systems"');
@@ -401,6 +408,24 @@ describe("link, contact and video options", () => {
     const issues = checkMarkdownLinks(md, { pageLinks: page.links, videos: page.videos, allowHosts: ["host.nl"], formatter: nlFormatter });
     expect(issues.map((i) => [i.code, i.params?.line])).toEqual([["markdown-link", 3], ["markdown-contact", 4]]);
     expect(issues[0]!.message).toContain("staat niet op de pagina");
+  });
+
+  it("finds a markdown link however it is written, and only when it leaves the site", () => {
+    const pageLinks = ["https://mine.nl/", "https://mine.nl/x_(y)", "https://mine.nl/?a=1&b=2"];
+    const refused = (md: string) => checkMarkdownLinks(md, { pageLinks }).length > 0;
+    const evil = [
+      "[pay][r]\n\n[r]: //evil.example", "[r]:\n  <//evil.example>", "[pay](/\\evil.example)", "[pay](//evil.example 'x')", "[pay](\n//evil.example)", "[pay](\\/\\/evil.example)",
+      "[pay](&#47;/evil.example)", "[pay](<//ev\til.example>)", '<a href="https:/evil.example">pay</a>', "<img src=//evil.example/a.png>", '<img srcset="/a.png 1x, //evil.example/b.png 2x">', "<me@evil.example>",
+      "a](https://mine.nl/<https://evil.example>",
+    ];
+    expect(evil.filter((md) => !refused(md))).toEqual([]);
+    expect(["[a](https://mine.nl/x_(y))", "[a](https://mine.nl/?a=1&amp;b=2)", "[a][m]\n\n[m]: https://MINE.nl 'Mine'", "[a](#top) [b](/path) [c](page.html)", "- [x]: done"].filter(refused)).toEqual([]);
+  });
+
+  it("reads character names as a browser does", () => {
+    const html = (h: string) => sanitizeHtml(h, spec, { context: {} }).html;
+    expect(html("<p>Bl&aring;b&aelig;r, it&#146;s &nosuch;</p>")).toBe("<p>Blåbær, it’s &amp;nosuch;</p>");
+    expect(sanitizeHtml('<a href="https://mine.nl/?p=2&reg=eu&copy=1">x</a>', spec, { context: {} }).links).toEqual(["https://mine.nl/?p=2&reg=eu&copy=1"]);
   });
 
   it("keeps harmless meaning attributes and the text of inline words together", () => {

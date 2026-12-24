@@ -36,14 +36,14 @@ export function iconChunkOf(name: string, chunkCount: number): number {
   return hashIconName(name) % chunkCount;
 }
 
-const UNSAFE_ICON_BODY_RE = /<\s*(script|foreignObject|image|use|iframe|style|a)\b|\son\w+\s*=|(?:xlink:)?href\s*=|javascript:|url\(\s*['"]?(?!#)/i;
+const UNSAFE_ICON_BODY_RE = /<\s*(script|foreignObject|image|use|iframe|style|a)\b|\son\w+\s*=|(?:xlink:)?href\s*=|javascript:|url\(\s*['"]?(?!#)|\\/i;
 const VALID_ICON_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function isValidIconName(name: string): boolean {
   return VALID_ICON_NAME_RE.test(name);
 }
 
-/** Reject any SVG icon body containing active elements, handlers, hrefs, or external URLs. */
+/** Reject any SVG icon body containing active elements, handlers, hrefs, external URLs, or a \\ that could hide one. */
 export function isSafeIconBody(body: string): boolean {
   return typeof body === "string" && body.length > 0 && !UNSAFE_ICON_BODY_RE.test(body);
 }

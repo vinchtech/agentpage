@@ -218,6 +218,35 @@ Return `nextCursor` when there is more.
 
 With `head: true` in the spec, the agent also writes the title, the description, the image for shared links and the language. They are checked like the page and come with the design as `design.head`, so store the whole design. `renderHead(page, { title, live, url })` writes the tags. In a framework with its own way, use `page.head`. Leave `head` out if your site makes these itself.
 
+### Saving pages without the tools
+
+The design tools check a page before they save it. If your app also saves pages in another way, such as from its own editor, call the same check there, with the slots and styles that you draw the page with:
+
+```js
+import { checkPage } from "pagebyagent/render";
+
+const { ok, errors, text } = await checkPage(spec, { html, css }, { ...renderOptions(context), context });
+if (!ok) return { problems: errors.map((error) => error.message) };
+```
+
+`sanitizeHtml()` and `sanitizeCss()` alone are not enough: they don't see that something around or over a protected part hides it. Neither does `renderPage()`, which draws pages that are already saved. It leaves out what is unsafe and shows the rest.
+
+`text` holds all words of the page for your review, also what a copy button copies and the numbers of a list. For search there is `searchText`, the first part of it.
+
+### Drawing pages without `renderPage()`
+
+Do you join the `parts` of `sanitizeHtml()` yourself, with your own elements in between? Then pass the result through `onePiece()`:
+
+```js
+import { onePiece } from "pagebyagent/sanitize";
+
+const body = onePiece(parts.map(drawPart).join(""));
+```
+
+The parts are one closed piece, but what you draw can break that. A button of yours inside the page's own `<button>` ends that one, and what comes after it lands somewhere else on your site. `onePiece()` nests such HTML the way a browser does, and gives back all other HTML as it was. `renderPage()` already does this.
+
+A page with `scoped-css` that stands in a list item of your site needs a `<section>` around it. Otherwise an `<li>` in the page ends yours.
+
 ### The security header
 
 `contentSecurityPolicy(page)` writes a `Content-Security-Policy` that allows what this page uses and forbids the rest, such as inline scripts. If your site loads more, add it:
@@ -274,7 +303,7 @@ pagebyagent knows how to check, draw and edit a page. It knows nothing about any
 
 - **Your own live parts:** `slots`, filled in by your `resolveSlots`.
 - **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse), and is asked once for each; say what it does in `links.description`, so the agent reads it in the guide.
-- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser.
+- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser. Name in `holds` which values are words or an address, and in `replaces` where the behaviour puts something in the place of what the page wrote. The checks go by those.
 - **Your own names:** `behaviourPrefix`, `slotTag`, `iconTag` and a `tag` per slot.
 - **Pages written before you used pagebyagent:** rewrite them once when you move over.
 
@@ -283,8 +312,8 @@ pagebyagent knows how to check, draw and edit a page. It knows nothing about any
 Core:
 
 - `pagebyagent/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
-- `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
-- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `renderHead()` for [titles and shared links](#titles-and-shared-links), and `contentSecurityPolicy()` for [the security header](#the-security-header).
+- `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing, Markdown link checks and `onePiece()` for [drawing pages without `renderPage()`](#drawing-pages-without-renderpage).
+- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `checkPage()` for [saving pages without the tools](#saving-pages-without-the-tools), `renderHead()` for [titles and shared links](#titles-and-shared-links), and `contentSecurityPolicy()` for [the security header](#the-security-header).
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
 - `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat). It also writes [a skill for your users](#a-skill-for-your-users).
@@ -314,6 +343,8 @@ const app = createDesignMcpApp(spec, adapter, {
 });
 app.register(mcpServer, getCaller);
 ```
+
+If you draw your pages with more than `baseCss`, such as CSS that they share, a theme or a language, return that from `renderInput` in the adapter. The check and the preview then see what your visitors see.
 
 If chat apps that don't pass on tool calls should show pages too, add a public `httpFallbackUrl` that answers with the `view` tool's result. To wire the parts up yourself, use `createDesignMcpTools()`, `createDesignViewTool()` and `buildPreviewViewerHtml()`.
 

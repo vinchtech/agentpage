@@ -24,6 +24,8 @@ const LAYERS = ["isolation", "transform", "translate", "scale", "rotate", "persp
 /** What ends the place that a backdrop filter looks at, together with opacity. Less than the ones above: a transform does not. */
 const ROOTS = ["filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", "mix-blend-mode"];
 const PREFIXED = "-webkit-backdrop-filter";
+/** Everything else that this check reads of the elements around a part. */
+const READS = new Set<string>([...INK, "background", "background-color", "background-image", ...LAYERS, "opacity", "z-index", "position", "display"]);
 const NOTHING = /^(?:none|normal|auto|initial|unset|size|style)$/;
 const TAKES_OVER = /^(?:inherit|unset|currentcolor)$/i;
 const VAR = /var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/;
@@ -69,7 +71,16 @@ interface Effect {
   line: number;
 }
 
+/** How many ways to fill in variables are tried for one page. They multiply: seven that each hold twenty others are a billion. */
+const MOST_VALUES = 20_000;
+/** A longer value is not a colour. */
+const LONGEST = 2_000;
+/** With how many selectors that may find something of the site every combination is tried. */
+const MOST_UNSURE = 4;
+
 export interface FadedFinding {
+  /** Left out, the part cannot be seen. */
+  code?: "protected-slot-conditions";
   reason: string;
   /** Line of the CSS, or of the HTML when `inHtml`. */
   line: number;
@@ -93,8 +104,41 @@ export function findFaded<TContext>(
   if (spec.protectedSlotNames.size === 0) return [];
   // Older versions of Safari only know this name, and other browsers do not.
   const prefixed = css.rules.some((r) => r.declarations.has(PREFIXED)) || outline.some((el) => el.style?.includes(PREFIXED));
-  const findings = schemes(css, host).flatMap((dark) => ["backdrop-filter", ...(prefixed ? [PREFIXED] : [])].flatMap((veil) => fadedIn(dark, veil, outline, css, spec, scopeClass, inline, host)));
+  const written = everyValue(css);
+  const { matches } = pageElements(outline, scopeClass, spec.isolation);
+  const unsure = new Set(css.rules.filter((r) => [...r.declarations.keys()].some((p) => READS.has(p) || p.endsWith("backdrop-filter")) && matches(r).includes(2)).map((r) => JSON.stringify(r.parts)));
+  const cases = unsure.size > MOST_UNSURE ? [] : [...unsure].reduce<ReadonlySet<string>[]>((list, selector) => [...list, ...list.map((on) => new Set([...on, selector]))], [new Set()]);
+  const findings = cases.flatMap((on) => schemes(css, host).flatMap((dark) => ["backdrop-filter", ...(prefixed ? [PREFIXED] : [])].flatMap((veil) => fadedIn(on, dark, veil, outline, css, spec, scopeClass, inline, host, written))));
+  const first = outline.findIndex((el) => el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)));
+  if (cases.length === 0 || written.tooMany()) return [{ code: "protected-slot-conditions", reason: "", line: outline[first]?.line ?? 0, column: outline[first]?.column ?? 0, inHtml: true, element: first + 1, cssLine: 0 }];
   return findings.filter((f, i) => findings.findIndex((g) => g.line === f.line && g.reason === f.reason) === i);
+}
+
+type Written = ReturnType<typeof everyValue>;
+/** What a value with variables can be, with every value they have anywhere: which one holds inside a part is not certain. */
+function everyValue(css: StyleOutline) {
+  const variables = new Map<string, Set<string>>();
+  for (const rule of css.rules) {
+    if (!rule.recent) for (const [prop, value] of rule.declarations) if (prop.startsWith("--") && value.text) variables.set(prop, (variables.get(prop) ?? new Set()).add(value.text.replace(/\s+/g, " ").trim()));
+  }
+  const known = new Map<string, readonly string[]>();
+  let tried = 0;
+  const of = (text: string): readonly string[] => {
+    const before = known.get(text);
+    if (before) return before;
+    const out: string[] = [];
+    // Grows while it is read. A value that was there before is not tried again, so a circle ends.
+    const values = new Set([text]);
+    for (const value of values) {
+      if (++tried > MOST_VALUES) break;
+      const m = VAR.exec(value);
+      if (!m) out.push(value);
+      else if (value.length <= LONGEST) for (const v of [...(variables.get(m[1]!) ?? []), ...(m[2] === undefined ? [] : [m[2].trim()])]) values.add(value.slice(0, m.index) + v + value.slice(m.index + m[0].length));
+    }
+    known.set(text, out);
+    return out;
+  };
+  return { of, tooMany: () => tried > MOST_VALUES };
 }
 
 /** Whether visitors get the dark side of light-dark(): some of them, all or none. Null when it is not certain. */
@@ -110,6 +154,8 @@ function schemes(css: StyleOutline, host: StyleOutline | undefined): readonly (b
 }
 
 function fadedIn<TContext>(
+  /** The selectors that find something of the site. */
+  on: ReadonlySet<string>,
   dark: boolean | null,
   /** The name that counts for a backdrop-filter. */
   veiling: string,
@@ -119,22 +165,13 @@ function fadedIn<TContext>(
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
   host: StyleOutline | undefined,
+  written: Written,
 ): FadedFinding[] {
-  const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && !(r.states.length > 0 && r.states.every((s) => PASSING.has(s))));
+  const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && !r.recent && !(r.states.length > 0 && r.states.every((s) => PASSING.has(s))));
 
-  // Every value a variable has anywhere: which one holds inside the part is not certain.
-  const variables = new Map<string, Set<string>>();
-  for (const rule of css.rules) for (const [prop, value] of rule.declarations) if (prop.startsWith("--") && value.text) variables.set(prop, (variables.get(prop) ?? new Set()).add(value.text));
-  const written = (text: string, depth = 0): string[] => {
-    const m = VAR.exec(text);
-    if (!m) return [text];
-    if (depth > 5) return [];
-    const values = [...(variables.get(m[1]!) ?? []), ...(m[2] === undefined ? [] : [m[2]])].slice(0, 20);
-    return values.flatMap((v) => written(text.slice(0, m.index) + v.trim() + text.slice(m.index + m[0].length), depth + 1)).slice(0, 40);
-  };
   // Mixed with the text colour around it, which is not known here: every one lies between what black and white give.
   const mixedWithInk = (text: string): string[] => (/color-mix\(.*currentcolor/i.test(text) ? ["#000", "#fff"].map((c) => text.replace(/currentcolor/gi, c)) : [text]);
-  const colours = (value: StyleValue | undefined): Colour[] => (value?.text ? written(value.text).flatMap(mixedWithInk).map((v) => parseColour(dark === null ? v : lightDark(v, dark))).filter((c) => c !== null) : []);
+  const colours = (value: StyleValue | undefined): Colour[] => (value?.text ? written.of(value.text).flatMap(mixedWithInk).map((v) => parseColour(dark === null ? v : lightDark(v, dark))).filter((c) => c !== null) : []);
   const background = (look: ReadonlyMap<string, StyleValue>): StyleValue | undefined => look.get("background-color") ?? look.get("background");
 
   const apart = (ink: Colour, behind: Colour) => contrast(over(ink, behind), behind);
@@ -147,9 +184,9 @@ function fadedIn<TContext>(
   };
 
   // How the page looks where a part stands: the ink it passes on, and the colour behind it.
-  const { elements, matches } = pageElements(outline, scopeClass);
+  const { elements, matches } = pageElements(outline, scopeClass, spec.isolation);
   const looks = elements.map(() => new Map<string, { value: StyleValue; specificity: number; line: number; around?: boolean }>());
-  const NEEDED = new Set<string>([...INK, "background", "background-color", "background-image", ...LAYERS, veiling, "opacity", "z-index", "position", "display"]);
+  const NEEDED = new Set([...READS, veiling]);
   const put = (e: number, prop: string, value: StyleValue, specificity: number, line: number, around = false) => {
     const now = looks[e]!.get(prop);
     if (now && specificity < now.specificity) return;
@@ -160,7 +197,8 @@ function fadedIn<TContext>(
   for (const rule of rules) {
     if (rule.state || rule.screen || ![...rule.declarations.keys()].some((p) => NEEDED.has(p))) continue;
     const hit = matches(rule);
-    for (let e = 0; e < elements.length; e++) if (hit[e]) for (const [p, v] of rule.declarations) if (NEEDED.has(p)) put(e, p, v, rule.specificity, rule.line, rule.host);
+    const holds = on.size > 0 && on.has(JSON.stringify(rule.parts)) ? 2 : 1;
+    for (let e = 0; e < elements.length; e++) if (hit[e] && hit[e]! <= holds) for (const [p, v] of rule.declarations) if (NEEDED.has(p)) put(e, p, v, rule.specificity, rule.line, rule.host);
   }
   elements.forEach((el, e) => {
     if (el.style) for (const [p, v] of inline(el.style)) if (NEEDED.has(p)) put(e, p, v, Number.POSITIVE_INFINITY, el.line);
@@ -168,7 +206,7 @@ function fadedIn<TContext>(
   /** The colour in this background. */
   const painted = (value: StyleValue): Paint => {
     const [colour, ...more] = colours(value);
-    if (value.text === "none" || colour?.a === 0) return undefined;
+    if (/^none$/i.test(value.text ?? "") || colour?.a === 0) return undefined;
     return colour && !more.length ? colour : null;
   };
   /** The colour that an element itself lays down. */
@@ -200,7 +238,7 @@ function fadedIn<TContext>(
   /** The blend mode in this value; null when it is not known, undefined for none. */
   const modeIn = (value: StyleValue | undefined): string | null | undefined => {
     if (!value?.text) return undefined;
-    const [mode, ...more] = written(value.text.toLowerCase());
+    const [mode, ...more] = written.of(value.text).map((v) => v.toLowerCase());
     return more.length || !mode ? null : /^(?:normal|initial|unset|inherit|revert|revert-layer)$/.test(mode) ? undefined : mode;
   };
   /** What a layer blends with: the colour behind it, as far as the layer around it goes. */

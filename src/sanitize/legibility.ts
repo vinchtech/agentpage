@@ -87,9 +87,9 @@ function pageReader<TContext>(
   scopeClass: string,
   inline: (style: string) => Map<string, StyleValue>,
 ) {
-  const { elements, matches: hits } = pageElements(outline, scopeClass);
+  const { elements, matches: hits } = pageElements(outline, scopeClass, spec.isolation);
   const count = elements.length;
-  const rules = css.rules.filter((r) => !r.print && !r.starting);
+  const rules = css.rules.filter((r) => !r.print && !r.starting && !r.recent && !r.pseudo?.startsWith("first"));
 
   const isRoot = ({ classes, tests }: StyleRule["parts"][number]) =>
     classes.includes(scopeClass) || (tests?.some((t) => !t.not && t.any.some((s) => s.length === 1 && s[0]!.classes.includes(scopeClass))) ?? false);
@@ -105,7 +105,7 @@ function pageReader<TContext>(
     const set = (e: number, prop: string, value: StyleValue, specificity: number, rule?: StyleRule) => {
       const text = value.text ?? "";
       const parts: [string, string][] =
-        prop === "background" ? (/url\(|gradient\(|image|var\([^)]*\)\s*\S/i.test(text) ? [["background-color", "?"], ["background-image", "?"]] : [["background-color", text === "none" ? "transparent" : text], ["background-image", "none"]])
+        prop === "background" ? (/url\(|gradient\(|image|var\([^)]*\)\s*\S/i.test(text) ? [["background-color", "?"], ["background-image", "?"]] : [["background-color", /^none$/i.test(text) ? "transparent" : text], ["background-image", "none"]])
         : [[prop, text]];
       for (const [name, written] of parts) {
         const now = looks[e]!.get(name);
@@ -119,7 +119,7 @@ function pageReader<TContext>(
     for (const rule of rules) {
       if (rule.pseudo || (rule.screen && !(dark && rule.dark)) || rule.states.some((s) => s !== THEME_STATE) || !onRoot(rule) || !inTheme(rule, theme)) continue;
       const hit = matches(rule);
-      for (let e = 0; e < count; e++) if (hit[e]) for (const [prop, value] of rule.declarations) set(e, prop, value, rule.specificity, rule);
+      for (let e = 0; e < count; e++) if (hit[e] === 1) for (const [prop, value] of rule.declarations) set(e, prop, value, rule.specificity, rule);
     }
     for (let e = 0; e < count; e++) {
       const style = elements[e]!.style;
@@ -134,7 +134,8 @@ function pageReader<TContext>(
   };
   const inside = (e: number, around: number) => up(e, (i) => i === around) >= 0;
 
-  // What a state that is not the visitor's own, such as :nth-child or [open], may change: not certain, so left alone.
+  // What a state that is not the visitor's own, such as :nth-child or [open], may change, or a rule that depends on what
+  // the site has around the page: not certain, so left alone.
   const unsure = elements.map(() => new Set<string>());
   /** A ::before or ::after that may lie behind the text. */
   const decorated = new Set<number>();
@@ -146,15 +147,15 @@ function pageReader<TContext>(
     const doubtful = rule.states.some((s) => (s === THEME_STATE ? !onRoot(rule) : !BY_VISITOR.has(s)));
     const flat = (["height", "width"] as const).some((p) => { const n = rule.declarations.get(p)?.numbers[0]; return n?.unit === "px" && n.value <= 8; });
     const layer = rule.pseudo && !flat && ["background", "background-color", "background-image"].some((p) => rule.declarations.has(p));
-    if (!doubtful && !layer && !rule.screen) continue;
     const hit = matches(rule);
+    if (!doubtful && !layer && !rule.screen && !hit.includes(2)) continue;
     for (let e = 0; e < count; e++) {
       if (!hit[e]) continue;
       if (layer) decorated.add(e);
       if (rule.pseudo) continue;
       if (rule.screen && !rule.dark && rule.states.every((s) => s === THEME_STATE) && PAINTS.some((p) => rule.declarations.has(p))) repainted.add(e);
       for (const prop of rule.declarations.keys()) {
-        if (doubtful) unsure[e]!.add(prop === "background" || prop === "background-image" ? "background-color" : prop);
+        if (doubtful || hit[e] === 2) unsure[e]!.add(prop === "background" || prop === "background-image" ? "background-color" : prop);
         if (rule.screen) onScreens[e]!.add(prop);
       }
     }

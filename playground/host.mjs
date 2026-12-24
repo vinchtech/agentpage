@@ -66,6 +66,10 @@ export function createSpec({ media, hasIcon }) {
             : { ok: false, reason: `Use one of: ${[...MEDIA_NAMES].map((n) => `media:${n}`).join(", ")}.` };
         },
       },
+      audio: {
+        max: 1,
+        validateSrc: (src) => (src === "media:tone" ? { ok: true, resolvedSrc: `${media}/tone.wav` } : { ok: false, reason: "Use media:tone." }),
+      },
       video: { embeds: { youtube: true, vimeo: true, max: 2 } },
     },
     fonts: { allowedFamilies: new Set(FONTS), maxFonts: 2 },
@@ -190,7 +194,6 @@ export function createHost({ origin, assetsDir }) {
     viewer,
     register,
     skill,
-    media,
     pages: () => [...titles].map(([slug, title]) => ({ slug, title, live: live.has(slug) })),
     getLive: (slug) => live.get(slug) ?? null,
     getPreview: (id) => adapter.getPreview(id),

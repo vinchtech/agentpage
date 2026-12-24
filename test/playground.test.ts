@@ -10,7 +10,7 @@ import { BEHAVIOUR_SAMPLES, BROKEN_DRAFT, STARTER_PAGES } from "../playground/sa
 type Draft = { html: string; css?: string; head?: PageHead };
 const media = "http://localhost:4400/media";
 const spec = createSpec({ media, hasIcon: () => true });
-const check = (d: Draft) => renderPage(spec, { html: d.html.replaceAll("{media}", media), css: d.css ?? "", head: d.head }, { skipCardinalityChecks: false });
+const check = (d: Draft) => renderPage(spec, { html: d.html, css: d.css ?? "", head: d.head }, { skipCardinalityChecks: false });
 
 describe("playground content", () => {
   it("has a working sample for every behaviour", async () => {

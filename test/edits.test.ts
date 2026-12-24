@@ -53,6 +53,13 @@ describe("applyDesignEdits", () => {
     expect(miss(".nothing { top: 0 }")).toMatch(/starts with ".nothing \{ top: 0 \}", which is not there/);
   });
 
+  it("stops an edit that would make the page far larger than any page may be", () => {
+    const page = { ...base, html: "a ".repeat(40_000) };
+    const res = applyDesignEdits(page, { html: [{ target: "a ", replacement: "b".repeat(12_000), replaceAll: true }] });
+    expect(res.ok).toBe(false);
+    expect(applyDesignEdits(page, { html: [{ target: "a ", replacement: "bcd ", replaceAll: true }] }).ok).toBe(true);
+  });
+
   it("rejects empty edits and prototype-polluting field names", () => {
     const empty = applyDesignEdits(base, {});
     expect(empty.ok).toBe(false);

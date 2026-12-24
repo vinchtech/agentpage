@@ -1,5 +1,4 @@
 // Made-up content for the playground: starter pages, and one small sample per behaviour.
-// `{media}` stands for the host's media address, filled in when a sample is used.
 
 export const STARTER_PAGES = {
   workshop: {
@@ -145,7 +144,7 @@ export const BEHAVIOUR_SAMPLES = {
     tip: "Drag the slider.",
   },
   "hover-swap": {
-    html: `<div data-b-hover-swap="{media}/after.svg"><img src="media:before" alt="Changes when you point at it" width="600" height="300"></div>`,
+    html: `<div data-b-hover-swap="media:after"><img src="media:before" alt="Changes when you point at it" width="600" height="300"></div>`,
     css: `img{display:block;width:100%;height:auto}`,
     tip: "Point at the image.",
   },
@@ -159,7 +158,7 @@ export const BEHAVIOUR_SAMPLES = {
     css: `img{display:block;width:100%;height:auto}.p1{left:30%;top:25%}.p2{left:65%;top:45%}`,
   },
   audio: {
-    html: `<div data-b-audio="{media}/tone.wav" data-b-track-title="A short tone">A short tone </div>`,
+    html: `<div data-b-audio="media:tone" data-b-track-title="A short tone">A short tone </div>`,
   },
   // motion
   reveal: {

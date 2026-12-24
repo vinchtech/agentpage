@@ -61,6 +61,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "slot-too-many": "Het slot \"{name}\" mag maximaal {max} keer voorkomen (nu {count}).",
   "slot-attr-unknown": "Het slot \"{name}\" heeft geen attribuut \"{attr}\"; het is weggelaten.",
   "slot-in-template": "Het slot \"{name}\" mag niet binnen een herhaald sjabloon staan; zet het erbuiten.",
+  "slot-misplaced": "Het slot \"{name}\" kan niet in een <{outer}> staan: de browser beëindigt de <{outer}> zodra dit slot begint, en wat erna komt valt buiten de pagina. Zet het slot naast de <{outer}>.",
   "slot-needs-item": "Het slot \"{name}\" toont een deel van één item; zet het binnen het sjabloon van een lijst (of op een pagina over één item).",
   "slot-twice": "Het slot \"{name}\" staat er vaker dan één keer; alleen de eerste telt.",
 
@@ -68,6 +69,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "behaviour-unknown": "Onbekend gedrag \"{attr}\".{suggestion}",
   "behaviour-disabled": "Het gedrag \"{name}\" is op deze pagina niet ingeschakeld.",
   "behaviour-value-invalid": "De waarde van \"{attr}\" is niet toegestaan.",
+  "behaviour-value-address": "\"{attr}\" neemt geen adres. Gebruik er een link of een afbeelding voor.",
   "behaviour-limit": "Te veel gedragsattributen (maximaal {max}).",
 
   // 3D scenes
@@ -156,11 +158,14 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "markdown-contact": "Markdown regel {line}: e-mail en telefoon horen niet op een pagina, ook niet in de markdown. {hint}",
   "data-attribute-dropped": "{attr} doet niets en is weggelaten. Gedragingen gebruiken data-{prefix}-….",
   "content-not-allowed": "Deze content-waarde is niet toegestaan.",
+  "counter-value": "\"{prop}\" neemt namen en hele getallen van -{max} tot en met {max}. Schrijf andere getallen in de HTML, als tekst of met start op <ol> of value op <li>.",
 
   // Protected slot anti-hiding
   "protected-slot-hidden": "Een beschermd slot mag niet verborgen worden ({reason}).",
+  "protected-slot-replaced": "{attr} zou op de plaats van een beschermd slot komen. Zet het slot buiten dat element.",
   "protected-slot-covered": "{layer} ligt over een beschermd slot. Zet het achter de inhoud met z-index: -1, maak het kleiner, of geef de container van het slot position: relative en een hogere z-index. Een doorzichtige versiering mag erboven blijven met pointer-events: none.",
   "protected-slot-disabled": "Interactie op een beschermd slot mag niet worden uitgeschakeld.",
+  "protected-slot-conditions": "Of het beschermde slot altijd te zien is, hangt van te veel dingen tegelijk af. Gebruik minder regels met @media, @supports, attributen en toestanden en minder waarden per variabele op het slot en wat eromheen staat, en minder verschoven of gestapelde blokken op de pagina.",
   "protected-slot-var": "var() is niet toegestaan in \"{prop}\" op een beschermd slot.",
 
   // Kapotte of onaffe HTML
@@ -169,6 +174,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "html-unclosed": "<{tag}> wordt niet afgesloten ({by}). Zet </{tag}> waar het element moet eindigen.",
   "html-block-in-p": "In een <p> past geen <{tag}>: de browser sluit eerst de alinea, dus de stijlen ervan stoppen hier. Gebruik een <div> in plaats van de <p>.",
   "html-nested": "<{tag}> mag niet in <{outer}> staan: browsers halen het eruit of weten niet waarop is geklikt. Zet ze naast elkaar.",
+  "html-copied": "Browsers kopiëren teksttags zoals <b>, <i> en <a> die nog openstaan naar elk blok erna, en dat geeft hier veel meer elementen dan er staan. Sluit ze steeds voordat het volgende blok begint.",
   "html-table-part": "<{tag}> werkt alleen in een <table>; browsers laten de tag hier weg.",
   "html-moved-from-table": "{found} staat direct in <{parent}>, dus de browser zet het boven de tabel. Zet het in een <td>.",
   "attr-twice": "<{tag}> heeft twee keer het attribuut {attr}; browsers gebruiken alleen het eerste. Zet beide waarden in één attribuut.",

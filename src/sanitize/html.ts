@@ -15,17 +15,21 @@ import {
   detectUsedBundles,
   resolveBehaviourName,
   suggestBehaviour,
+  type BehaviourValueKind,
   type PageBundle,
 } from "../behaviours/manifest.js";
+import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { checkScene } from "../scene/check.js";
 import type { ScenePayload } from "../scene/protocol.js";
-import { type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, type MediaAssetRule, type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
-import { sanitizeInlineStyle } from "./css.js";
+import { addressForRule, isUnsafeScheme, isWeb, judgeMedia, readAddress } from "./address.js";
+import { isOverBytes, sanitizeInlineStyle, sanitizeSvgValue } from "./css.js";
 import { linkMismatch, withoutTrickCharacters } from "./deceptive.js";
 import { checkStructure } from "./structure.js";
 import type { OutlineElement } from "./hidden.js";
+import { addedElement, adder, isOverCopied, settle, tagsAndComments } from "./parsed.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
 export interface IconUse {
@@ -109,7 +113,10 @@ export interface SanitizeHtmlResult {
   usedFonts: string[];
   usedBundles: PageBundle[];
   h1Count: number;
+  /** All text a visitor can see, hear or take along, for review. It is never cut: only `html.maxBytes` limits it. */
   text: string;
+  /** The first `html.maxText` characters of it, for a search index. */
+  searchText: string;
   toc: TocEntry[];
   /** The page's elements in order, for the check on hidden text and parts. @internal */
   outline: OutlineElement[];
@@ -188,48 +195,23 @@ export const ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 const CLASS_RE = /^-?[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const ICON_NAME_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const ICON_SIZE_RE = /^\d{1,3}$|^\d{1,4}(\.\d{1,3})?(px|em|rem|%)$/;
-// Any visible character of any language, but no markup, escapes, braces or invisible characters. URLs in it are checked by the runtime.
+/** SVG attributes that browsers read as CSS, where url() can lead somewhere. */
+const SVG_PAINT_ATTRS = words("fill stroke clip-path mask");
+// Any visible character of any language, but no markup, escapes, braces or invisible characters.
 export const BEHAVIOUR_VALUE_RE = /^(?:(?![<>`\\{}])[\p{L}\p{M}\p{N}\p{P}\p{S}\s]){0,300}$/u;
 const TRACK_VALUE_RE = /^[0-9,;\s]{1,16000}$/;
+/** An address that leaves the site or runs something, anywhere in a behaviour's value. */
+const ADDRESS_IN_VALUE_RE = /(?:^|[\s:;|,=("'])(?:https?:|(?:java|vb)script:|[\\/]{2})/i;
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
 /** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
 const DEFAULT_EXTERNAL_REL = "nofollow ugc noopener";
 
 // ---------- Entity decoding & escaping ----------
 
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", shy: "\u00ad", euro: "€",
-  copy: "©", reg: "®", trade: "™", hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’",
-  ldquo: "“", rdquo: "”", sbquo: "‚", bdquo: "„", laquo: "«", raquo: "»", middot: "·", bull: "•",
-  times: "×", divide: "÷", deg: "°", plusmn: "±", para: "¶", sect: "§", larr: "←", rarr: "→",
-  uarr: "↑", darr: "↓", harr: "↔", check: "✓", star: "☆", hearts: "♥",
-  eacute: "é", egrave: "è", ecirc: "ê", euml: "ë", aacute: "á", agrave: "à", acirc: "â", auml: "ä",
-  iacute: "í", iuml: "ï", oacute: "ó", ocirc: "ô", ouml: "ö", uacute: "ú", uuml: "ü", ccedil: "ç",
-  ntilde: "ñ", szlig: "ß", Eacute: "É", Auml: "Ä", Ouml: "Ö", Uuml: "Ü",
-  frac12: "½", frac14: "¼", frac34: "¾", sup2: "²", sup3: "³", micro: "µ", pound: "£", yen: "¥",
-  cent: "¢", infin: "∞", ne: "≠", le: "≤", ge: "≥", minus: "−", prime: "′", Prime: "″",
-  thinsp: "\u2009", ensp: "\u2002", emsp: "\u2003", zwj: "\u200d", zwnj: "\u200c",
-};
-
-function webAddress(href: string): URL | null {
-  if (!/^https?:/i.test(href)) return null;
-  try {
-    return new URL(href);
-  } catch {
-    return null;
-  }
-}
-
-export function decodeEntities(s: string): string {
+/** As a browser reads them. In an attribute a name without its semicolon only counts when no =, letter or digit follows. */
+export function decodeEntities(s: string, inAttribute = false): string {
   if (!s.includes("&")) return s;
-  return s.replace(/&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});?/g, (m, ref: string) => {
-    if (ref[0] === "#") {
-      const code = ref[1] === "x" || ref[1] === "X" ? Number.parseInt(ref.slice(2), 16) : Number.parseInt(ref.slice(1), 10);
-      const bad = !code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff);
-      return bad ? "\ufffd" : String.fromCodePoint(code);
-    }
-    return NAMED_ENTITIES[ref] ?? m;
-  });
+  return inAttribute ? decodeHTMLAttribute(s) : decodeHTML(s);
 }
 
 export const escText = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -329,7 +311,7 @@ function tokenize(s: string, codeTag: string, broken: { pos: number; what: strin
           i = k;
         }
       }
-      attrs.push([attr, decodeEntities(value)]);
+      attrs.push([attr, decodeEntities(value, true)]);
     }
     if (quoteOpen) broken.push({ pos, what: `A quote or > is missing in <${name}>` });
     else if (!ended) broken.push({ pos, what: `<${name}> has no >, or a quote in it is not closed` });
@@ -374,16 +356,11 @@ function cleanClasses(raw: string, onBad?: (cls: string) => void): string {
   return kept.join(" ");
 }
 
-function isDangerousScheme(raw: string): boolean {
-  const compact = raw.replace(/[\s\x00-\x1f]+/g, "").toLowerCase();
-  return /^(?:javascript|vbscript|data):/.test(compact);
-}
-
-/** A link the host may decide about, or answer with: http(s), an #anchor or a root-relative path. */
+/** A link the host may decide about, or answer with: a whole http(s) address, an #anchor or a root-relative path. */
 function isResolvable(href: string): boolean {
-  if (href.startsWith("#")) return true;
-  if (href.startsWith("/")) return !/^\/[\\/]/.test(href);
-  return /^https?:\/\//i.test(href) && URL.canParse(href);
+  const address = readAddress(href);
+  if (!address) return false;
+  return address.outside ? address.full && isWeb(address.url) : /^[#/]/.test(href);
 }
 
 /** An author's `srcset`, each address in it checked by the host like the `src` of an <img>; one refusal refuses it all. */
@@ -406,17 +383,14 @@ function checkSrcset(
   return { srcset: written.join(", "), sources };
 }
 
-function isSafeSvgAttrValue(name: string, value: string): boolean {
-  if (/javascript\s*:|vbscript\s*:|data\s*:|expression\s*\(/i.test(value)) return false;
-  if (name === "clip-path" || name === "mask" || name === "fill" || name === "stroke") {
-    // Allow url(#localId) only, never external urls.
-    if (/url\s*\(/i.test(value)) {
-      const matches = [...value.matchAll(/url\s*\(\s*['"]?([^)'"]+)['"]?\s*\)/gi)];
-      return matches.every((m) => /^#[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test((m[1] ?? "").trim()));
-    }
-  }
-  return true;
+/** What a list draws for a number: digits or, when its style has letters, a word from three letters on (10867 is "pay"). */
+function listNumber(n: number): string {
+  let word = "";
+  for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) word = String.fromCharCode(97 + ((rest - 1) % 26)) + word;
+  return word.length > 2 ? `${n} ${word}` : String(n);
 }
+
+const isSafeSvgAttrValue = (value: string): boolean => !/javascript\s*:|vbscript\s*:|data\s*:|expression\s*\(/i.test(value);
 
 const SVG_CASE_MAP: Record<string, string> = {
   viewbox: "viewBox",
@@ -499,8 +473,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     warnings.push(createIssue(code, line, column, enMessage(code, params), params));
   };
 
-  const byteLen = new TextEncoder().encode(raw).length;
-  if (byteLen > spec.html.maxBytes) {
+  if (isOverBytes(raw, spec.html.maxBytes)) {
     pushErr(0, "html-too-large", { max: spec.html.maxBytes });
     return {
       parts: [],
@@ -518,6 +491,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       usedBundles: [],
       h1Count: 0,
       text: "",
+      searchText: "",
       toc: [],
       outline: [],
       missingAnchors: [],
@@ -533,7 +507,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     }
   };
 
-  const slots: SlotUse[] = [];
   const slotCounts = new Map<string, number>();
   const icons: IconUse[] = [];
   const externalLinks: string[] = [];
@@ -545,9 +518,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const usedFonts = new Set<string>();
   const scenes: SceneUse[] = [];
   let behaviourCount = 0;
-  let imageCount = 0;
-  let audioCount = 0;
-  let videoUploadCount = 0;
   let elementCount = 0;
   let h1Count = 0;
   const textChunks: string[] = [];
@@ -563,14 +533,51 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     for (let i = stack.length - 1; i >= 0; i--) if (stack[i]!.el !== undefined) return stack[i]!.el!;
     return -1;
   };
-  const addToOutline = (pos: number, el: Pick<OutlineElement, "tag" | "id" | "classes"> & Partial<OutlineElement>): number => {
-    const parent = openElement();
-    const index = outline.push({ text: false, hidden: false, behaviour: false, ...el, parent, previous: lastChild.get(parent) ?? -1, ...locAt(pos) }) - 1;
-    lastChild.set(parent, index);
-    return index;
+  const add = adder(outline, lastChild);
+  /** Every tag that is written gets its own place in the outline, in the same order, and so does every slot and icon. */
+  const addToOutline = (pos: number, el: Pick<OutlineElement, "tag" | "id" | "classes"> & Partial<OutlineElement>, parent = openElement()): number =>
+    add({ text: false, hidden: false, behaviour: false, ...el, ...locAt(pos) }, parent);
+
+  /**
+   * These parts as one closed piece. When a browser nests them in another way than they were written, so do their elements,
+   * the last ones in the outline. `slot` is the one that they are the template of.
+   */
+  const inOnePiece = (list: DesignPart[], slot = -1): DesignPart[] => {
+    const html = list.map((p, i) => (p.kind === "html" ? p.html : `<!--${i}-->`)).join("");
+    const settled = settle(html, outline[outline[slot]?.parent ?? -1]?.tag);
+    if (!settled) return list;
+    const places = tagsAndComments(html);
+    if (settled.lost || isOverCopied(settled.nodes, places.length)) pushErr(0, "html-copied");
+    const first = slot + 1;
+    const before = outline.splice(first);
+    for (const el of lastChild.keys()) if (el >= slot) lastChild.delete(el);
+    // What is in a slot has no tag or placeholder in this HTML. It moves along with its slot.
+    const inSlot: boolean[] = [];
+    for (const { parent } of before) inSlot.push(parent >= first && (before[parent - first]!.slot !== undefined || inSlot[parent - first]!));
+    const own = [...before.keys()].filter((i) => !inSlot[i]);
+    const wrote = new Map(places.map((at, i) => [at, own[i]!]));
+    const was = (n: number) => wrote.get(settled.nodes[n]?.at ?? -1) ?? -1;
+    const known = (n: number) => before[was(n)];
+    const place: number[] = [];
+    settled.nodes.forEach(({ parent }, n) => {
+      const el = known(n);
+      const at = add(el ?? addedElement(settled.nodes, n, known), parent < 0 ? slot : place[parent]!);
+      place.push(at);
+      if (el?.slot === undefined) return;
+      const old = was(n);
+      const moved = at - (old + first);
+      for (let i = old + 1; inSlot[i]; i++) outline.push({ ...before[i]!, parent: before[i]!.parent + moved, previous: before[i]!.previous < 0 ? -1 : before[i]!.previous + moved });
+    });
+    return settled.html.split(/<!--(\d+)-->/).flatMap((s, i): DesignPart[] => (i % 2 ? [list[Number(s)]!] : s ? [{ kind: "html", html: s }] : []));
   };
 
-  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; preLine?: number; link?: { host: string; pos: number; text: string }; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  /** Attributes as they are written out; of two with one name a browser keeps the first. */
+  const asWritten = (attrs: readonly string[]): ReadonlyMap<string, string> =>
+    new Map([...attrs].reverse().map((a) => { const at = a.indexOf("="); return at < 0 ? [a, ""] as const : [a.slice(0, at), decodeEntities(a.slice(at + 2, -1), true)] as const; }));
+
+  type StackEntry = { tag: string; el?: number; outTag: string; svg: boolean; template?: boolean; replaced?: Replaced; hides?: "hidden" | "details"; summary?: boolean; hasSummary?: boolean; preLine?: number; link?: { host: string; pos: number; text: string }; heading?: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; text: string } };
+  /** What a behaviour on an open element will replace, and how to take that behaviour off its written tag again. */
+  type Replaced = { pos: number; attrs: { attr: string; paragraph: boolean }[]; firstP?: StackEntry; without: (attr: string) => void };
   const stack: StackEntry[] = [];
   const inSvg = () => stack.some((e) => e.svg);
 
@@ -595,15 +602,40 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     return true;
   };
 
+  /** Names of the groups of <details> with one that is open: browsers close every other one with that name. */
+  const openGroups = new Set<string>();
+  const staysOpen = (attrs: readonly string[]): boolean => {
+    if (!attrs.includes("open")) return false;
+    const group = asWritten(attrs).get("name");
+    const first = !group || !openGroups.has(group);
+    if (group) openGroups.add(group);
+    return first;
+  };
+
   /** How the elements open right now hide what is written next, or null when it shows. */
   const hiddenBy = (): string | null => {
     for (let i = 0; i < stack.length; i++) {
       const entry = stack[i]!;
+      if (entry.svg) return "an <svg> around it, where HTML does not show";
+      if (entry.tag === "rp") return "an <rp> around it, which browsers never show";
       if (entry.hides === "hidden") return "a hidden element around it";
       // The summary of a closed <details> still shows.
       if (entry.hides === "details" && stack[i + 1]?.summary !== true) return "a closed <details> around it";
     }
     return null;
+  };
+
+  /** A protected slot is written here: no behaviour around it may put something else in its place. */
+  const keepBehavioursOff = () => {
+    for (const { replaced } of stack) {
+      if (!replaced) continue;
+      for (const { attr, paragraph } of replaced.attrs) {
+        if (paragraph && !stack.includes(replaced.firstP!)) continue;
+        pushErr(replaced.pos, "protected-slot-replaced", { attr });
+        replaced.without(attr);
+        replaced.attrs = replaced.attrs.filter((a) => a.attr !== attr);
+      }
+    }
   };
 
   const idOk = (id: string): boolean => ID_RE.test(id) && !spec.html.reservedIds?.test(id);
@@ -629,8 +661,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       const reason = Object.hasOwn(attrs, "hidden") ? "the hidden attribute" : hiddenBy();
       if (reason) {
         pushErr(pos, "protected-slot-hidden", { reason });
-        return null;
+        // On a page that is live it stays when nothing else would show it: a visitor can still open a <details>.
+        if (!options.skipCardinalityChecks || (def.fallback && def.fallback !== "none")) return null;
       }
+      keepBehavioursOff();
     }
     const validatedAttrs: Record<string, string> = {};
     if (def.attrs) {
@@ -668,16 +702,175 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     addToOutline(pos, { tag: spec.slots[slotName]?.tag?.toLowerCase() ?? spec.slotTag, id, classes: classes?.split(" ") ?? [], slot: slotName });
     flush();
     parts.push({ kind: "slot", slot: slotUse });
-    if (!openTemplate) {
-      slots.push(slotUse);
-      slotCounts.set(slotName, (slotCounts.get(slotName) ?? 0) + 1);
-    }
+    if (!openTemplate) slotCounts.set(slotName, (slotCounts.get(slotName) ?? 0) + 1);
     return slotUse;
   };
 
+  /** Reported once per place, and left out of the page. */
+  const plain = (text: string, pos: number): string => {
+    const clean = withoutTrickCharacters(text);
+    if (clean !== text) pushErr(pos, "text-trick-character", {});
+    return clean;
+  };
+
+  /** Words that a visitor gets to see or takes along, though they are not text in the HTML: redacted and reviewed all the same. */
+  const pageText = (text: string, pos: number, kind: "text" | "phrases" = "text"): string => {
+    const clean = transformText(plain(text, pos));
+    if (clean) textChunks.push(` ${kind === "phrases" ? clean.replace(/\|/g, " ") : clean} `);
+    return clean;
+  };
+
+  type FileKind = "image" | "audio" | "video" | "scene file";
+  const videoRule = spec.media.video;
+  const fileRules: Record<FileKind, MediaAssetRule<TContext> | undefined> = {
+    image: spec.media.images,
+    audio: spec.media.audio,
+    video: videoRule?.validateSrc ? { validateSrc: (src) => videoRule.validateSrc!(src, ctx), max: videoRule.maxUploaded } : undefined,
+    "scene file": spec.scenes?.files,
+  };
+  const fileCounts: Record<FileKind, number> = { image: 0, audio: 0, video: 0, "scene file": 0 };
+
+  /** A file the page loads, checked by the site's rule for its kind and counted once against that rule's maximum. */
+  const checkFile = (kind: FileKind, written: string): Extract<MediaValidationResult, { ok: true }> | { reason?: string } | { max: number } => {
+    const rule = fileRules[kind];
+    if (!rule) return { reason: `this site takes no ${kind} files` };
+    const res = judgeMedia(rule, written, ctx);
+    if (!res.ok) return { reason: res.reason };
+    if (rule.max !== undefined && !mediaSet.has(res.resolvedSrc) && ++fileCounts[kind] > rule.max) return { max: rule.max };
+    mediaSet.add(res.resolvedSrc);
+    return res;
+  };
+
+  /** The same, reported when it is refused. */
+  const takeFile = (kind: FileKind, written: string, tag: string, pos: number): Extract<MediaValidationResult, { ok: true }> | null => {
+    const file = checkFile(kind, written);
+    if ("ok" in file) return file;
+    if ("max" in file) pushErr(pos, "attr-media-limit", { kind, max: file.max });
+    else pushErr(pos, "attr-media-invalid", { tag, reason: file.reason ?? `invalid ${kind} source` });
+    return null;
+  };
+
+  const embeds = videoRule?.embeds;
+  const parseEmbed = (src: string): VideoEmbed | null => parseVideoUrl(src, { youtube: embeds?.youtube === true, vimeo: embeds?.vimeo === true });
+
+  /** A YouTube or Vimeo video, counted against the site's maximum. */
+  const takeEmbed = (video: VideoEmbed, written: string, pos: number): VideoEmbed | null => {
+    const max = embeds?.max ?? 6;
+    if (videos.length >= max) {
+      pushErr(pos, "video-too-many", { max });
+      return null;
+    }
+    videos.push(video);
+    if (/[?&]autoplay=(?!0)/i.test(written)) pushWarn(pos, "video-autoplay");
+    return video;
+  };
+
+  interface PageLink {
+    href: string;
+    /** Where the author's own address goes, before the site rewrites it. */
+    host?: string;
+    /** Judged by the policy: `links.rewriteExternal` may still send it through the site's own redirect page. */
+    external?: boolean;
+    rel?: string;
+    newTab?: boolean;
+    attrs?: Record<string, string>;
+    /** The required anchors it counts as. */
+    anchors?: string[];
+    /** The host's own rule had an answer for it. */
+    answered?: boolean;
+  }
+
+  /** An address that the page sends visitors to, judged as their browser reads it. Null when it is refused (and reported). */
+  const takeLink = (written: string, pos: number): PageLink | null => {
+    const href = written.trim();
+    const refuse = (reason: string) => {
+      pushErr(pos, "link-invalid", { href: href.slice(0, 200), reason });
+      return null;
+    };
+    const address = readAddress(href);
+    if (!address) return refuse("invalid URL");
+    const { url } = address;
+    if (isUnsafeScheme(url)) return refuse("unsafe scheme");
+    const web = address.outside && isWeb(url);
+    if (web && (url.username || url.password)) return refuse(`it opens ${url.hostname}, not the name before the @`);
+    if (web && !address.full) return refuse(`it opens ${url.hostname}; write the whole address, starting with https://`);
+
+    const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(addressForRule(href), ctx) : undefined;
+    if (answer) {
+      if ("refuse" in answer) return refuse(answer.refuse);
+      if (!isResolvable(answer.href)) return refuse("the site's own address for it is not a valid link");
+      return {
+        href: addressForRule(answer.href),
+        host: web ? url.hostname : undefined,
+        rel: answer.rel,
+        newTab: readAddress(answer.href)?.outside,
+        attrs: answer.attrs,
+        anchors: href.startsWith("#") ? [href] : (spec.links.requiredAnchors ?? []).filter((r) => r.rewriteTo?.(ctx) === answer.href).map((r) => r.href),
+        answered: true,
+      };
+    }
+    if (href.startsWith("#")) {
+      const req = spec.links.requiredAnchors?.find((r) => r.href === href);
+      const rewritten = req?.rewriteTo?.(ctx);
+      if (!rewritten) return { href, anchors: [href] };
+      const rel = req?.stampRel ? req.stampRel(ctx) : spec.links.stampExternalRel?.(ctx);
+      return { href: rewritten, anchors: [href], rel, newTab: /^https?:\/\//i.test(rewritten) };
+    }
+    if (!address.outside) {
+      if (!href.startsWith("/")) return refuse("invalid URL");
+      return spec.links.allowRelativePaths ? { href } : refuse("relative paths are not allowed");
+    }
+    if (/^(?:mailto|tel):$/.test(url.protocol) && spec.links.contactLinks !== "allow") {
+      pushErr(pos, "link-contact", { href: href.slice(0, 60), hint: spec.links.contactLinkHint ?? "" });
+      return null;
+    }
+    if (url.protocol === "mailto:") return { href };
+    if (url.protocol !== "https:" && (url.protocol !== "http:" || spec.links.httpsOnly !== false)) return refuse("only https:// links are allowed");
+    if (spec.links.policy === "allowlist") {
+      const host = url.hostname;
+      if (!(spec.links.allowedDomains ?? []).some((d) => host === d.toLowerCase() || host.endsWith(`.${d.toLowerCase()}`))) {
+        pushErr(pos, "link-domain-not-allowed", { href });
+        return null;
+      }
+    }
+    if (!externalLinkSeen.has(url.href)) {
+      const max = spec.links.maxExternal ?? MAX_EXTERNAL_LINKS_DEFAULT;
+      if (externalLinkSeen.size >= max) {
+        pushErr(pos, "link-too-many", { max });
+        return null;
+      }
+      externalLinkSeen.add(url.href);
+      externalLinks.push(url.href);
+    }
+    return { href: url.href, host: url.hostname, external: true, rel: spec.links.stampExternalRel?.(ctx) ?? DEFAULT_EXTERNAL_REL, newTab: true };
+  };
+
+  /** A behaviour's value, checked as the thing it is. Null when it is refused (and reported). */
+  const behaviourValue = (kind: BehaviourValueKind, value: string, tag: string, pos: number): string | null => {
+    if (kind === "text" || kind === "phrases") return pageText(value, pos, kind);
+    if (kind === "link") return takeLink(value, pos)?.href ?? null;
+    if (kind !== "video") return takeFile(kind, value, tag, pos)?.resolvedSrc ?? null;
+    const video = parseEmbed(value);
+    if (video) return takeEmbed(video, value, pos) && !embeds?.asLinks?.(ctx) ? video.embed : null;
+    if (fileRules.video) return takeFile("video", value, tag, pos)?.resolvedSrc ?? null;
+    const players = [embeds?.youtube && "YouTube", embeds?.vimeo && "Vimeo"].filter(Boolean).join(" or ");
+    pushErr(pos, "attr-media-invalid", { tag, reason: players ? `write the address of a ${players} video` : "this site takes no videos" });
+    return null;
+  };
+
+  /** A value that no contract says anything about: what it does is not known here, so it may not hold an address. */
+  const plainValue = (attr: string, value: string, pos: number): string | null => {
+    if (!ADDRESS_IN_VALUE_RE.test(value)) return value;
+    pushErr(pos, "behaviour-value-address", { attr });
+    return null;
+  };
+
   const behaviourAttrStart = `data-${spec.behaviourPrefix}-`;
-  /** One `data-*` attribute of the author's: the checked attribute to write, or null when it is dropped (and reported). */
-  const behaviourAttr = (attr: string, rawVal: string, pos: number): string | null => {
+  /**
+   * One `data-*` attribute of the author's: the checked attribute to write, or null when it is dropped (and reported).
+   * What it takes the place of goes in `replaced`.
+   */
+  const behaviourAttr = (attr: string, rawVal: string, { name: tag, pos }: { name: string; pos: number }, replaced: Replaced["attrs"]): string | null => {
     const written = (val: string) => (val ? `${attr}="${escAttr(val)}"` : attr);
     if (!attr.startsWith(behaviourAttrStart)) {
       pushWarn(pos, "data-attribute-dropped", { attr, prefix: spec.behaviourPrefix });
@@ -693,10 +886,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         pushErr(pos, "behaviour-value-invalid", { attr });
         return null;
       }
-      const isLabel = spec.allowedLabelAttrs.has(rest);
-      const cleanVal = isLabel ? transformText(rawVal.slice(0, 120)) : rawVal;
-      if (isLabel && cleanVal) textChunks.push(cleanVal);
-      return `${attr}="${escAttr(cleanVal)}"`;
+      if (spec.replacedParts.has(rest)) replaced.push({ attr, paragraph: false });
+      const kind = spec.childValues.get(rest);
+      const val = spec.allowedLabelAttrs.has(rest) ? pageText(rawVal.slice(0, 120), pos) : kind && rawVal.trim() ? behaviourValue(kind, rawVal, tag, pos) : plainValue(attr, rawVal, pos);
+      return val === null ? null : `${attr}="${escAttr(val)}"`;
     }
     const canonical = spec.customBehaviours.has(rest) ? rest : resolveBehaviourName(rest);
     if (!canonical) {
@@ -717,21 +910,33 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       pushErr(pos, "behaviour-value-invalid", { attr });
       return null;
     }
+    const { holds = {}, replaces = [] } = behaviourContract(spec, canonical);
+    let val: string | null = rawVal;
+    if (holds[""] && rawVal.trim()) val = behaviourValue(holds[""], rawVal.trim(), tag, pos);
+    else if (Object.keys(holds).some((k) => k.endsWith(":"))) {
+      // Read as the runtime does: settings between semicolons, a name up to the first colon.
+      val = rawVal
+        .split(";")
+        .map((setting) => {
+          const colon = setting.indexOf(":") + 1;
+          const kind = holds[setting.slice(0, colon).trim().toLowerCase()];
+          if (!kind || !setting.slice(colon).trim()) return plainValue(attr, setting, pos) ?? "";
+          const checked = behaviourValue(kind, setting.slice(colon).trim(), tag, pos);
+          return checked === null ? "" : `${setting.slice(0, colon)} ${checked}`;
+        })
+        .join(";");
+    } else val = plainValue(attr, rawVal, pos);
+    if (val === null) return null;
     behaviourCount++;
     usedBehaviours.add(canonical);
-    // What the runtime shows of a value is page text too: redacted, and part of what moderation reads.
-    const shown = (s: string) => {
-      const clean = transformText(s);
-      textChunks.push(` ${clean.replace(/\|/g, " ")} `);
-      return clean;
-    };
-    if (canonical === "typewriter" && rawVal) return written(shown(rawVal));
-    if (canonical === "estimate") return written(rawVal.replace(/((?:^|;)\s*currency\s*:)([^;]*)/gi, (_, key: string, currency: string) => key + shown(currency)));
-    return written(rawVal);
+    if (replaces.includes("")) replaced.push({ attr, paragraph: false });
+    else if (replaces.includes("<p>")) replaced.push({ attr, paragraph: true });
+    return written(val);
   };
 
   /** Start a template slot: what follows, up to its end tag, is collected as its template. */
-  const beginTemplate = (tag: string, slotName: string, def: SlotDef<TContext>, attrs: Record<string, string>, id: string | undefined, classes: string | undefined, pos: number) => {
+  const beginTemplate = (tok: { name: string; pos: number }, slotName: string, def: SlotDef<TContext>, attrs: Record<string, string>, id: string | undefined, classes: string | undefined) => {
+    const { name: tag, pos } = tok;
     // Behaviours on the slot's own tag (a filter, a carousel) go to the host's list element.
     const behaviours = Object.entries(attrs).filter(([k]) => k.startsWith(behaviourAttrStart));
     const rest = Object.fromEntries(Object.entries(attrs).filter(([k]) => !behaviours.some(([b]) => b === k)));
@@ -741,25 +946,36 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       skipStack.push(tag);
       return;
     }
-    const written = behaviours.map(([k, v]) => behaviourAttr(k, v, pos)).filter((x) => x !== null);
-    if (written.length) use.behaviours = ` ${written.join(" ")}`;
+    const replaced: Replaced["attrs"] = [];
+    const written = new Map(behaviours.map(([k, v]) => [k, behaviourAttr(k, v, tok, replaced)] as const).filter((b): b is [string, string] => b[1] !== null));
+    const write = () => {
+      if (written.size) use.behaviours = ` ${[...written.values()].join(" ")}`;
+      else delete use.behaviours;
+    };
+    const without = (attr: string) => {
+      written.delete(attr);
+      write();
+    };
+    write();
     openTemplate = { use, outer: parts };
     parts = [];
-    stack.push({ tag, el: outline.length - 1, outTag: tag, svg: false, template: true });
+    stack.push({ tag, el: outline.length - 1, outTag: tag, svg: false, template: true, ...(replaced.length ? { replaced: { pos, attrs: replaced, without } } : {}) });
+    // The host draws the items of a protected list itself.
+    if (def.protected) keepBehavioursOff();
   };
 
-  const endTemplate = () => {
+  const endTemplate = (slot: number) => {
     if (!openTemplate) return;
     flush();
     const { use, outer } = openTemplate;
-    if (parts.some((p) => p.kind !== "html" || p.html.trim())) use.template = parts;
+    if (parts.some((p) => p.kind !== "html" || p.html.trim())) use.template = inOnePiece(parts, slot);
     parts = outer;
     openTemplate = null;
   };
 
   const closeTag = (entry: StackEntry) => {
     if (entry.template) {
-      endTemplate();
+      endTemplate(entry.el!);
       return;
     }
     if (entry.link) {
@@ -779,32 +995,25 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     buf += `</${entry.outTag}>`;
   };
 
-  /** An image, model or other file, checked by the host's rule for it and counted once against that rule's maximum. */
+  /** An image, model or other file that a scene loads. */
   const sceneFile = (written: string, isFile: boolean): { url: string } | { reason: string } | null => {
-    const audio = spec.media.audio;
-    const video = spec.media.video;
-    const rules = [
-      { test: /\.(?:mp3|ogg|wav|m4a)(?:[?#]|$)/i, rule: audio, count: () => ++audioCount, kind: "audio" },
-      { test: /\.(?:mp4|webm|mov)(?:[?#]|$)/i, rule: video?.validateSrc ? { validateSrc: video.validateSrc, max: video.maxUploaded } : undefined, count: () => ++videoUploadCount, kind: "video" },
-      { test: /\.(?:png|jpe?g|webp|avif|gif|svg)(?:[?#]|$)/i, rule: spec.media.images, count: () => ++imageCount, kind: "image" },
-      { test: /./, rule: spec.scenes?.files, count: () => ++sceneFileCount, kind: "scene file" },
+    const kinds: [FileKind, RegExp][] = [
+      ["audio", /\.(?:mp3|ogg|wav|m4a)(?:[?#]|$)/i],
+      ["video", /\.(?:mp4|webm|mov)(?:[?#]|$)/i],
+      ["image", /\.(?:png|jpe?g|webp|avif|gif|svg)(?:[?#]|$)/i],
+      ["scene file", /./],
     ];
     let reason: string | undefined;
     // The rule for its kind goes first and gives the reason; an address without an extension may be any of them.
-    for (const { test, rule, count, kind } of rules.sort((a, b) => Number(b.test.test(written)) - Number(a.test.test(written)))) {
-      if (!rule) continue;
-      const res = rule.validateSrc(written, ctx);
-      if (!res.ok) {
-        reason ??= res.reason ?? "not one of this site's files";
-        continue;
-      }
-      if (!mediaSet.has(res.resolvedSrc) && rule.max !== undefined && count() > rule.max) return { reason: `too many ${kind} files, at most ${rule.max}` };
-      mediaSet.add(res.resolvedSrc);
-      return { url: res.resolvedSrc };
+    for (const [kind] of kinds.sort((a, b) => Number(b[1].test(written)) - Number(a[1].test(written)))) {
+      if (!fileRules[kind]) continue;
+      const file = checkFile(kind, written);
+      if ("ok" in file) return { url: file.resolvedSrc };
+      if ("max" in file) return { reason: `too many ${kind} files, at most ${file.max}` };
+      reason ??= file.reason ?? "not one of this site's files";
     }
     return isFile && reason ? { reason } : null;
   };
-  let sceneFileCount = 0;
 
   /** `<ap-scene>`: its checked code goes into an attribute, for the runtime to run in a sandboxed frame. */
   const writeScene = (tok: Extract<Tok, { t: "start" }>) => {
@@ -829,10 +1038,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         else if (attr === "id") id = value;
         else track = value;
       } else if (attr === "poster") {
-        const res = spec.media.images.validateSrc(value, ctx);
-        if (!res.ok) pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason ?? "invalid image source" });
-        else if (spec.media.images.max !== undefined && !mediaSet.has(res.resolvedSrc) && ++imageCount > spec.media.images.max) pushErr(tok.pos, "attr-media-limit", { kind: "image", max: spec.media.images.max });
-        else mediaSet.add((poster = res.resolvedSrc));
+        poster = takeFile("image", value, tag, tok.pos)?.resolvedSrc ?? "";
       } else if (/^on[a-z]+$/.test(attr)) pushErr(tok.pos, "attr-event-handler", { attr, tag });
       else pushErr(tok.pos, "attr-not-allowed", { attr, tag });
     }
@@ -849,6 +1055,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     textChunks.push(` ${label} `, ...checked.texts.map((t) => ` ${t} `));
     const { line, column } = locAt(tok.pos);
     scenes.push({ code, label, ...(id ? { id } : {}), modules: checked.modules, files: checked.files.map(([, url]) => url), line, column });
+    const el = addToOutline(tok.pos, { tag: "div", ...(id ? { id } : {}), classes: cls ? cls.split(" ") : [], behaviour: true });
+    if (poster) addToOutline(tok.pos, { tag: "img", classes: [] }, el);
     const payload: ScenePayload = { code: checked.code, modules: checked.modules, files: checked.files, colors: checked.colors, label, ...(track ? { track } : {}) };
     buf +=
       `<div${id ? ` id="${escAttr(id)}"` : ""}${cls ? ` class="${escAttr(cls)}"` : ""} role="img" aria-label="${escAttr(label)}" data-${spec.behaviourPrefix}-three="${escAttr(JSON.stringify(payload))}">` +
@@ -895,13 +1103,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       missingAt.push(pos);
     }
   }
-
-  /** Reported once per place, and left out of the page. */
-  const plain = (text: string, pos: number): string => {
-    const clean = withoutTrickCharacters(text);
-    if (clean !== text) pushErr(pos, "text-trick-character", {});
-    return clean;
-  };
 
   for (const tok of tokens) {
     // 1. Inside a disallowed element skip region
@@ -985,9 +1186,11 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       continue;
     }
 
-    // 5. Start tag
+    // 5. Start tag. Of two attributes with one name a browser keeps the first.
     const tag = tok.name;
-    // Behaviour values have their own check.
+    const names = new Set<string>();
+    tok.attrs = tok.attrs.filter(([name]) => !names.has(name) && names.add(name));
+    // The words in a behaviour's value are cleaned where they are read.
     for (const attr of tok.attrs) if (!attr[0].startsWith("data-")) attr[1] = plain(attr[1], tok.pos);
 
     // 5a. Icon tag (`<ap-icon>`, or the spec's own `iconTag`)
@@ -1027,6 +1230,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             column,
           };
           flush();
+          addToOutline(tok.pos, { tag: "svg", classes: ["ap-icon", ...(classes?.split(" ") ?? [])] });
           parts.push({ kind: "icon", icon: iconUse });
           icons.push(iconUse);
         }
@@ -1062,7 +1266,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       if (tok.selfClosing) {
         validateSlotAndPush(slotName, def, attrsObj, id, classes, undefined, tok.pos);
       } else if (def.template) {
-        beginTemplate(tag, slotName, def, attrsObj, id, classes, tok.pos);
+        beginTemplate(tok, slotName, def, attrsObj, id, classes);
       } else {
         activeTagSlot = { tag, slotName, id, classes, attrs: attrsObj, innerChunks: [], pos: tok.pos };
       }
@@ -1084,7 +1288,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       if (tok.selfClosing || VOID_ELEMENTS.has(tag)) {
         validateSlotAndPush(semanticSlotName, def, attrsObj, id, classes, undefined, tok.pos);
       } else if (def.template) {
-        beginTemplate(tag, semanticSlotName, def, attrsObj, id, classes, tok.pos);
+        beginTemplate(tok, semanticSlotName, def, attrsObj, id, classes);
       } else {
         activeTagSlot = { tag, slotName: semanticSlotName, id, classes, attrs: attrsObj, innerChunks: [], pos: tok.pos };
       }
@@ -1093,35 +1297,23 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     // 5d. Special case: `<iframe>` only for allowed YouTube/Vimeo video embeds
     if (tag === "iframe") {
-      const embeds = spec.media.video?.embeds;
-      if (!embeds || (!embeds.youtube && !embeds.vimeo)) {
-        pushErr(tok.pos, "video-not-allowed");
-        if (!tok.selfClosing) skipStack.push("iframe");
-        continue;
-      }
       const attrMap = new Map(tok.attrs);
       const src = attrMap.get("src") ?? "";
-      const video = parseVideoUrl(src, { youtube: embeds.youtube, vimeo: embeds.vimeo });
-      if (!video) {
-        pushErr(tok.pos, "video-not-allowed");
+      const video = parseEmbed(src);
+      if (!video) pushErr(tok.pos, "video-not-allowed");
+      if (!video || !takeEmbed(video, src, tok.pos)) {
         if (!tok.selfClosing) skipStack.push("iframe");
         continue;
       }
-      const maxVideos = embeds.max ?? 6;
-      if (videos.length >= maxVideos) {
-        pushErr(tok.pos, "video-too-many", { max: maxVideos });
-        if (!tok.selfClosing) skipStack.push("iframe");
-        continue;
-      }
-      videos.push(video);
-      if (/[?&]autoplay=(?!0)/i.test(src)) pushWarn(tok.pos, "video-autoplay");
       const rawTitle = attrMap.get("title")?.trim();
-      if (!rawTitle && embeds.warnMissingTitle !== false) pushWarn(tok.pos, "video-title");
-      if (embeds.asLinks?.(ctx)) {
+      if (!rawTitle && embeds?.warnMissingTitle !== false) pushWarn(tok.pos, "video-title");
+      if (embeds?.asLinks?.(ctx)) {
         const label = transformText((rawTitle || "Video").slice(0, 140));
         const extra = attrMap.get("class") ? cleanClasses(attrMap.get("class")!) : "";
         const rel = spec.links.stampExternalRel?.(ctx) ?? DEFAULT_EXTERNAL_REL;
-        buf += `<a class="${escAttr(`${embeds.linkClass ?? "video-link"}${extra ? ` ${extra}` : ""}`)}" href="${escAttr(video.watch)}" rel="${escAttr(rel)}">▶ ${escText(label)}</a>`;
+        const cls = `${embeds.linkClass ?? "video-link"}${extra ? ` ${extra}` : ""}`;
+        addToOutline(tok.pos, { tag: "a", classes: cls.split(" ") });
+        buf += `<a class="${escAttr(cls)}" href="${escAttr(video.watch)}" rel="${escAttr(rel)}">▶ ${escText(label)}</a>`;
         textChunks.push(` ${label} `);
         if (!tok.selfClosing) skipStack.push("iframe");
         continue;
@@ -1148,6 +1340,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         const v = attrMap.get(dim);
         if (v && /^\d{1,4}$/.test(v)) outAttrs.push(`${dim}="${v}"`);
       }
+      addToOutline(tok.pos, { tag: "iframe", ...(id && idOk(id) ? { id } : {}), classes: cls ? cls.split(" ") : [], attributes: asWritten(outAttrs), ...(Number(attrMap.get("width")) > 0 ? { width: Number(attrMap.get("width")) } : {}) });
       buf += `<iframe ${outAttrs.join(" ")}></iframe>`;
       if (!tok.selfClosing) skipStack.push("iframe");
       continue;
@@ -1199,7 +1392,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       if (!tok.selfClosing) skipStack.push(tag);
       continue;
     }
-    if (tag === "video" && !spec.media.video?.validateSrc) {
+    if (tag === "video" && !fileRules.video) {
       pushErr(tok.pos, "element-not-allowed", { tag });
       if (!tok.selfClosing) skipStack.push(tag);
       continue;
@@ -1212,12 +1405,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     const outAttrs: string[] = [];
     let hasValidSrc = false;
     let idForHeading: string | undefined;
-    let anchorHref: string | null = null;
-    /** Where the author's own address goes, before the site rewrites it. */
-    let linkHost: string | undefined;
-    let stampedRel: string | null = null;
-    let openInNewTab = false;
-    const hostAttrs = new Map<string, string>();
+    let link: PageLink | null = null;
+    const replaced: Replaced["attrs"] = [];
     let dropElement = false;
     let hasAlt = false;
     let inlineStyle: string | undefined;
@@ -1248,6 +1437,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           inlineStyle = cleaned.css;
         }
         cleaned.usedFonts.forEach((f) => usedFonts.add(f));
+        cleaned.media.forEach((m) => mediaSet.add(m));
         continue;
       }
 
@@ -1300,17 +1490,19 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
       // SVG attributes
       if (isSvgEl) {
-        if (SVG_ATTRS.has(attr) && isSafeSvgAttrValue(attr, rawVal)) {
-          outAttrs.push(`${SVG_CASE_MAP[attr] ?? attr}="${escAttr(rawVal)}"`);
-        } else {
+        if (!SVG_ATTRS.has(attr) || !isSafeSvgAttrValue(rawVal)) {
           pushErr(tok.pos, "attr-not-allowed", { attr, tag });
+          continue;
         }
+        const val = SVG_PAINT_ATTRS.has(attr) ? sanitizeSvgValue(attr, rawVal, spec, ctx) : rawVal;
+        if (val === null) pushErr(tok.pos, "attr-invalid-value", { attr, tag, reason: "write plain CSS; url() takes only a part of this page, as in url(#id)" });
+        else outAttrs.push(`${SVG_CASE_MAP[attr] ?? attr}="${escAttr(val)}"`);
         continue;
       }
 
       // Behaviour attributes (`data-<prefix>-<name>`)
       if (attr.startsWith("data-")) {
-        const out = behaviourAttr(attr, rawVal, tok.pos);
+        const out = behaviourAttr(attr, rawVal, tok, replaced);
         if (out) outAttrs.push(out);
         continue;
       }
@@ -1321,124 +1513,19 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           const href = rawVal.trim();
           if (href.includes(ITEM_HREF) && spec.links.itemHref) {
             const here = openTemplate !== null || (typeof spec.links.itemHref === "function" && spec.links.itemHref(ctx));
-            if (href === ITEM_HREF && here) anchorHref = ITEM_HREF;
+            if (href === ITEM_HREF && here) link = { href };
             else pushErr(tok.pos, href === ITEM_HREF ? "link-needs-item" : "link-item-whole", {});
             continue;
           }
-          if (isDangerousScheme(href)) {
-            pushErr(tok.pos, "link-invalid", { href: href.slice(0, 40), reason: "unsafe scheme" });
-            continue;
-          }
-          const web = webAddress(href);
-          if (web && (web.username || web.password)) {
-            pushErr(tok.pos, "link-invalid", { href: href.slice(0, 60), reason: `it opens ${web.hostname}, not the name before the @` });
-            continue;
-          }
-          linkHost = web?.hostname;
-          const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(href, ctx) : undefined;
-          if (!answer) unanswered.add(tok.pos);
-          if (answer) {
-            if ("refuse" in answer) {
-              pushErr(tok.pos, "link-invalid", { href, reason: answer.refuse });
-              continue;
-            }
-            if (!isResolvable(answer.href)) {
-              pushErr(tok.pos, "link-invalid", { href, reason: "the site's own address for it is not a valid link" });
-              continue;
-            }
-            const counted = href.startsWith("#") ? [href] : (spec.links.requiredAnchors ?? []).filter((r) => r.rewriteTo?.(ctx) === answer.href).map((r) => r.href);
-            for (const anchor of counted) anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
-            anchorHref = answer.href;
-            stampedRel = answer.rel ?? null;
-            openInNewTab = /^https?:/i.test(answer.href);
-            for (const [n, v] of Object.entries(answer.attrs ?? {})) {
-              if (/^data-[a-z][a-z0-9-]{0,40}$/.test(n) && !n.startsWith("data-hx-")) hostAttrs.set(n, v);
-            }
-            continue;
-          }
-          if (href.startsWith("#")) {
-            anchorCounts.set(href, (anchorCounts.get(href) ?? 0) + 1);
-            const req = spec.links.requiredAnchors?.find((r) => r.href === href);
-            if (req?.rewriteTo) {
-              const rewritten = req.rewriteTo(ctx);
-              if (rewritten) {
-                anchorHref = rewritten;
-                if (req.stampRel) stampedRel = req.stampRel(ctx);
-                else if (spec.links.stampExternalRel) stampedRel = spec.links.stampExternalRel(ctx);
-                openInNewTab = /^https?:\/\//i.test(rewritten);
-                continue;
-              }
-            }
-            anchorHref = href;
-            continue;
-          }
-          if (href.startsWith("/") && !href.startsWith("//")) {
-            if (spec.links.allowRelativePaths) {
-              anchorHref = href;
-            } else {
-              pushErr(tok.pos, "link-invalid", { href, reason: "relative paths are not allowed" });
-            }
-            continue;
-          }
-          if (/^(?:mailto|tel):/i.test(href) && spec.links.contactLinks !== "allow") {
-            pushErr(tok.pos, "link-contact", { href: href.slice(0, 60), hint: spec.links.contactLinkHint ?? "" });
-            continue;
-          }
-          if (/^mailto:/i.test(href)) {
-            anchorHref = href;
-            continue;
-          }
-          let parsedUrl: URL;
-          try {
-            parsedUrl = new URL(href);
-          } catch {
-            pushErr(tok.pos, "link-invalid", { href, reason: "invalid URL" });
-            continue;
-          }
-          if (parsedUrl.protocol !== "https:" && (parsedUrl.protocol !== "http:" || spec.links.httpsOnly !== false)) {
-            pushErr(tok.pos, "link-invalid", { href, reason: "only https:// links are allowed" });
-            continue;
-          }
-          if (spec.links.policy === "allowlist") {
-            const host = parsedUrl.hostname.toLowerCase();
-            const okDomain = (spec.links.allowedDomains ?? []).some(
-              (d) => host === d.toLowerCase() || host.endsWith(`.${d.toLowerCase()}`),
-            );
-            if (!okDomain) {
-              pushErr(tok.pos, "link-domain-not-allowed", { href });
-              continue;
-            }
-          }
-          const maxExt = spec.links.maxExternal ?? MAX_EXTERNAL_LINKS_DEFAULT;
-          const normKey = parsedUrl.toString();
-          if (!externalLinkSeen.has(normKey)) {
-            if (externalLinkSeen.size >= maxExt) {
-              pushErr(tok.pos, "link-too-many", { max: maxExt });
-              continue;
-            }
-            externalLinkSeen.add(normKey);
-            externalLinks.push(normKey);
-          }
-          anchorHref = spec.links.rewriteExternal ? spec.links.rewriteExternal(parsedUrl.toString(), ctx) : parsedUrl.toString();
-          stampedRel = spec.links.stampExternalRel?.(ctx) ?? DEFAULT_EXTERNAL_REL;
-          openInNewTab = true;
+          link = takeLink(href, tok.pos);
+          if (link && !link.answered) unanswered.add(tok.pos);
+          for (const anchor of link?.anchors ?? []) anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
           continue;
         }
 
         if (tag === "img" && attr === "src") {
-          const res = spec.media.images.validateSrc(rawVal, ctx);
-          if (!res.ok) {
-            pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason ?? "invalid image source" });
-            continue;
-          }
-          if (spec.media.images.max !== undefined && !mediaSet.has(res.resolvedSrc)) {
-            imageCount++;
-            if (imageCount > spec.media.images.max) {
-              pushErr(tok.pos, "attr-media-limit", { kind: "image", max: spec.media.images.max });
-              continue;
-            }
-          }
-          mediaSet.add(res.resolvedSrc);
+          const res = takeFile("image", rawVal, tag, tok.pos);
+          if (!res) continue;
           hasValidSrc = true;
           outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
           if (res.srcset) outAttrs.push(`srcset="${escAttr(res.srcset)}"`);
@@ -1454,67 +1541,30 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           continue;
         }
 
-        if (tag === "audio" && attr === "src") {
-          const rule = spec.media.audio!;
-          const res = rule.validateSrc(rawVal, ctx);
-          if (!res.ok) {
-            pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason ?? "invalid audio source" });
-            continue;
-          }
-          if (rule.max !== undefined && !mediaSet.has(res.resolvedSrc)) {
-            audioCount++;
-            if (audioCount > rule.max) {
-              pushErr(tok.pos, "attr-media-limit", { kind: "audio", max: rule.max });
-              continue;
-            }
-          }
-          mediaSet.add(res.resolvedSrc);
-          hasValidSrc = true;
-          outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
+        if ((tag === "audio" || tag === "video") && attr === "src") {
+          const res = takeFile(tag, rawVal, tag, tok.pos);
+          if (res) outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
           continue;
         }
 
-        if (tag === "video" && (attr === "src" || attr === "poster")) {
-          const validator = attr === "poster" ? spec.media.images.validateSrc : spec.media.video?.validateSrc;
-          if (!validator) continue;
-          const res = validator(rawVal, ctx);
-          if (!res.ok) {
-            pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason ?? "invalid media source" });
-            continue;
+        // A poster and a <source> belong to a picture or player that is counted already.
+        if ((tag === "video" && attr === "poster") || (tag === "source" && attr === "src")) {
+          let res: MediaValidationResult | undefined;
+          for (const kind of tag === "video" ? (["image"] as const) : (["image", "video", "audio"] as const)) {
+            const rule = fileRules[kind];
+            if (rule && !res?.ok) res = judgeMedia(rule, rawVal, ctx);
           }
-          if (attr === "src") {
-            const maxV = spec.media.video?.maxUploaded;
-            if (maxV !== undefined && !mediaSet.has(res.resolvedSrc)) {
-              videoUploadCount++;
-              if (videoUploadCount > maxV) {
-                pushErr(tok.pos, "attr-media-limit", { kind: "video", max: maxV });
-                continue;
-              }
-            }
-            hasValidSrc = true;
+          if (!res?.ok) {
+            pushErr(tok.pos, "attr-media-invalid", { tag, reason: (tag === "video" && res?.reason) || "invalid source URL" });
+            continue;
           }
           mediaSet.add(res.resolvedSrc);
           outAttrs.push(`${attr}="${escAttr(res.resolvedSrc)}"`);
           continue;
         }
 
-        if (tag === "source" && attr === "src") {
-          const imgRes = spec.media.images.validateSrc(rawVal, ctx);
-          const vidRes = !imgRes.ok && spec.media.video?.validateSrc ? spec.media.video.validateSrc(rawVal, ctx) : null;
-          const audRes = !imgRes.ok && (!vidRes || !vidRes.ok) && spec.media.audio ? spec.media.audio.validateSrc(rawVal, ctx) : null;
-          const chosen = imgRes.ok ? imgRes : vidRes?.ok ? vidRes : audRes?.ok ? audRes : null;
-          if (!chosen) {
-            pushErr(tok.pos, "attr-media-invalid", { tag, reason: "invalid source URL" });
-            continue;
-          }
-          mediaSet.add(chosen.resolvedSrc);
-          hasValidSrc = true;
-          outAttrs.push(`src="${escAttr(chosen.resolvedSrc)}"`);
-          continue;
-        }
-
         if (tag === "source" && attr === "srcset") {
-          const candidates = checkSrcset(rawVal, (src) => spec.media.images.validateSrc(src, ctx));
+          const candidates = checkSrcset(rawVal, (src) => judgeMedia(spec.media.images, src, ctx));
           if ("reason" in candidates) {
             pushErr(tok.pos, "attr-media-invalid", { tag, reason: candidates.reason });
             continue;
@@ -1533,6 +1583,16 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           continue;
         }
 
+        // The number of a list item is on the page, so it is text like the rest.
+        if ((tag === "li" && attr === "value") || (tag === "ol" && attr === "start")) {
+          const n = Number.parseInt(rawVal, 10);
+          if (Number.isSafeInteger(n)) {
+            pageText(listNumber(n), tok.pos);
+            outAttrs.push(`${attr}="${n}"`);
+          } else pushErr(tok.pos, "attr-invalid-value", { attr, tag, reason: "write a whole number" });
+          continue;
+        }
+
         if (attr === "controls" || attr === "loop" || attr === "muted" || attr === "playsinline" || attr === "open" || attr === "disabled" || attr === "reversed") {
           outAttrs.push(attr);
           continue;
@@ -1545,11 +1605,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       pushErr(tok.pos, "attr-not-allowed", { attr, tag });
     }
 
-    if (tag === "a" && anchorHref) {
-      outAttrs.unshift(`href="${escAttr(anchorHref)}"`);
-      if (openInNewTab && spec.links.openExternalInNewTab === true) outAttrs.push(`target="_blank"`);
-      if (stampedRel) outAttrs.push(`rel="${escAttr(stampedRel)}"`);
-      for (const [n, v] of hostAttrs) {
+    if (link) {
+      const { rewriteExternal } = spec.links;
+      outAttrs.unshift(`href="${escAttr(link.external && rewriteExternal ? rewriteExternal(link.href, ctx) : link.href)}"`);
+      if (link.newTab && spec.links.openExternalInNewTab === true) outAttrs.push(`target="_blank"`);
+      if (link.rel) outAttrs.push(`rel="${escAttr(link.rel)}"`);
+      for (const [n, v] of Object.entries(link.attrs ?? {})) {
+        if (!/^data-[a-z][a-z0-9-]{0,40}$/.test(n) || n.startsWith("data-hx-")) continue;
         if (!outAttrs.some((a) => a === n || a.startsWith(`${n}=`))) outAttrs.push(`${n}="${escAttr(v)}"`);
       }
     }
@@ -1575,9 +1637,26 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       ...(WIDTH_FROM_ATTR.has(tag) && Number(tok.attrs.find(([k]) => k === "width")?.[1]) > 0 ? { width: Number(tok.attrs.find(([k]) => k === "width")![1]) } : {}),
       behaviour: outAttrs.some((a) => a.startsWith(behaviourAttrStart)),
       ...(inlineStyle ? { style: inlineStyle } : {}),
+      attributes: asWritten(outAttrs),
     });
 
-    buf += `<${outTag}${outAttrs.length ? ` ${outAttrs.join(" ")}` : ""}>`;
+    const openTag = (attrs: readonly string[]) => `<${outTag}${attrs.length ? ` ${attrs.join(" ")}` : ""}>`;
+    let without: Replaced["without"] | undefined;
+    if (replaced.length) {
+      // This tag starts a part of its own, so that it can be written again.
+      flush();
+      const list = parts;
+      const at = parts.length;
+      let kept = outAttrs;
+      without = (attr) => {
+        const before = openTag(kept).length;
+        kept = kept.filter((a) => a !== attr && !a.startsWith(`${attr}=`));
+        const part = list[at];
+        if (part?.kind === "html") part.html = openTag(kept) + part.html.slice(before);
+        else buf = openTag(kept) + buf.slice(before);
+      };
+    }
+    buf += openTag(outAttrs);
     if (BLOCKY_ELEMENTS.has(tag)) textChunks.push(" ");
 
     if (VOID_ELEMENTS.has(tag)) {
@@ -1589,18 +1668,21 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     }
 
     const headingMatch = /^h([1-6])$/.exec(tag);
-    stack.push({
+    const entry: StackEntry = {
       tag,
       el,
       outTag,
       svg: tag === "svg",
-      ...(tag === "a" && anchorHref && linkHost ? { link: { host: linkHost, pos: tok.pos, text: "" } } : {}),
-      ...(outAttrs.includes("hidden") ? { hides: "hidden" as const } : tag === "details" && !outAttrs.includes("open") ? { hides: "details" as const } : {}),
+      ...(without ? { replaced: { pos: tok.pos, attrs: replaced, without } } : {}),
+      ...(link?.host ? { link: { host: link.host, pos: tok.pos, text: "" } } : {}),
+      ...(outAttrs.includes("hidden") ? { hides: "hidden" as const } : tag === "details" && !staysOpen(outAttrs) ? { hides: "details" as const } : {}),
       ...(tag === "summary" && firstSummary() ? { summary: true } : {}),
       ...(headingMatch
         ? { heading: { level: Number(headingMatch[1]) as 1 | 2 | 3 | 4 | 5 | 6, ...(idForHeading ? { id: idForHeading } : {}), text: "" } }
         : {}),
-    });
+    };
+    if (tag === "p") for (const { replaced: around } of stack) if (around) around.firstP ??= entry;
+    stack.push(entry);
   }
 
   // Close any remaining open tags cleanly.
@@ -1608,6 +1690,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     closeTag(stack.pop()!);
   }
   flush();
+  parts = inOnePiece(parts);
 
   // Check slot cardinalities & required anchors
   if (!options.skipCardinalityChecks) {
@@ -1637,8 +1720,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     pushWarn(0, "html-h1-count", { count: h1Count });
   }
 
-  // The page's text, for moderation and search: cut at maxText, never a reason to refuse the page (maxBytes is).
-  const text = textChunks.join("").replace(/\s+/g, " ").trim().slice(0, spec.html.maxText);
+  const text = textChunks.join("").replace(/\s+/g, " ").trim();
 
   const usedBundles: PageBundle[] = [...detectUsedBundles(usedBehaviours), ...(scenes.length ? ["scene" as const] : [])];
   const html = parts
@@ -1651,7 +1733,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     html,
     errors: formatIssues(errors, options.formatter),
     warnings: formatIssues(warnings, options.formatter),
-    slots,
+    slots: parts.flatMap((p) => (p.kind === "slot" ? [p.slot] : [])),
     icons,
     links: externalLinks,
     videos,
@@ -1662,6 +1744,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     usedBundles,
     h1Count,
     text,
+    searchText: text.slice(0, spec.html.maxText),
     toc,
     outline,
     // A link that the host's own rule answers is the host's to know.
