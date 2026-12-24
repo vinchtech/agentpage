@@ -286,6 +286,16 @@ Requirements without a case are checked by an agent. No person has to do it. The
 
 A case covers only what it shows, so an agent also checks the rest of a requirement that has cases.
 
+Use the cheapest check that can settle a requirement, in this order:
+
+1. **A program**, when the answer is a fact, such as a header or a count.
+2. **A decision model**, when the answer is a judgement about text or a picture you already have. It gives the probability of a yes, and costs much less than an agent. A clear pass is done. Anything else goes on to an agent.
+3. **One agent**, of the size the requirement needs: small when the steps are fixed and a wrong answer is easy to see, medium when it has to use a browser or judge, large when a mistake would look like a pass.
+
+One agent per requirement is enough. Several agents that check the same thing and vote cost more, and tend to make the same mistakes. Only when the agent can't tell, one a size larger looks again.
+
+A model can say it is any model. Whoever starts the check chooses it, and the result names the model that was used. That name is a claim, like the marks in section 7.
+
 ## 11. Versions
 
 The version is `major.minor`. Until 1.0, a minor version may change requirements; after it, only a major version may make a page or host that followed the standard stop following it. 1.0 needs two independent hosts and two independent implementations that pass the tests.

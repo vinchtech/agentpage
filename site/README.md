@@ -8,7 +8,7 @@ pnpm dev
 pnpm test
 ```
 
-- `scripts/build.ts` makes every page that is the same for everyone: from `../standard/`, `content/` and the made-up places of the films. It stops when a menu item or link leads nowhere, or when a requirement has no explanation in `content/requirements.md`. Each page also gets a Markdown version.
+- `scripts/build.ts` makes every page that is the same for everyone: from `../standard/`, `content/` and the made-up places of the films. It stops when a menu item or link leads nowhere, or when a requirement has no explanation in `content/requirements.md`. A requirement without a test also needs a `### Check: small`, `medium` or `large` there, with the steps for the agent that checks it; `decision, medium` when a decision model goes first. Each page also gets a Markdown version.
 - `src/index.ts` is the Cloudflare Worker for the rest: the checker, the directory and the search.
 - `src/directory.ts` looks at the listed sites and pages again, a few every hour.
 

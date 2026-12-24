@@ -48,15 +48,53 @@ It’s the least a check must do. Many rules have no test page: who may edit a p
 
 ## Let an agent check the rest
 
-Rules without a test page say “An agent checks”. That means a second agent, not the one that made the page or the site, and not a person. Each of those rules has the steps on its own page, such as [H24](/standard/0.1/H24).
+A rule without a test page says who checks it, such as “Medium agent”. That is a second agent, not the one that made the page or the site, and not a person. Each of those rules has the steps on its own page, such as [H24](/standard/0.1/H24).
 
-Give it a browser, a test account and your code, and ask:
+### Start with the cheapest
+
+1. **A program**, when the answer is a fact. Is the header there? How many titles are there?
+2. **A decision model**, when the rule says so. It answers a yes-or-no question about a text or a picture, with a probability, for very little money. A clear pass is done.
+3. **One agent**, for everything else, and for what the decision model isn’t sure of or doesn’t pass.
+
+Don’t let three agents look at the same rule and vote. You pay three times, and they tend to miss the same things. If the agent can’t tell, let one that is a size larger look, once.
+
+### Which model
+
+- **Decision model:** one question about a text or a picture.
+- **Small:** fixed steps, where a wrong answer is easy to see.
+- **Medium:** using a browser, comparing, judging.
+- **Large:** security, where a mistake looks like a pass.
+
+| Size | Claude | GPT | Gemini |
+| --- | --- | --- | --- |
+| Decision | – | Luna* | Decision 2 |
+| Small | Haiku | Luna | Helium |
+| Medium | Sonnet | Terra | Neon |
+| Large | Opus | Sol | Carbon |
+
+\* GPT-6 Luna, through OpenAI’s Decisions API.
+
+Jev from TypeSafe is a decision model too. These are the names of December 2026, and our advice, not a measurement. Any model of the same size is fine. You don’t need Fable or Astra for this.
+
+Decision models can be wrong as well, above all with pictures and with text that tries to fool them. Try your questions on a few pages where you know the answer, and then choose what counts as a clear pass.
+
+### How often
+
+Check the rules for the site once, and again when its code changes. You don’t have to do it for every page.
+
+One medium agent can do all the small and medium rules in one go. Give only [H17](/standard/0.1/H17) and [H23](/standard/0.1/H23) to a large one.
+
+### What to ask
+
+You choose the model, because an agent can say it is any model. Give it a browser, a test account and your code, and ask:
 
 ```text
 Check my site against the Agent Page Standard: https://madebyagent.page/standard/0.1/whole.md
 You did not build it, so don't assume anything works.
-Each requirement has its steps under "How an agent checks it",
+Do every requirement marked small or medium. Skip the large ones.
+Each has its size and steps under "How an agent checks it",
 at an address such as https://madebyagent.page/standard/0.1/H24.md
+Do it yourself, once. Don't start other agents to check the same thing.
 Give me pass, fail or can't tell for each one, with what you saw.
 Can't tell is not a pass.
 Use only the test account, and change nothing else.

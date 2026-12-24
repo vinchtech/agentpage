@@ -130,15 +130,21 @@ const notes = new Map(readFileSync(`${root}content/requirements.md`, "utf8").spl
 for (const r of standard.requirements) if (!notes.has(r.id)) throw new Error(`content/requirements.md says nothing about ${r.id}.`);
 for (const id of notes.keys()) if (!standard.requirements.some((r) => r.id === id)) throw new Error(`content/requirements.md is about ${id}, which the standard doesn't have.`);
 
-/** The steps for an agent, under "### Check" in content/requirements.md. A requirement without a test must have them. */
-const steps = new Map<string, string>();
+/** Who checks a requirement and how, under "### Check: medium" or "### Check: decision, medium" in content/requirements.md.
+ *  A requirement without a test must have it. */
+const steps = new Map<string, { decision: boolean; size: string; text: string }>();
 for (const r of standard.requirements) {
-  const [note, check] = notes.get(r.id)!.split(/^### Check\n/m) as [string, string?];
+  const [note, decision, size, text] = notes.get(r.id)!.split(/^### Check: (decision, )?(small|medium|large)\n/m) as [string, string?, string?, string?];
+  if (note.includes("### Check")) throw new Error(`content/requirements.md doesn't say which size of agent checks ${r.id}.`);
   notes.set(r.id, note.trim());
-  if (check) steps.set(r.id, check.trim());
+  if (size && text) steps.set(r.id, { decision: Boolean(decision), size, text: text.trim() });
   else if (!r.tests.length) throw new Error(`${r.id} has no test, and content/requirements.md doesn't say how an agent checks it.`);
 }
-const count = (r: Requirement) => [r.tests.length && `${r.tests.length} test${r.tests.length > 1 ? "s" : ""}`, steps.has(r.id) && (r.tests.length ? "an agent checks" : "An agent checks")].filter(Boolean).join(" + ");
+const count = (r: Requirement) => {
+  const by = steps.get(r.id);
+  const all = [r.tests.length && `${r.tests.length} test${r.tests.length > 1 ? "s" : ""}`, by && `${by.decision ? "decision model, then " : ""}${by.size} agent`].filter(Boolean).join(" + ");
+  return all.charAt(0).toUpperCase() + all.slice(1);
+};
 const mustOf = (r: Requirement) => (r.must ? "must" : "should");
 const rule = (r: Requirement, level: "h2" | "h3") =>
   html`<article class="rule ${mustOf(r)}${r.tests.length > 0 && " tested"}" id="${r.id}"><a href="${at(r.id)}" aria-label="${r.id}, ${r.title}">${r.id}</a><div><div class="head">${raw(`<${level}>${inline(r.title)}</${level}>`)}<span>${count(r)}</span></div>${raw(numbers(toHtml(r.text), r.id))}</div></article>`.value;
@@ -208,7 +214,9 @@ standard.requirements.forEach((r, i) => {
   const say = r.tests.length === 1 ? "There is one test for this." : `There are ${r.tests.length} tests for this.`;
   const needsNote = r.tests.some((c) => (c.html + (c.css ?? "")).includes("{{contact"));
   const none = "There is no test page for this. An agent checks it.";
-  const check = steps.has(r.id) ? `${steps.get(r.id)}\n\nThis is for a second agent, not the one that did the work. [Let an agent check](/build/tests#let-an-agent-check-the-rest) has the words to give it.` : "";
+  const by = steps.get(r.id);
+  const who = by && (by.decision ? `**A decision model first.** What it doesn’t clearly pass goes to one ${by.size} agent.` : `**One ${by.size} agent.**`);
+  const check = by ? `${who} Not the agent that did the work. [Which model that is, and what to ask](/build/tests#let-an-agent-check-the-rest).\n\n${by.text}` : "";
   const nav = `<nav class="buttons apart" aria-label="Before and after">${before ? button(at(before.id), `${before.id}. ${before.title.replace(/[`*]/g, "")}`) : "<span></span>"}${after ? button(at(after.id), `${after.id}. ${after.title.replace(/[`*]/g, "")}`) : ""}</nav>`;
   const body = [
     `<div class="box">${numbers(toHtml(r.text), r.id)}</div>`,
