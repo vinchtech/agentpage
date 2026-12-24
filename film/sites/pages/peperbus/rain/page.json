@@ -1,14 +1,8 @@
 {
-  "alt": "",
+  "alt": "A blue poster with the word rain in black letters. The dot of the i is a wet enamel lamp and its stem is rain, which falls out of the bottom of the poster, through the rooms of a museum, into a yellow umbrella floating upside down on a flooded floor.",
   "fonts": [
-    {
-      "family": "Anton",
-      "file": "anton-latin-400-normal",
-      "weight": "400"
-    }
+    { "family": "Mona Sans Variable", "file": "mona-sans-latin-standard-normal", "weight": "200 900" },
+    { "family": "Instrument Sans Variable", "file": "instrument-sans-latin-wght-normal", "weight": "400 700" }
   ],
-  "screens": {
-    "wide": 2.68,
-    "tall": 2.12
-  }
+  "screens": { "wide": 4, "tall": 3.4 }
 }
