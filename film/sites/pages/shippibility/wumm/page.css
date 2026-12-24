@@ -1,0 +1,247 @@
+/* The name is the machine: sixteen lamps in a concrete hall, one for each step of the bar. Two seconds, 120 beats a minute. */
+.ap-page {
+  background: #050506;
+  color: #f1f3f6;
+  font: 500 1.42cqw/1.32 "Familjen Grotesk Variable", sans-serif;
+  /* where the sixteen steps stand on the wall */
+  --left: 7.4cqw;
+  --step: 5.35cqw;
+  --top: 5.4cqw;
+  --tall: 23.6cqw;
+  --lean: 12.2deg;
+  --open: 17.5deg;
+  --thick: 1.55cqw;
+  --ship-button: #fff;
+  --ship-button-ink: #0a0a0a;
+}
+
+h1, p, ol { margin: 0; padding: 0; }
+i, b { display: block; font-style: normal; }
+img { display: block; }
+
+.room {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 80%;
+  animation: kick .5s linear infinite;
+}
+
+/* The kick. The film turns it up with the words; without the film it is always on. */
+@keyframes kick {
+  0% { transform: scale(calc(1 + .03 * var(--kick, 1))) translateY(calc(.5cqw * var(--kick, 1))); }
+  12% { transform: scale(calc(1 + .022 * var(--kick, 1))) translateY(calc(-.3cqw * var(--kick, 1))); }
+  28% { transform: scale(calc(1 + .009 * var(--kick, 1))) translateY(calc(.12cqw * var(--kick, 1))); }
+  60%, 100% { transform: scale(1) translateY(0); }
+}
+
+/* ---- the hall */
+.hall {
+  position: absolute;
+  left: -7.5cqw;
+  top: -33cqw;
+  width: 115cqw;
+  filter: brightness(.17);
+}
+
+.lit {
+  filter: brightness(.6) contrast(1.15);
+  opacity: calc(.2 + .05 * min(var(--run, 16), 16));
+  -webkit-mask-image: radial-gradient(48% 27% at 50% 60%, #000 20%, #0000);
+  mask-image: radial-gradient(48% 27% at 50% 60%, #000 20%, #0000);
+  animation: thump .5s linear infinite;
+}
+
+@keyframes thump {
+  0% { filter: brightness(1.05) contrast(1.1); }
+  45%, 100% { filter: brightness(.5) contrast(1.2); }
+}
+
+/* ---- the lamps: a steel batten with a tube in it */
+.sign {
+  position: absolute;
+  inset: 0;
+}
+
+.tube {
+  position: absolute;
+  left: calc(var(--left) + var(--step) * (var(--n) - .5) - var(--thick) / 2);
+  top: var(--top);
+  width: var(--thick);
+  height: var(--tall);
+  background: linear-gradient(90deg, #0b0c0e, #3b3e44 22%, #15171a 40%, #101114 62%, #34373c 80%, #08090a);
+  border-radius: .12cqw;
+  box-shadow: .5cqw .7cqw .7cqw #000c;
+}
+
+.tube::before, .tube::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  height: .95cqw;
+  background: linear-gradient(90deg, #4a4d52, #e9ecef 35%, #8b9097 60%, #2f3135);
+}
+
+.tube::before { top: .15cqw; }
+.tube::after { bottom: .15cqw; }
+
+.tube b {
+  position: absolute;
+  z-index: 1;
+  inset: 1cqw 24%;
+  border-radius: .3cqw;
+  background: linear-gradient(90deg, #cfe0ff, #fff 28% 72%, #cfe0ff);
+  box-shadow: 0 0 .4cqw #fff, 0 0 1.3cqw #e6efff, 0 0 3.4cqw #b6ccffb3, 0 0 9cqw #8fb0ff80;
+  opacity: clamp(0, var(--run, 99) - var(--n) + 1, 1);
+  animation: step 2s linear var(--late) infinite;
+}
+
+.post { left: calc(var(--left) + var(--step) * (var(--n) - .5 + var(--in-by, 0)) - var(--thick) / 2); }
+.s5, .s8, .s12 { --in-by: .2; }
+.s7, .s11, .s15 { --in-by: -.2; }
+
+.fall { transform: rotate(calc(-1 * var(--lean))); }
+.rise { transform: rotate(var(--lean)); }
+
+/* the two short strokes in the middle of an M */
+.down, .up { height: calc(var(--tall) * .66); }
+.down { left: calc(var(--left) + var(--step) * (var(--n) - .56) - var(--thick) / 2); transform: rotate(calc(-1 * var(--open))); }
+.up { left: calc(var(--left) + var(--step) * (var(--n) - .44) - var(--thick) / 2); transform: rotate(var(--open)); }
+
+.base {
+  left: calc(var(--left) + var(--step) * 4.7 + var(--thick) * .52);
+  top: calc(var(--top) + var(--tall) - var(--thick));
+  width: calc(var(--step) * 1.6 - var(--thick) * 1.04);
+  height: var(--thick);
+  background: linear-gradient(#0b0c0e, #3b3e44 22%, #15171a 40%, #101114 62%, #34373c 80%, #08090a);
+}
+
+.base::before, .base::after { top: 18%; bottom: 18%; height: auto; width: .95cqw; background: linear-gradient(#4a4d52, #e9ecef 35%, #8b9097 60%, #2f3135); }
+.base::before { left: .15cqw; right: auto; }
+.base::after { right: .15cqw; left: auto; }
+.base b { inset: 24% 1cqw; background: linear-gradient(#cfe0ff, #fff 28% 72%, #cfe0ff); }
+
+.short { height: calc(var(--tall) * .74); }
+.dot { top: calc(var(--top) + var(--tall) * .82); height: calc(var(--tall) * .18); }
+
+/* The lamp of the step that sounds now is white, the others wait at half light. */
+@keyframes step {
+  0%, 6% { filter: brightness(1); }
+  6.3% { filter: brightness(.9); }
+  25%, 99.9% { filter: brightness(.85); }
+  100% { filter: brightness(1); }
+}
+
+.s1 { --n: 1; --late: -2s; }
+.s2 { --n: 2; --late: -1.875s; }
+.s3 { --n: 3; --late: -1.75s; }
+.s4 { --n: 4; --late: -1.625s; }
+.s5 { --n: 5; --late: -1.5s; }
+.s6 { --n: 6; --late: -1.375s; }
+.s7 { --n: 7; --late: -1.25s; }
+.s8 { --n: 8; --late: -1.125s; }
+.s9 { --n: 9; --late: -1s; }
+.s10 { --n: 10; --late: -0.875s; }
+.s11 { --n: 11; --late: -0.75s; }
+.s12 { --n: 12; --late: -0.625s; }
+.s13 { --n: 13; --late: -0.5s; }
+.s14 { --n: 14; --late: -0.375s; }
+.s15 { --n: 15; --late: -0.25s; }
+.s16 { --n: 16; --late: -0.125s; }
+
+.steps {
+  position: absolute;
+  left: var(--left);
+  top: 30.1cqw;
+  width: calc(var(--step) * 16);
+  display: flex;
+  list-style: none;
+}
+
+.steps li {
+  flex: 1;
+  text-align: center;
+  font: 700 1.2cqw/1 "Familjen Grotesk Variable", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #eef2f8;
+  text-shadow: 0 0 .3cqw #000, 0 0 .9cqw #000;
+}
+
+/* ---- the last one on the floor */
+.floor {
+  position: absolute;
+  left: 50.4cqw;
+  top: 18.9cqw;
+  width: 11.3cqw;
+}
+
+.dancer {
+  position: relative;
+  width: 100%;
+  transform-origin: 50% 100%;
+  animation: dance .5s cubic-bezier(.2, .6, .4, 1) infinite;
+}
+
+@keyframes dance {
+  0% { transform: translateY(.1cqw) scale(1.02, .955); }
+  55%, 70% { transform: translateY(0) scale(1, 1); }
+  100% { transform: translateY(.1cqw) scale(1.02, .955); }
+}
+
+.shadow {
+  position: absolute;
+  left: 0;
+  top: 97.5%;
+  width: 100%;
+  filter: brightness(0) blur(.3cqw);
+  opacity: .85;
+  transform: translateY(-20%) scale(1.12, -.6);
+}
+
+.haze {
+  position: absolute;
+  inset: -4cqw;
+  background: radial-gradient(56% 60% at 50% 46%, #bcd0ff24, #8fb0ff0f 55%, #0000);
+  mix-blend-mode: screen;
+}
+
+/* ---- words */
+.words {
+  position: absolute;
+  left: 3.2cqw;
+  bottom: 1.5cqw;
+  width: 40cqw;
+}
+
+.what { font-size: 2.1cqw; font-weight: 700; line-height: 1.1; letter-spacing: -.015em; }
+.how { margin-top: .4cqw; color: #dde2ea; }
+
+.buttons {
+  position: absolute;
+  right: 3.2cqw;
+  bottom: 1.6cqw;
+  display: flex;
+  gap: .7cqw;
+}
+
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page {
+    font-size: 3cqw;
+    --left: 4cqw;
+    --step: 5.75cqw;
+    --top: 12cqw;
+    --tall: 50cqw;
+    --lean: 6.2deg;
+    --open: 9deg;
+    --thick: 1.9cqw;
+  }
+
+  .hall { left: -51cqw; top: -33cqw; width: 202cqw; }
+  .steps { top: 64cqw; }
+  .steps li { font-size: 2.2cqw; }
+  .floor { left: 45.4cqw; top: 47cqw; width: 22.6cqw; }
+  .words { left: 4cqw; bottom: 14.6cqw; width: 92cqw; }
+  .what { font-size: 5.1cqw; }
+  .how { margin-top: 1cqw; }
+  .buttons { left: 4cqw; right: auto; bottom: 4cqw; gap: 1.4cqw; }
+}

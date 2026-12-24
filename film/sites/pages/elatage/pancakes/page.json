@@ -1,0 +1,9 @@
+{
+  "alt": "A canal house without its front wall. One stack of pancakes stands through all four floors, each pancake a dish with its price burnt into the side. Butter hangs from the hoisting beam, a mouse waits at the bottom.",
+  "fonts": [
+    { "family": "Oi", "file": "oi-latin-400-normal", "weight": "400" },
+    { "family": "Caprasimo", "file": "caprasimo-latin-400-normal", "weight": "400" },
+    { "family": "Familjen Grotesk", "file": "familjen-grotesk-latin-wght-normal", "weight": "400 700" }
+  ],
+  "screens": { "wide": 4.055, "tall": 2.606 }
+}

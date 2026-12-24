@@ -1,0 +1,20 @@
+{
+  "alt": "A drum machine as a lamp installation: sixteen fluorescent tubes in a dark concrete hall spell WUMM!, one tube for each step of the beat, with one dancer left on the floor.",
+  "fonts": [
+    {
+      "family": "Familjen Grotesk Variable",
+      "file": "familjen-grotesk-latin-wght-normal",
+      "weight": "400 700"
+    },
+    {
+      "family": "Bricolage Grotesque Variable",
+      "file": "bricolage-grotesque-latin-wght-normal",
+      "weight": "200 800"
+    }
+  ],
+  "screens": {
+    "wide": 1,
+    "tall": 1
+  },
+  "variants": 0
+}

@@ -1,0 +1,5 @@
+{
+  "alt": "One silver dish cover on a long white table. The evening sun throws the shadow of the window on an empty wall, and in it the words: We know what you’re having.",
+  "fonts": [{ "family": "Petit Formal Script", "file": "petit-formal-script-latin-400-normal", "weight": "400" }, { "family": "Familjen Grotesk", "file": "familjen-grotesk-latin-wght-normal", "weight": "400 700" }],
+  "screens": { "wide": 1, "tall": 1 }
+}

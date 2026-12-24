@@ -1,0 +1,18 @@
+/* The parts Elatage draws itself, as in its own code: a white booking button with a small second line,
+   the name and address in the page's own colour, and an underlined link to report the page. */
+.et-book { flex-direction: column; align-items: flex-start; gap: .15em; padding: .75em 1.25em .8em; border: .12em solid #111; background: #fff; color: #111; font: 700 min(1.62cqw, 31px)/1.15 "Familjen Grotesk", sans-serif; text-decoration: none; }
+.et-book small { font-size: .76em; font-weight: 500; }
+.et-address { display: inline-block; font: 500 min(1.5cqw, 29px)/1.35 "Familjen Grotesk", sans-serif; font-style: normal; }
+.et-address strong { display: block; font-weight: 700; }
+.et-report { display: inline-block; color: inherit; font: 500 min(1.15cqw, 22px)/1.3 "Familjen Grotesk", sans-serif; text-decoration: underline; text-underline-offset: .2em; }
+/* The sizes for the tall film: on a page of one screen, and on a long one. */
+@container (min-aspect-ratio: .7/1) and (max-aspect-ratio: 1.1/1) {
+  .et-book { font-size: 3.1cqw; }
+  .et-address { font-size: 2.9cqw; }
+  .et-report { font-size: 2.2cqw; }
+}
+@container (max-aspect-ratio: .45/1) {
+  .et-book { font-size: 3.1cqw; }
+  .et-address { font-size: 2.9cqw; }
+  .et-report { font-size: 2.2cqw; }
+}

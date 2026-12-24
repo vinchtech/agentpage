@@ -1,0 +1,23 @@
+/* A jeweller's window after closing time. One lamp, one jewel, gold leaf. */
+.ap-page { --u: calc(100cqw / 1920); background: #062326; color: #f3d9a0; }
+.spot { position: absolute; inset: 0; background: radial-gradient(ellipse 62% 105% at 50% 62%, #1d7377 0, #0f4b50 38%, #07292d 72%, #041719 100%); opacity: calc(.35 + .65 * var(--in, 1)); }
+h1 { position: absolute; z-index: 1; left: 0; right: 0; top: calc(62 * var(--u)); margin: 0; text-align: center; font: 400 calc(420 * var(--u))/.86 Limelight, serif; text-transform: uppercase; letter-spacing: -.012em; white-space: nowrap; filter: drop-shadow(0.9cqw 1.3cqw .8cqw rgba(0, 8, 10, .6)); }
+h1 span { color: #e9bf66; background: linear-gradient(100deg, #a8701f 0, #f9e3a4 18%, #d79b3c 33%, #fff3c9 47%, #c98a2c 60%, #f6d98f 76%, #9d6619 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.cushion { position: absolute; left: 50%; top: calc(244 * var(--u)); width: calc(920 * var(--u)); margin-left: calc(-460 * var(--u)); transform: translateY(calc((1 - var(--in, 1)) * 60 * var(--u))); }
+.cushion img { display: block; width: 100%; filter: drop-shadow(0.833cqw 1.77cqw 1.35cqw rgba(0, 10, 12, .75)); }
+.tag { position: absolute; left: 84%; top: 60%; margin: 0; padding: .2em .4em .24em .75em; background: #fbf3df; color: #2a0b10; font: 400 calc(74 * var(--u))/1 Limelight, serif; clip-path: polygon(18% 0, 100% 0, 100% 100%, 18% 100%, 0 50%); transform: rotate(16deg); transform-origin: 0 50%; animation: tag 3s ease-in-out infinite alternate; }
+.tag sup { font-size: .5em; margin-left: .1em; vertical-align: .62em; }
+@keyframes tag { from { transform: rotate(12deg); } to { transform: rotate(20deg); } }
+.prices { position: absolute; left: calc(60 * var(--u)); bottom: calc(46 * var(--u)); width: calc(400 * var(--u)); margin: 0; font: 400 calc(33 * var(--u))/1.5 Limelight, serif; }
+.prices div { display: flex; justify-content: space-between; }
+dd { margin: 0; }
+.door { position: absolute; right: calc(60 * var(--u)); bottom: calc(46 * var(--u)); text-align: right; }
+.glass { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(112deg, transparent 0 8%, rgba(190, 235, 235, .1) 8.1% 17%, transparent 17.1% 19%, rgba(190, 235, 235, .07) 19.1% 21%, transparent 21.1% 78%, rgba(190, 235, 235, .06) 78.1% 90%, transparent 90.1%); }
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page { --u: calc(100cqw / 1080); }
+  h1 { top: calc(94 * var(--u)); font-size: calc(436 * var(--u)); line-height: .73; }
+  h1 span { display: block; }
+  .cushion { top: calc(622 * var(--u)); width: calc(830 * var(--u)); margin-left: calc(-420 * var(--u)); }
+  .prices { bottom: calc(34 * var(--u)); width: calc(420 * var(--u)); font-size: calc(33 * var(--u)); line-height: 1.3; }
+  .door { bottom: calc(38 * var(--u)); }
+}

@@ -1,0 +1,11 @@
+{
+  "alt": "The side of an old red pirate ship. Scuttlebutton stands on it in gilded letters, with a ship's wheel for the O. Boots walk a plank as a slider, a cannon is the delete button and a treasure map is the dialog.",
+  "fonts": [
+    { "family": "Rakkas", "file": "rakkas-latin-400-normal", "weight": "400" },
+    { "family": "Fell", "file": "im-fell-double-pica-latin-400-normal", "weight": "400" },
+    { "family": "Fell Italic", "file": "im-fell-double-pica-latin-400-italic", "weight": "400" },
+    { "family": "Bricolage Grotesque Variable", "file": "bricolage-grotesque-latin-wght-normal", "weight": "200 800" }
+  ],
+  "screens": { "wide": 1, "tall": 1 },
+  "variants": 0
+}

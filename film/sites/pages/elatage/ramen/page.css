@@ -1,0 +1,37 @@
+/* A steamed-up pane. The words are wiped out of the steam with a finger: every letter shows the same photo behind it. */
+.ap-page { --u: calc(100cqw / 1920); --left: -140; --top: -500; background: #c9b7a6; }
+.pane { position: absolute; left: calc(var(--left) * var(--u)); top: calc(var(--top) * var(--u)); width: calc(2576 * var(--u)); height: calc(1296 * var(--u)); transform: scale(calc(1.03 - .03 * var(--in, 1))); transform-origin: 40% 60%; }
+.bar, .steam { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.finger {
+  position: absolute; inset: 0; margin: 0;
+  background: url(img/elatage-ramen.webp) 0 0 / 100% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  color: #2b1208; -webkit-text-fill-color: transparent; -webkit-text-stroke: calc(4 * var(--u)) rgba(255, 244, 226, .38);
+  font: 400 calc(306 * var(--u))/1 "Gochi Hand", cursive; text-transform: uppercase; letter-spacing: -.01em;
+  filter: brightness(1.7) saturate(1.1);
+}
+h1.finger { padding: calc(556 * var(--u)) 0 0 calc(202 * var(--u)); }
+.finger.small { padding: calc(890 * var(--u)) 0 0 calc(212 * var(--u)); font-size: calc(112 * var(--u)); line-height: .98; text-transform: none; letter-spacing: 0; filter: brightness(1.15); -webkit-text-stroke-width: calc(2.5 * var(--u)); }
+
+/* Water runs down from the letters, all the way through the steam. */
+.run { -webkit-background-clip: border-box; background-clip: border-box; animation: run 9s ease-in infinite; }
+.one { clip-path: inset(58% 87.6% 34% 12% round 9px); }
+.two { clip-path: inset(58% 78.8% 36% 20.7% round 9px); animation-name: run-two; animation-duration: 7s; }
+.three { clip-path: inset(58% 70.7% 34.6% 28.9% round 9px); animation-name: run-three; animation-duration: 11s; }
+.four { clip-path: inset(58% 64.4% 33% 35.1% round 9px); animation-name: run-four; animation-duration: 8s; }
+@keyframes run { from { clip-path: inset(58% 87.6% 38% 12% round 9px); } to { clip-path: inset(58% 87.6% 33% 12% round 9px); } }
+@keyframes run-two { from { clip-path: inset(58% 78.8% 40% 20.7% round 9px); } to { clip-path: inset(58% 78.8% 32.6% 20.7% round 9px); } }
+@keyframes run-three { from { clip-path: inset(58% 70.7% 38% 28.9% round 9px); } to { clip-path: inset(58% 70.7% 31% 28.9% round 9px); } }
+@keyframes run-four { from { clip-path: inset(58% 64.4% 39% 35.1% round 9px); } to { clip-path: inset(58% 64.4% 26% 35.1% round 9px); } }
+
+.door { position: absolute; left: calc(76 * var(--u)); bottom: calc(40 * var(--u)); color: #2b1208; }
+
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page { --u: calc(100cqw / 1096); --left: -1066; --top: 0; }
+  h1.finger { padding: calc(128 * var(--u)) 0 0 calc(1122 * var(--u)); font-size: calc(330 * var(--u)); filter: brightness(1.4) saturate(1.1); }
+  .finger.small { padding: calc(436 * var(--u)) 0 0 calc(1130 * var(--u)); font-size: calc(87 * var(--u)); filter: brightness(.72) saturate(1.2); }
+  .finger.small br { display: none; }
+  .run { display: none; }
+  .door { left: 5.6cqw; bottom: 4.6cqw; color: #fff1d6; }
+}

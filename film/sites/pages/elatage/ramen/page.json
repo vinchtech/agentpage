@@ -1,0 +1,5 @@
+{
+  "alt": "A steamed-up window at night. Somebody wrote RAMEN in the steam with a finger and wiped a hole, and behind it stands a red bowl of ramen.",
+  "fonts": [{ "family": "Gochi Hand", "file": "gochi-hand-latin-400-normal", "weight": "400" }, { "family": "Familjen Grotesk", "file": "familjen-grotesk-latin-wght-normal", "weight": "400 700" }],
+  "screens": { "wide": 1, "tall": 1 }
+}

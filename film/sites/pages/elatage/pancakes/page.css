@@ -1,0 +1,87 @@
+/* Vier Hoog means "four floors up". The stack did not fit in the shop, so it stands through the whole house.
+   --g and --r: one step of the drawing (the pictures are 900 by 731.25 steps) for the gable and for the rooms. --w: how wide the stack is. */
+.ap-page { --g: calc(100cqw / 900); --r: var(--g); --w: 32cqw; --sky: calc(28 * var(--g)); --foot: 0px; background: #284171; color: #fdeecb; }
+.house { padding-top: var(--sky); background: linear-gradient(90deg, #263e6f 6%, #273f70 19%, #264271 31%, #274374 50%, #254171 72%, #223e6f 94%) 0 0 / 100% calc(var(--sky) + 1px) no-repeat; }
+.attic, .third, .lower { position: relative; }
+.attic { height: calc(470 * var(--g)); background: url(img/elatage-house-up.webp) 50% 0 / calc(900 * var(--g)) auto; }
+.third { height: calc(261.25 * var(--r)); }
+.lower { height: calc(731.25 * var(--r)); }
+
+/* Every room is hung from its own side wall: on a narrow page the furniture stays, and the seam is behind the stack. */
+.west, .east { position: absolute; top: 0; bottom: 0; width: 50.05%; background-size: calc(900 * var(--r)) auto; background-repeat: no-repeat; }
+.west { left: 0; background-position: calc(var(--west, 0) * var(--r)) 0; }
+.east { right: 0; background-position: calc(50cqw - (900 + var(--east, 0)) * var(--r)) 0; }
+.lower i { background-image: url(img/elatage-house-low.webp); }
+.third i { background-image: url(img/elatage-house-up.webp); }
+.third .west { background-position: calc(var(--west, 0) * var(--r)) calc(-470 * var(--r)); }
+.third .east { background-position: calc(50cqw - (900 + var(--east, 0)) * var(--r)) calc(-470 * var(--r)); }
+
+/* The name climbs the steps of the gable, and down again. */
+h1 { position: absolute; inset: 0; margin: 0; }
+h1 span { position: absolute; left: 50%; bottom: calc(470 * var(--g) - var(--y) * var(--g)); width: calc(100 * var(--g)); margin-left: calc(var(--x) * var(--g) - 50 * var(--g)); text-align: center; font: 400 calc(67 * var(--g))/.74 Oi, serif; color: #ffedc4; text-shadow: calc(.8 * var(--g)) calc(.8 * var(--g)) 0 #c23a1e, calc(1.6 * var(--g)) calc(1.6 * var(--g)) 0 #c23a1e, calc(2.4 * var(--g)) calc(2.4 * var(--g)) 0 #a32c14, calc(3.2 * var(--g)) calc(3.2 * var(--g)) 0 #7c1e0d; transform: translateY(calc((1 - var(--in, 1)) * var(--y) * -.6 * var(--g))); }
+h1 span:nth-child(1) { --x: -270; --y: 237; }
+h1 span:nth-child(2) { --x: -207; --y: 185; }
+h1 span:nth-child(3) { --x: -143; --y: 135; }
+h1 span:nth-child(4) { --x: -86; --y: 83; }
+h1 span:nth-child(5) { --x: 86; --y: 83; }
+h1 span:nth-child(6) { --x: 143; --y: 136; }
+h1 span:nth-child(7) { --x: 205; --y: 186; }
+h1 span:nth-child(8) { --x: 268; --y: 239; }
+
+/* Gold paint on the floor beams. */
+.sign { position: absolute; left: 4.4cqw; right: 4.4cqw; margin: 0; display: flex; justify-content: space-between; font: 400 calc(15 * var(--r))/calc(20 * var(--r)) Caprasimo, serif; color: #f0c25a; }
+.sign span { padding: 0 .5em; background: #17291d; }
+.attic .sign { top: calc(436 * var(--g)); }
+.third .sign { top: calc(229 * var(--r)); }
+.second { top: calc(257 * var(--r)); }
+.first { top: calc(483 * var(--r)); }
+
+/* The stack. Each dish is a pancake with something on it, on a plain one with its name and price burnt into the side. */
+.stack { position: absolute; left: calc(50% - var(--w) / 2); bottom: calc(62 * var(--r) + var(--foot)); width: var(--w); margin: 0; padding: 0; list-style: none; }
+.stack li { position: relative; z-index: 12; height: calc(var(--w) * var(--room, .35)); font: 400 calc(var(--w) * .118)/1 Caprasimo, serif; color: #4b1a04; animation: sway 7s ease-in-out infinite alternate; }
+.stack li::before, .stack li::after { content: ""; position: absolute; left: 0; width: 100%; height: calc(var(--w) * .4661); background: url(img/elatage-pancakes.webp) var(--p, 0 0) / 200% 500%; }
+.stack li::before { bottom: calc(var(--w) * -.1165); background-position: 100% 100%; transform: translateX(var(--k, 0)); }
+.stack li::after { bottom: calc(var(--w) * .035); filter: drop-shadow(0 0.432cqw 0.36cqw rgba(70, 22, 0, .6)); }
+.stack b, .stack i { position: absolute; z-index: 1; bottom: calc(var(--w) * -.004); font-style: normal; font-weight: 400; white-space: nowrap; mix-blend-mode: multiply; }
+.stack b { left: 9%; transform: rotate(2deg); }
+.stack i { right: 9%; transform: rotate(-3deg); }
+.syrup { --p: 0 0; --a: 1; }
+.bacon { --p: 100% 0; --a: .92; --k: 1%; --room: .36; }
+.blueberry { --p: 0 25%; --a: .84; --room: .4; --k: -1%; }
+.cheese { --p: 100% 25%; --a: .74; }
+.banana { --p: 0 50%; --a: .64; --room: .4; --k: 1.4%; }
+.cherry { --p: 100% 50%; --a: .54; --room: .4; --k: -.8%; }
+.mushroom { --p: 0 75%; --a: .44; --room: .39; --k: .6%; }
+.apple { --p: 100% 75%; --a: .34; --room: .38; }
+.again { --a: .24; --k: -1%; }
+.lemon { --p: 0 100%; --a: .14; --room: .4; }
+.bottom { --a: 0; }
+.stack li:nth-child(1) { z-index: 21; } .stack li:nth-child(2) { z-index: 20; } .stack li:nth-child(3) { z-index: 19; } .stack li:nth-child(4) { z-index: 18; }
+.stack li:nth-child(5) { z-index: 17; } .stack li:nth-child(6) { z-index: 16; } .stack li:nth-child(7) { z-index: 15; } .stack li:nth-child(8) { z-index: 14; }
+.stack li:nth-child(9) { z-index: 13; } .stack li:nth-child(10) { z-index: 12; } .stack li:nth-child(11) { z-index: 11; }
+.stack .bottom { height: calc(var(--w) * .15); }
+.stack .bottom::after { display: none; }
+@keyframes sway { from { transform: translateX(calc(var(--a) * var(--w) * -.022)) rotate(calc(var(--a) * -.8deg)); } to { transform: translateX(calc(var(--a) * var(--w) * .022)) rotate(calc(var(--a) * .8deg)); } }
+
+/* Its shadow on the walls: the lamps hang on the left. */
+.stack::before { content: ""; position: absolute; left: 12%; top: calc(var(--w) * .1); bottom: 0; width: 98%; background: rgba(30, 6, 10, .5); filter: blur(1.8cqw); mix-blend-mode: multiply; }
+.plate { position: absolute; left: calc(50% - var(--w) * .64); bottom: calc(50 * var(--r) + var(--foot)); width: calc(var(--w) * 1.28); filter: drop-shadow(0 0.52cqw 0.52cqw rgba(10, 0, 0, .7)); }
+.hoist { position: absolute; left: 50%; top: calc(var(--sky) + 176 * var(--g)); width: calc(var(--w) * .32); z-index: 30; transform-origin: 50% 0; animation: hang 7s ease-in-out infinite alternate; }
+.hoist img { display: block; width: 100%; margin-left: -49.6%; transform: translateY(calc((1 - var(--in, 1)) * -60%)); }
+@keyframes hang { from { transform: rotate(3.4deg); } to { transform: rotate(-3.4deg); } }
+.mouse { position: absolute; left: calc(50% + var(--w) * .64); bottom: calc(52 * var(--r) + var(--foot)); width: calc(88 * var(--r)); filter: drop-shadow(0.39cqw 0.26cqw 0.39cqw rgba(10, 0, 0, .6)); }
+
+.foot { position: absolute; left: 0; right: 0; bottom: 0; height: calc(224 * var(--r)); }
+.free { position: absolute; left: 4.6cqw; top: calc(56 * var(--r)); width: 27cqw; margin: 0; font: 400 2.55cqw/1.14 Caprasimo, serif; }
+.door { position: absolute; left: 81.6cqw; top: calc(28 * var(--r)); display: grid; gap: 1.2cqw; }
+.report { position: absolute; left: 81.6cqw; bottom: calc(14 * var(--r)); margin: 0; }
+
+@container (max-aspect-ratio: .45/1) {
+  .ap-page { --g: calc(100cqw / 675); --r: calc(100cqw / 491); --w: 52.5cqw; --sky: 8.4cqw; --foot: 27.8cqw; --west: -50; --east: -50; }
+  .house::after { content: ""; display: block; height: var(--foot); background: #17291d; }
+  .sign { left: 2cqw; right: 2cqw; }
+  .foot { height: var(--foot); }
+  .free { left: 5cqw; top: 4cqw; width: 50cqw; font-size: 5cqw; }
+  .door { left: auto; right: 5cqw; top: 4cqw; }
+  .report { left: 5cqw; right: auto; bottom: 3cqw; }
+}

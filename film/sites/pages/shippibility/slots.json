@@ -1,0 +1,4 @@
+{
+  "visit": "<span class=\"keep from ship-visit\">Visit product <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 17 17 7M8 7h9v9\"/></svg></span>",
+  "vote": "<span class=\"keep ship-vote\"><svg viewBox=\"0 0 14 14\" role=\"img\" aria-label=\"Votes\"><path d=\"M7 2l5 8H2z\" fill=\"currentColor\"/></svg>16</span>"
+}

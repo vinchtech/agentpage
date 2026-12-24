@@ -1,0 +1,453 @@
+/* The page is the side of the ship, and every part of the ship is a control. Sun from the upper left. */
+.ap-page {
+  background: #6d1712;
+  color: #ffe9c4;
+  font: 400 1.72cqw/1.22 "Fell", serif;
+  --hull: 104cqw;
+  --hull-left: -2cqw;
+  --hull-top: -32.4cqw;
+}
+
+p, h1, h2 { margin: 0; }
+i { font-style: normal; }
+img { display: block; }
+
+.ship {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 160%;
+  animation: heave 4s ease-in-out infinite;
+}
+
+@keyframes heave {
+  0%, 100% { transform: translateY(-.25cqw) rotate(-.22deg); }
+  50% { transform: translateY(.3cqw) rotate(.22deg); }
+}
+
+.hull {
+  position: absolute;
+  left: var(--hull-left);
+  top: var(--hull-top);
+  width: var(--hull);
+}
+
+/* ---- the name, gilded wood on the hull, with the loading spinner for an O */
+h1 {
+  position: absolute;
+  z-index: 2;
+  left: 3cqw;
+  right: 3cqw;
+  top: 4.7cqw;
+  height: 10.6cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 400 10.95cqw/.7 "Rakkas", serif;
+  letter-spacing: .012em;
+  white-space: nowrap;
+}
+
+.word {
+  position: relative;
+  display: block;
+  transform: scaleY(1.4);
+}
+
+.word i { display: block; padding: .04em 0; margin: -.04em 0; }
+
+.wood {
+  color: #3a1207;
+  text-shadow: -.008em -.008em 0 #fff3bd, .01em .008em 0 #8a4a12, .02em .016em 0 #6a320c, .03em .024em 0 #532509, .04em .032em 0 #421c07, .05em .04em 0 #351505, .06em .048em 0 #2a1004, .1em .09em .04em #14030199, .16em .14em .1em #14030199;
+}
+
+.gilt {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(170deg, #fff2a855 10%, #0000 45%, #7a2d0066 100%), url(img/shippibility-gold.webp) 30% 40% / 70cqw auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: #f2b636;
+  -webkit-text-fill-color: #0000;
+}
+
+.wheel {
+  width: 1.42em;
+  margin: -1em -.14em -1em -.15em;
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(.05em .07em .02em #1a0402b3) drop-shadow(.1em .14em .07em #1a040299);
+  animation: steer 4s cubic-bezier(.6, 0, .3, 1) infinite;
+}
+
+@keyframes steer {
+  0% { transform: rotate(0deg); }
+  50% { transform: rotate(225deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* ---- words */
+.pitch {
+  position: absolute;
+  left: 3.2cqw;
+  top: 17cqw;
+  width: 26.5cqw;
+  text-shadow: 0 .1cqw .15cqw #2a0603, 0 0 .8cqw #4a0d08;
+}
+
+.buttons {
+  position: absolute;
+  left: 3.2cqw;
+  top: 25.6cqw;
+  display: flex;
+  gap: .7cqw;
+  z-index: 5;
+}
+
+/* The shadow everything on the hull casts. */
+.plate, .chart, .rope, .gun { filter: drop-shadow(.25cqw .4cqw .1cqw #1a040299) drop-shadow(.7cqw 1.1cqw .8cqw #1a040299); }
+
+/* ---- switch: a doubloon in a brass slot */
+.switch {
+  position: absolute;
+  left: 31.6cqw;
+  top: 17cqw;
+  width: 9.6cqw;
+  --hit: clamp(0, (var(--in, 1) - .13) / .12, 1);
+  opacity: min(1, var(--hit) * 3);
+  transform: scale(calc(1.7 - .7 * var(--hit)));
+}
+
+.switch p {
+  margin-top: .2cqw;
+  text-align: center;
+  font: 400 1.65cqw/1 "Rakkas", serif;
+  text-shadow: 0 .1cqw .15cqw #2a0603, 0 0 .8cqw #4a0d08;
+}
+
+.plate { width: 100%; }
+
+.coin {
+  position: absolute;
+  left: 50%;
+  top: .92cqw;
+  width: 3.9cqw;
+  filter: drop-shadow(.15cqw .25cqw .15cqw #000b);
+  animation: flip 4s ease-in-out infinite;
+}
+
+@keyframes flip {
+  0%, 38% { transform: translateX(-3%) rotate(8deg); }
+  44%, 56% { transform: translateX(-97%) rotate(-96deg); }
+  62%, 100% { transform: translateX(-3%) rotate(8deg); }
+}
+
+/* ---- slider: boots on a plank */
+.slider {
+  position: absolute;
+  left: -1.4cqw;
+  top: 30.9cqw;
+  width: 54cqw;
+  transform: translateX(calc(-54cqw * (1 - clamp(0, var(--in, 1) / .25, 1))));
+}
+
+.plank { width: 100%; filter: drop-shadow(.2cqw .5cqw .15cqw #1a0402aa) drop-shadow(.4cqw 1cqw .7cqw #1a040288); }
+
+.boots {
+  position: absolute;
+  left: 61%;
+  bottom: 2.5cqw;
+  width: 7.3cqw;
+  filter: drop-shadow(.4cqw .1cqw .3cqw #1a0402cc);
+  transform-origin: 60% 100%;
+  animation: walk 4s linear infinite;
+}
+
+@keyframes walk {
+  0% { transform: translateX(-6cqw) rotate(0deg); }
+  6% { transform: translateX(-4.8cqw) rotate(5deg); }
+  12%, 25% { transform: translateX(-3.6cqw) rotate(0deg); }
+  31% { transform: translateX(-2.4cqw) rotate(5deg); }
+  37%, 50% { transform: translateX(-1.2cqw) rotate(0deg); }
+  56% { transform: translateX(0cqw) rotate(5deg); }
+  62%, 80% { transform: translateX(1.2cqw) rotate(0deg); }
+  83% { transform: translateX(1cqw) rotate(-7deg); }
+  95%, 100% { transform: translateX(-6cqw) rotate(0deg); }
+}
+
+.slider p {
+  position: absolute;
+  top: .85cqw;
+  color: #1f0c03;
+  font: 400 1.75cqw/1 "Rakkas", serif;
+  letter-spacing: .02em;
+}
+
+.slider .crew { left: 4.6cqw; }
+.slider .shark { right: 6.4cqw; }
+
+/* ---- dialog: a treasure map, pinned with a dagger */
+.dialog {
+  position: absolute;
+  z-index: 3;
+  left: 45cqw;
+  top: 15.2cqw;
+  width: 33.6cqw;
+  color: #3a1a08;
+  --hit: clamp(0, (var(--in, 1) - .38) / .12, 1);
+  opacity: min(1, var(--hit) * 3);
+  transform: rotate(calc(-1.6deg - 7deg * (1 - var(--hit)))) scale(calc(1.5 - .5 * var(--hit)));
+}
+
+.chart { width: 100%; }
+
+.letter {
+  position: absolute;
+  left: 9%;
+  top: 17%;
+  width: 62%;
+}
+
+h2 { font: 400 2.45cqw/.98 "Rakkas", serif; color: #2f1206; }
+.letter p { margin-top: .35cqw; font: 400 1.6cqw/1.15 "Fell Italic", serif; }
+
+.letter .choice {
+  display: flex;
+  align-items: center;
+  gap: 1.1cqw;
+  margin-top: .75cqw;
+  font: 400 1.7cqw/1 "Rakkas", serif;
+}
+
+.choice b {
+  padding: .5cqw 1.3cqw .42cqw;
+  background: #7c150c;
+  color: #ffe9c4;
+  font-weight: 400;
+  border-radius: 48% 52% 50% 50% / 60% 54% 62% 52%;
+  box-shadow: inset .12cqw .14cqw .1cqw #e0604a, inset -.14cqw -.2cqw .25cqw #3b0502, .1cqw .2cqw .25cqw #3a1a0899;
+}
+
+.choice span { border-bottom: .12cqw solid #3a1a08; padding-bottom: .1cqw; }
+
+.dagger {
+  position: absolute;
+  right: 27%;
+  top: -2.7cqw;
+  width: 3.3cqw;
+  --stab: clamp(0, (var(--in, 1) - .66) / .09, 1);
+  opacity: min(1, var(--stab) * 4);
+  transform: rotate(14deg) translateY(calc(-9cqw * (1 - var(--stab))));
+  filter: drop-shadow(.5cqw .6cqw .35cqw #1a0402aa);
+}
+
+/* ---- search: tar and rope */
+.search {
+  position: absolute;
+  left: 54.6cqw;
+  top: 29.1cqw;
+  width: 23.6cqw;
+  --hit: clamp(0, (var(--in, 1) - .88) / .12, 1);
+  opacity: min(1, var(--hit) * 3);
+  transform: scale(calc(1.4 - .4 * var(--hit)));
+}
+
+.rope { width: 100%; }
+
+.search p {
+  position: absolute;
+  left: 9%;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  font: 400 1.75cqw/1 "Fell Italic", serif;
+  color: #f3dcb0;
+}
+
+.caret {
+  width: .14cqw;
+  height: 1.9cqw;
+  margin-left: .3cqw;
+  background: #ffd36b;
+  animation: blink 1s steps(1) infinite;
+}
+
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* ---- delete: a cannon. It goes off once every four seconds, on the beat. */
+.delete {
+  position: absolute;
+  z-index: 4;
+  right: 2cqw;
+  top: 15.6cqw;
+  width: 17.6cqw;
+  --hit: clamp(0, (var(--in, 1) - .63) / .12, 1);
+  opacity: min(1, var(--hit) * 3);
+  transform: scale(calc(1.6 - .6 * var(--hit)));
+}
+
+.gun {
+  width: 100%;
+  transform-origin: 49% 75%;
+  animation: recoil 4s linear infinite;
+}
+
+.label {
+  position: absolute;
+  left: 3%;
+  right: 3.6%;
+  bottom: 2.4%;
+  text-align: center;
+  font: 400 1.65cqw/1 "Rakkas", serif;
+  letter-spacing: .04em;
+  color: #ffdf9a;
+  text-shadow: 0 -.08cqw .05cqw #000;
+}
+
+.flash, .smoke {
+  position: absolute;
+  left: 49%;
+  top: 75%;
+  width: 60cqw;
+  height: 60cqw;
+  margin: -30cqw;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flash {
+  background: radial-gradient(closest-side, #fff 0 8%, #fff6c0 14%, #ffc23c 26%, #ff6a1099 42%, #ff3a0033 66%, #0000);
+  animation: flash 4s linear infinite;
+}
+
+.smoke {
+  width: 44cqw;
+  height: 44cqw;
+  margin: -22cqw;
+  background: url(img/shippibility-smoke.webp) center / contain no-repeat;
+  animation: smoke 4s linear infinite;
+}
+
+@keyframes recoil {
+  0%, 74.9% { transform: scale(1); }
+  76% { transform: scale(.9); }
+  84%, 100% { transform: scale(1); }
+}
+
+@keyframes flash {
+  0%, 74.8% { opacity: 0; transform: scale(.1); }
+  75.2% { opacity: 1; transform: scale(1); }
+  79% { opacity: 0; transform: scale(1.3); }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+
+@keyframes smoke {
+  0%, 74.9% { opacity: 0; transform: scale(.1); }
+  75.6% { opacity: 1; transform: scale(.5) rotate(-6deg); }
+  78% { opacity: 1; transform: translate(-1cqw, -.6cqw) scale(.78) rotate(-2deg); }
+  84% { opacity: .8; transform: translate(-2.4cqw, -2cqw) scale(.95) rotate(3deg); }
+  98%, 100% { opacity: 0; transform: translate(-5cqw, -6cqw) scale(1.2) rotate(9deg); }
+}
+
+/* ---- the sea, in front of the ship, with the shark in between */
+.sea {
+  position: absolute;
+  z-index: 5;
+  left: calc(var(--hull-left) - 1cqw);
+  top: var(--hull-top);
+  width: calc(var(--hull) + 2cqw);
+  -webkit-mask-image: linear-gradient(#0000 86.4%, #000 88.6%);
+  mask-image: linear-gradient(#0000 86.4%, #000 88.6%);
+  animation: swell 4s ease-in-out infinite;
+}
+
+.sea img { width: 100%; }
+
+.near {
+  z-index: 7;
+  transform: translateY(2.6cqw);
+  -webkit-mask-image: linear-gradient(#0000 86.8%, #000 89%);
+  mask-image: linear-gradient(#0000 86.8%, #000 89%);
+  animation: swell-near 4s ease-in-out infinite;
+}
+
+@keyframes swell {
+  0%, 100% { transform: translate(-.6cqw, .1cqw); }
+  50% { transform: translate(.6cqw, -.15cqw); }
+}
+
+@keyframes swell-near {
+  0%, 100% { transform: translate(.8cqw, 2.4cqw); }
+  50% { transform: translate(-.8cqw, 2.8cqw); }
+}
+
+.fin {
+  position: absolute;
+  z-index: 6;
+  left: 43cqw;
+  top: 33.6cqw;
+  width: 5.6cqw;
+  animation: circle 4s ease-in-out infinite;
+}
+
+@keyframes circle {
+  0%, 100% { transform: translate(4cqw, .4cqw) rotate(-3deg); }
+  50% { transform: translate(-7cqw, 0) rotate(2deg); }
+}
+
+@container (max-aspect-ratio: 1.1/1) {
+  .ap-page {
+    font-size: 3.7cqw;
+    --hull: 172cqw;
+    --hull-left: -40cqw;
+    --hull-top: -4.4cqw;
+    }
+
+  .plate, .chart, .rope, .gun { filter: drop-shadow(.5cqw .8cqw .2cqw #1a040299) drop-shadow(1.2cqw 1.9cqw 1.4cqw #1a040299); }
+
+  h1 {
+    left: 4cqw;
+    right: 4cqw;
+    top: 7.6cqw;
+    height: 37.4cqw;
+    padding: 2cqw 0;
+    flex-wrap: wrap;
+    align-content: space-between;
+    font-size: 20.4cqw;
+  }
+
+  .word { transform: scaleY(1.24); }
+  .scuttle { width: 100%; letter-spacing: .034em; }
+  .gilt { background-size: 150cqw auto; }
+
+  .pitch { left: 4cqw; top: 50.8cqw; width: 57cqw; }
+  .buttons { left: 4cqw; top: 67.4cqw; gap: 1.4cqw; }
+
+  .switch { left: 67.4cqw; top: 50.6cqw; width: 24cqw; }
+  .switch p { margin-top: 1cqw; font-size: 3.7cqw; }
+  .coin { top: 2.3cqw; width: 9.8cqw; }
+
+  .dialog { left: 2.4cqw; top: 79cqw; width: 59cqw; }
+  h2 { font-size: 4.3cqw; }
+  .letter p { font-size: 2.9cqw; }
+  .letter .choice { margin-top: 1.3cqw; gap: 2.4cqw; font-size: 3.2cqw; }
+  .choice b { padding: .9cqw 2.4cqw .75cqw; }
+  .choice span { border-width: .25cqw; }
+  .dagger { width: 5.4cqw; top: -2.4cqw; }
+
+  .delete { right: 2.6cqw; top: 70.2cqw; width: 32cqw; }
+  .label { font-size: 3.2cqw; }
+  .flash { width: 110cqw; height: 110cqw; margin: -55cqw; }
+  .smoke { width: 84cqw; height: 84cqw; margin: -42cqw; }
+
+  .search { display: none; }
+
+  .slider { z-index: 4; left: -3cqw; top: 102.6cqw; width: 82cqw; transform: translateX(calc(-82cqw * (1 - clamp(0, var(--in, 1) / .25, 1)))); }
+  .slider p { top: 1cqw; font-size: 3.1cqw; }
+  .slider .crew { left: 9cqw; }
+  .slider .shark { right: 14cqw; }
+  .boots { left: 65%; bottom: 3.8cqw; width: 13.6cqw; }
+
+  .fin { left: 78cqw; top: 104cqw; width: 11cqw; }
+}

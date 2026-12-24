@@ -1,0 +1,5 @@
+{
+  "alt": "A jeweller’s window: under a spotlight a silver herring lies on a red velvet cushion, with a necklace of onion cubes, below the golden word Zilver.",
+  "fonts": [{ "family": "Limelight", "file": "limelight-latin-400-normal", "weight": "400" }, { "family": "Familjen Grotesk", "file": "familjen-grotesk-latin-wght-normal", "weight": "400 700" }],
+  "screens": { "wide": 1, "tall": 1 }
+}

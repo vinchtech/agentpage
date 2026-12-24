@@ -1,0 +1,8 @@
+{
+  "book": "<span class=\"keep et-book\">Just walk in<small>No booking needed</small></span>",
+  "address-ramen": "<address class=\"keep from et-address\"><strong>Beslagen Ramen</strong>Voorbeeldsteeg 14</address>",
+  "address-herring": "<address class=\"keep from et-address\"><strong>Zilver</strong>Voorbeeldmarkt 2</address>",
+  "address-pancakes": "<address class=\"keep from et-address\"><strong>Vier Hoog</strong>Voorbeeldgracht 88</address>",
+  "address-nomenu": "<address class=\"keep from et-address\"><strong>Onder de Stolp</strong>Voorbeeldkade 31</address>",
+  "report": "<a class=\"keep et-report\" href=\"https://example.com/report\">Report this page</a>"
+}
