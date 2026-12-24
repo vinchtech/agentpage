@@ -1,3 +1,4 @@
-.games { background: #1557ff; color: #fff; padding: .75em 1.5em; border-radius: 9em; font-size: min(3.2cqw, 7cqh); font-weight: 800; }
-.games::after { right: auto; left: 0; transform-origin: 0 100%; font-size: .55em; }
-@container (max-aspect-ratio: 1.1/1) { .games { font-size: 6cqw; } }
+/* The site's own button: Schibsted Grotesk 700, white on its blue, round (a.button on gamesaimade.com). */
+.games-play { justify-content: center; padding: .52em 1.5em .56em; border-radius: 9em; background: #1746ff; color: #fff; font: 700 min(3.15cqw, 7.7cqh)/1.1 "Schibsted Grotesk Variable", Arial, sans-serif; letter-spacing: -.01em; }
+.games-play.from::after { font-size: .4em; right: auto; left: 50%; margin-bottom: .6em; translate: -50% 0; transform-origin: 50% 100%; }
+@container (max-aspect-ratio: 1.1/1) { .games-play { font-size: 6.2cqw; padding: .52em 1.35em .56em; } .games-play.from::after { font-size: .36em; } }

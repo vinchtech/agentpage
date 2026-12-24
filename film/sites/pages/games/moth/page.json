@@ -1,15 +1,7 @@
 {
-  "alt": "",
+  "alt": "A summer night full of stars. The O of MOTH is a glowing glass lamp on a cord, it lights the other three letters, and a large velvet moth looks up at it from the grass",
   "fonts": [
-    {
-      "family": "Space Mono",
-      "file": "space-mono-latin-700-normal",
-      "weight": "700"
-    },
-    {
-      "family": "Bungee",
-      "file": "bungee-latin-400-normal",
-      "weight": "400"
-    }
+    { "family": "Young Serif", "file": "young-serif-latin-400-normal", "weight": "400" },
+    { "family": "Schibsted Grotesk Variable", "file": "schibsted-grotesk-latin-wght-normal", "weight": "400 900" }
   ]
 }
