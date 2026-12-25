@@ -47,6 +47,8 @@ describe.each(["shadow-dom", "scoped-css"] as const)("what the host draws in a p
     "@media (max-width:600px){a{display:none}}",
     "@keyframes x{to{opacity:0}}a{animation:x 1s forwards}",
     "address{color:#111}a{color:inherit}address{background:#111}",
+    "@media (min-width:900px){.et-report{margin-left:-14%}}",
+    "@media (max-width:560px){.et-report{margin-left:-40%}}",
   ])("refuses %s", async (css) => expect(await errors(css)).toEqual(["protected-slot-hidden"]));
 
   it.each(["a{pointer-events:none}", "footer{pointer-events:none}", "@media (max-width:600px){a{pointer-events:none}}"])("refuses %s", async (css) => expect(await errors(css)).toEqual(["protected-slot-disabled"]));
@@ -65,6 +67,7 @@ describe.each(["shadow-dom", "scoped-css"] as const)("what the host draws in a p
     "@media print{a{display:none}}",
     ".et-report + p{position:absolute;left:-9999px}",
     "@media (prefers-color-scheme:dark){body{background:#111}.et-report{color:#fff}}",
+    "@media (max-width:560px){.et-report{display:block;width:128%;margin:0 -14%}}",
   ])("accepts %s", async (css) => expect(await errors(css)).toEqual([]));
 
   // What a browser makes of tags is not always what was written.

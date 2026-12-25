@@ -46,13 +46,18 @@ export function holds(c: Condition, s: Situation): boolean {
   return "all" in c ? c.all.every((x) => holds(x, s)) : c.any.some((x) => holds(x, s));
 }
 
-/** What is left of a condition while nobody does anything to the page. */
-export function atRest(c: Condition): Condition {
+/** What is left of a condition once the questions that have an `answer` are gone from it. */
+function given(c: Condition, answer: (q: Question) => Answer | undefined): Condition {
   if (typeof c === "boolean") return c;
-  if ("about" in c) return c.now === undefined ? c : c.yes(c.now);
-  if ("not" in c) return not(atRest(c.not));
-  return "all" in c ? all(...c.all.map(atRest)) : any(...c.any.map(atRest));
+  if ("about" in c) {
+    const a = answer(c);
+    return a === undefined ? c : c.yes(a);
+  }
+  if ("not" in c) return not(given(c.not, answer));
+  return "all" in c ? all(...c.all.map((x) => given(x, answer))) : any(...c.any.map((x) => given(x, answer)));
 }
+/** What is left of a condition while nobody does anything to the page. */
+export const atRest = (c: Condition): Condition => given(c, (q) => q.now);
 
 export function questionsIn(c: Condition, into: Question[] = []): Question[] {
   if (typeof c === "boolean") return into;
@@ -91,6 +96,9 @@ export function answersTo(conditions: Iterable<Condition>): Map<string, Choice> 
     return [about, { answers: kept, ...(now === undefined ? {} : { now: alike.get(kind(now))![0]! }) }] as const;
   }));
 }
+
+/** The widths to look at for something that has to hold: a phone's and a laptop's where it can, and where it starts and ends. */
+export const widthsWith = (c: Condition): number[] => answersTo([c]).get("width")!.answers.map(Number).filter((width) => given(c, (q) => (q.about === "width" ? width : undefined)) !== false);
 
 /** A situation with every answer to one more question. A box is not wider than the screen it is on. */
 export const answered = (s: Situation, about: string, answers: readonly Answer[]): Situation[] =>

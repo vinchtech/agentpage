@@ -8,7 +8,7 @@
 // Sizes that follow from the content are not known. Then the part gets the benefit of the doubt.
 import type { PageSpec } from "../spec/index.js";
 import { parseColour } from "./colours.js";
-import { all, answered, answersTo, holds, idOf, maybe, ofScreen, questionsIn, RECENT, renamed, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
+import { all, answered, answersTo, holds, idOf, maybe, ofScreen, questionsIn, RECENT, renamed, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
 import { aimsAtPart, filtersAway, pageElements, partMatches, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { seen, seenFrom, shareLeft, times, transformed, type Matrix } from "./shapes.js";
 import { selectorStates, SITE } from "./states.js";
@@ -754,7 +754,8 @@ export function findPartRules<TContext>(css: StyleOutline, spec: PageSpec<TConte
   const lift = css.rules.filter((r) => r.origin === "host").map(sheet);
   const look = (sheets: readonly Sheet[], only?: StyleRule) => {
     const p = { ...empty, sheets: (e: number) => ({ always: e === 0 ? [] : [...lift, ...sheets], starts: [] }) };
-    for (const width of [1280, 360]) {
+    // Only as wide as this rule is for. In a container, that is how wide the box is that the part stands in.
+    for (const width of widthsWith(only ? (only.boxes?.at(-1)?.when ?? only.when) : true)) {
       const s: Situation = new Map([["width", width]]);
       const { start, step } = framer(p, () => true);
       const by = outOfSight(step(step(start(s), 0, s), 1, s));
