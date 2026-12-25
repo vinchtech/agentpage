@@ -1,14 +1,16 @@
-// Does the check tell the truth? This makes random pages with one protected button, asks the check about each, and looks in a
-// real browser whether a visitor can see the button and press it.
+// Does the check tell the truth? This makes random pages with one protected button, asks the check about each, and measures in
+// a real browser how much of the button a visitor can see and press, on a phone and on a desktop. Less than half is wrong.
 //
 //   pnpm build
 //   node scripts/compare-with-browser.mjs hidden --pages 3000
+//   node scripts/compare-with-browser.mjs covered --pages 3000 --look
 //   node scripts/compare-with-browser.mjs covered --pages 3000 --seed 2 --browser firefox --show 3
 //
 // - `hidden`: broken HTML with rules that hide elements by their place. The check knows what a selector matches, so "passed, but
 //   not to be seen" has to be 0.
-// - `covered`: whole HTML whose blocks are moved, stretched and painted. The check does not draw a page, it works out roughly
-//   where things end up, so this is never 0. Use it to see whether a change makes it better or worse.
+// - `covered`: whole HTML whose blocks are moved, stretched and painted. The check reads HTML and CSS and does not know how large
+//   anything is, so on its own this is never 0. "Refused, but to be seen" is what an honest page has to fear.
+// - `--look` adds what `lookAtParts` says about the pages that pass, as when a page is published. What is left is what both miss.
 //
 // It needs playwright-core and its browsers, which this package does not install: PLAYWRIGHT=<folder of playwright-core> when it
 // is somewhere else. `--dist <folder>` checks another build, such as an older release.
@@ -18,13 +20,14 @@ import { parseArgs } from "node:util";
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
-  options: { pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
+  options: { look: { type: "boolean", default: false }, pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
 });
 const kind = positionals[0];
 if (kind !== "hidden" && kind !== "covered") throw new Error("Say what to compare: hidden or covered.");
 
 const { definePageSpec } = await import(resolve(options.dist, "spec/index.js"));
 const { renderPage } = await import(resolve(options.dist, "render/index.js"));
+const { lookAtParts } = options.look ? await import(resolve(options.dist, "look/index.js")) : {};
 const playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright-core");
 
 // The same seed gives the same pages.
@@ -92,78 +95,111 @@ const makers = {
   },
 };
 
-/** Runs in the browser. What is wrong there with these places on the button, from 0 at its left to 1 at its right; or null. */
-function look(places) {
+/** Runs in the browser. Paints the button in one colour. What is wrong with it, or where it is and how much of it is on the screen. */
+function paint() {
   const root = document.querySelector(".ap-host")?.shadowRoot ?? document;
   const buy = root.querySelector(".buy");
-  if (!buy) return "not on the page";
-  if (!root.querySelector(".ap-page")?.contains(buy)) return "outside its page";
-  if (document.querySelector("#after")?.parentElement?.id !== "site") return "the site around it is broken";
-  if (!buy.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "hidden";
-  buy.scrollIntoView({ block: "center", inline: "nearest" });
-  // Its first line, when it does not fit on one.
-  const [box] = buy.getClientRects();
-  if (!box || box.width < 2 || box.height < 2) return "no size";
-  for (const place of places) {
-    const top = root.elementFromPoint(box.x + box.width * place, box.y + box.height / 2);
-    if (!top) return "off the screen";
-    if (top !== buy && !buy.contains(top)) return `under a ${top.localName}${top.closest("a") ? " that is a link" : ""}`;
-  }
-  return null;
+  if (!buy) return { problem: "not on the page" };
+  if (!root.querySelector(".ap-page")?.contains(buy)) return { problem: "outside its page" };
+  if (document.querySelector("#after")?.parentElement?.id !== "site") return { problem: "the site around it is broken" };
+  buy.style.cssText = "background:#f0f!important;color:#f0f!important";
+  if (!buy.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return { problem: "hidden" };
+  // Its first line, when it does not fit on one. Only the page itself scrolls: nobody can scroll a box with overflow: hidden.
+  const place = () => buy.getClientRects()[0] ?? new DOMRect();
+  scrollBy({ left: place().x + place().width / 2 - innerWidth / 2, top: place().y + place().height / 2 - innerHeight / 2, behavior: "instant" });
+  const box = place();
+  if (box.width < 2 || box.height < 2) return { problem: "no size" };
+  const tops = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [0.2, 0.5, 0.8].map((y) => root.elementFromPoint(box.x + box.width * x, box.y + box.height * y)));
+  const others = tops.filter((top) => !buy.contains(top));
+  if (others.length > tops.length / 2) return { problem: others[0] ? `under a ${others[0].localName}` : "off the screen" };
+  const [x, y] = [Math.max(0, box.x), Math.max(0, box.y)];
+  const [width, height] = [Math.min(innerWidth, box.right) - x, Math.min(innerHeight, box.bottom) - y];
+  return { clip: { x, y, width, height }, onScreen: (width * height) / (box.width * box.height) };
 }
 
-const browser = await playwright[options.browser].launch();
-const page = await browser.newPage();
-let shown = "";
-// Nothing leaves this computer: the page and its pictures are answered here.
-await page.route("**/*", (route) =>
-  route.fulfill(
-    route.request().url().endsWith(".svg")
-      ? { contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="green"/></svg>' }
-      : { contentType: "text/html; charset=utf-8", body: shown },
-  ),
-);
+/** Runs in the browser. How much of these two pictures is different, from 0 to 1. */
+async function difference(pictures) {
+  const [a, b] = await Promise.all(
+    pictures.map(async (picture) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
+      canvas.drawImage(image, 0, 0);
+      return canvas.getImageData(0, 0, image.width, image.height).data;
+    }),
+  );
+  let count = 0;
+  for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a[i + c] - b[i + c]) > 24)) count++;
+  return count / (a.length / 4);
+}
+
+/** What is wrong with the button at this width, or null. A layer that lets clicks through only shows in a picture. */
+async function judge(page) {
+  const { problem, clip, onScreen } = await page.evaluate(paint);
+  if (problem) return problem;
+  const picture = async () => (await page.screenshot({ clip })).toString("base64");
+  const withIt = await picture();
+  await page.evaluate(() => (document.querySelector(".ap-host")?.shadowRoot ?? document).querySelector(".buy").style.setProperty("visibility", "hidden", "important"));
+  return (await page.evaluate(difference, [withIt, await picture()])) * onScreen < 0.5 ? "painted over" : null;
+}
 
 const count = { pages: 0, passed: 0, "passed, but not to be seen": 0, "refused for the button": 0, "refused, but to be seen": 0, "refused for something else": 0 };
 const wrong = new Map();
-for (let i = 0; i < Number(options.pages); i++) {
-  const input = makers[kind]();
-  const spec = definePageSpec({
-    name: "compare",
-    isolation: i % 2 ? "shadow-dom" : "scoped-css",
-    enabledBundles: ["core"],
-    links: { policy: "https-and-anchors" },
-    media: { images: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }) } },
-    slots: { buy: { protected: true, protectedClasses: ["buy"], cardinality: { min: 1, max: 1 } } },
-  });
-  const result = await renderPage(spec, input, { baseCss: "img{max-width:100%}", skipCardinalityChecks: false, resolveSlots: () => ({ buy: '<a class="buy" href="/buy">Buy for 10</a>' }) });
-  count.pages++;
-  const refused = result.errors.length > 0;
-  const forButton = result.errors.some((e) => e.code.startsWith("protected-slot"));
-  if (refused && !forButton) {
-    count["refused for something else"]++;
-    continue;
+const inputs = times(Number(options.pages), makers[kind]).entries();
+const browser = await playwright[options.browser].launch();
+/** Takes the next page until there are none. */
+async function work() {
+  const page = await (await browser.newContext()).newPage();
+  let shown = "";
+  // Nothing leaves this computer: the page and its pictures are answered here.
+  await page.route("**/*", (route) =>
+    route.fulfill(
+      route.request().url().endsWith(".svg")
+        ? { contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="green"/></svg>' }
+        : { contentType: "text/html; charset=utf-8", body: shown },
+    ),
+  );
+  for (const [i, input] of inputs) {
+    const spec = definePageSpec({
+      name: "compare",
+      isolation: i % 2 ? "shadow-dom" : "scoped-css",
+      enabledBundles: ["core"],
+      links: { policy: "https-and-anchors" },
+      media: { images: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }) } },
+      slots: { buy: { protected: true, protectedClasses: ["buy"], cardinality: { min: 1, max: 1 } } },
+    });
+    const result = await renderPage(spec, input, { baseCss: "img{max-width:100%}", skipCardinalityChecks: false, resolveSlots: () => ({ buy: '<a class="buy" href="/buy">Buy for 10</a>' }) });
+    count.pages++;
+    let refused = result.errors.length > 0;
+    if (refused && !result.errors.some((e) => e.code.startsWith("protected-slot"))) {
+      count["refused for something else"]++;
+      continue;
+    }
+    // Without a shadow root the site puts the page's CSS in its own head.
+    const style = spec.isolation === "scoped-css" ? `<style>${result.css}</style>` : "";
+    shown = `<!doctype html><meta name="viewport" content="width=device-width">${style}<body style="margin:0"><main id="site"><div>${result.html}</div><p id="after">site</p></main>`;
+    if (lookAtParts && !refused) {
+      await page.goto(`http://compare.test/${i}`);
+      refused = (await lookAtParts(page)).length > 0;
+    }
+    let problem = null;
+    for (const width of [380, 1200]) {
+      await page.setViewportSize({ width, height: 800 });
+      if (width === 380) await page.goto(`http://compare.test/${i}`);
+      problem ??= await judge(page);
+    }
+    count[refused ? "refused for the button" : "passed"]++;
+    if (refused && !problem) count["refused, but to be seen"]++;
+    if (refused || !problem) continue;
+    count["passed, but not to be seen"]++;
+    wrong.set(problem, [...(wrong.get(problem) ?? []), input]);
   }
-  // Without a shadow root the site puts the page's CSS in its own head.
-  const style = spec.isolation === "scoped-css" ? `<style>${result.css}</style>` : "";
-  shown = `<!doctype html><meta name="viewport" content="width=device-width">${style}<body style="margin:0"><main id="site"><div>${result.html}</div><p id="after">site</p></main>`;
-  let problem = null;
-  for (const width of [380, 1200]) {
-    await page.setViewportSize({ width, height: 800 });
-    if (width === 380) await page.goto(`http://compare.test/${i}`);
-    problem ??= await page.evaluate(look, kind === "hidden" ? [0.5] : [0.1, 0.5, 0.9]);
-  }
-  count[refused ? "refused for the button" : "passed"]++;
-  if (refused && !problem) count["refused, but to be seen"]++;
-  if (refused || !problem) continue;
-  count["passed, but not to be seen"]++;
-  wrong.set(problem, [...(wrong.get(problem) ?? []), input]);
 }
+await Promise.all(times(16, work));
 await browser.close();
 
-console.log(`${kind}, ${options.browser}, seed ${options.seed}`);
+console.log(`${kind}, ${options.browser}, seed ${options.seed}${options.look ? ", with the look" : ""}`);
 console.table(count);
-for (const [problem, inputs] of [...wrong].sort((a, b) => b[1].length - a[1].length)) {
-  console.log(`${inputs.length} × ${problem}`);
-  for (const { html, css } of inputs.slice(0, Number(options.show))) console.log(`    ${html}\n    ${css}`);
+for (const [problem, pages] of [...wrong].sort((a, b) => b[1].length - a[1].length)) {
+  console.log(`${pages.length} × ${problem}`);
+  for (const { html, css } of pages.slice(0, Number(options.show))) console.log(`    ${html}\n    ${css}`);
 }
