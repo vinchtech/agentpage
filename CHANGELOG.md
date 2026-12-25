@@ -37,6 +37,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **Contrast with `color-scheme`.** Such a page was skipped. Now only the browser's own colours are left out, and with `light` those count too.
 - **Contrast with `color-mix()`,** `lab()`, `lch()`, `hwb()` and `color()` is measured. It was skipped.
 - **No contrast message over a `backdrop-filter` that changes colours,** such as white text on glass that `brightness(.2)` makes dark.
+- **Each protected part is judged on what is behind that part.** White text on see-through white was refused in a dark block, when another part stood in a light one.
 - The message says which CSS rule decided the colour, and which one lost from it.
 - **`checkPage()`** in `pagebyagent/render` is the check that the design tools use, for apps that also save pages in another way. It takes the slots and styles you draw with.
 - **`onePiece()`** in `pagebyagent/sanitize` makes one closed piece of HTML, for apps that join the `parts` of a page with their own elements. With protected parts they also need `markPart()` and `liftCss()`: see "When you update".

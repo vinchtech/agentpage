@@ -3,7 +3,7 @@
 //
 // The colours that the host gives a protected part come from its base styles, when it passes them. This only refuses
 // what is certain: a colour that is mostly see-through, or the same colour for text and background.
-import type { PageSpec } from "../spec/index.js";
+import { slotClasses, type PageSpec } from "../spec/index.js";
 import { blend } from "./blend.js";
 import { contrast, lightDark, over, parseColour, type Colour } from "./colours.js";
 import { filterColour } from "./filter.js";
@@ -379,9 +379,25 @@ function fadedIn<TContext>(
     const key = JSON.stringify(rule.parts);
     always.set(key, new Map([...(always.get(key) ?? []), ...rule.declarations]));
   }
-  const behinds = spots.map(backdrop);
-  /** One of the places that have the same around them. */
-  const kinds = once(() => [...new Map(spots.map((e) => [layered(e) ? e : steps(e), e])).values()]);
+  const named = [...spec.protectedSlotNames].map((name) => ({ name, classes: new Set(slotClasses(spec.slots[name]!).map((c) => c.toLowerCase())) }));
+  const slotsWith = (classes: readonly string[]) => named.flatMap(({ name, classes: own }) => (classes.some((c) => own.has(c.toLowerCase())) ? [name] : []));
+  /** The slot that a place belongs to. A part in another slot goes by its class. */
+  const slotsAt = once((e): readonly string[] => {
+    const slot = elements[e]!.part?.slot ?? elements[e]!.slot ?? "";
+    return slot.startsWith(".") ? slotsWith([slot.slice(1)]) : [slot];
+  });
+  const places = new Map<string, { all: readonly number[]; kinds: readonly number[] }>();
+  /** Where the part stands that a rule is for, and one of the places that have the same around them. */
+  const placesOf = (rule: StyleRule) => {
+    const slots = slotsWith(rule.parts.flatMap((p) => p.classes));
+    const key = slots.join();
+    if (!places.has(key)) {
+      const there = spots.filter((e) => slotsAt(e).some((slot) => slots.includes(slot)));
+      const all = there.length > 0 ? there : spots;
+      places.set(key, { all, kinds: [...new Map(all.map((e) => [layered(e) ? e : steps(e), e])).values()] });
+    }
+    return places.get(key)!;
+  };
   const hostPaints = host?.rules.some((r) => aimsAtPart(r, spec) && background(r.declarations)) ?? false;
   for (const rule of own) {
     if (![...INK, "mix-blend-mode", veiling].some((p) => rule.declarations.has(p)) && !background(rule.declarations)) continue;
@@ -396,7 +412,7 @@ function fadedIn<TContext>(
     let reason = wrong(look, null);
     if (!reason && !unknown && !sometimes && (effects || mode || filter)) {
       const seen = look.get("opacity")?.numbers[0];
-      for (const e of inks ? kinds(0) : spots) {
+      for (const e of inks ? placesOf(rule).kinds : placesOf(rule).all) {
         const own: Step = {
           paint, far: false, mode, line: rule.line, back: under(e),
           veil: veil(filter, beyond(e), seen ? Math.min(1, seen.unit === "%" ? seen.value / 100 : seen.value) : 1),
@@ -407,7 +423,7 @@ function fadedIn<TContext>(
         if (reason) break;
       }
     } else if (!reason && !unknown) {
-      reason = (solid(paint) || paint === null ? [paint] : behinds.map((b) => (paint ? b && onto(paint, b)! : b))).map((b) => wrong(look, b)).find((r) => r !== null) ?? null;
+      reason = (solid(paint) || paint === null ? [paint] : placesOf(rule).all.map(backdrop).map((b) => (paint ? b && onto(paint, b)! : b))).map((b) => wrong(look, b)).find((r) => r !== null) ?? null;
     }
     if (reason) findings.push({ reason: back ? reason : reason.replace(/its background$/, "what is behind it. If the part has a background of its own, set that here too"), line: rule.line, column: 1, cssLine: rule.line });
   }

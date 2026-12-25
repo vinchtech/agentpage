@@ -66,6 +66,17 @@ describe.each(["shadow-dom", "scoped-css"] as const)("text that the host draws i
     expect(await found(".vote{background:#222}.count{color:#444}", {}, { protected: true })).toEqual(["contrast-unreadable"]);
   });
 
+  it("judges the colours of a protected part where it stands, and not where another one does", async () => {
+    const two = spec({ vote: { protected: true, protectedClasses: ["vote", "count"] }, maker: { protected: true, protectedClasses: ["maker"] } });
+    const css = ".hero{background:#123;color:#fff}.light{background:#fff}.vote{background:rgba(255,255,255,.16);color:#fff}";
+    const page = async (inHero: string, below: string) => {
+      const html = `<section class="hero"><ap-slot name="${inHero}"></ap-slot></section><section class="light"><ap-slot name="${below}"></ap-slot></section>`;
+      return (await renderPage(two, { html, css }, { skipCardinalityChecks: false, baseCss: BASE, resolveSlots: () => ({ vote: VOTE, maker: '<p class="maker">a</p>' }) })).errors.map((i) => i.code);
+    };
+    expect(await page("vote", "maker")).toEqual([]);
+    expect(await page("maker", "vote")).toContain("protected-slot-hidden");
+  });
+
   it("reads what stands outside the page's HTML", async () => {
     const outside = { renderFallback: () => '<p class="note">a</p>' };
     expect(await found("body{background:#222}h1{color:#fff}", outside, { fallback: "below" }, "<h1>a</h1>")).toEqual(["contrast-low"]);
