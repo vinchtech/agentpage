@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { renderPage } from "../src/render/index.js";
+import { liftCss, markPart, renderPage } from "../src/render/index.js";
+import { sanitizeHtml } from "../src/sanitize/index.js";
 import { definePageSpec, type IsolationMode } from "../src/spec/index.js";
 
 const spec = (isolation: IsolationMode) =>
@@ -145,5 +146,13 @@ describe("the mark on a protected part", () => {
     expect(page.html).toContain('<template shadowrootmode="open"><style data-ap-parts>@layer ap-part{:where([data-ap-part]){position:relative;z-index:1}}</style>');
     expect((await draw("<a href='/b'>Buy</a>", "scoped-css")).css).toBe("@layer ap-part{:where(.ap-page [data-ap-part]){position:relative;z-index:1}}");
     expect((await renderPage(spec("shadow-dom"), { html: "<p>a</p>", css: "" })).html).not.toContain("data-ap-parts");
+  });
+
+  it("is the same on a page that a site joins itself", async () => {
+    const pay = "<a href='/b'>Buy</a>";
+    const page = await draw(pay, "scoped-css");
+    const { parts } = sanitizeHtml(`<p>${PAY}</p>`, spec("scoped-css"));
+    expect(parts.map((p) => (p.kind === "slot" ? markPart(pay, p.slot.name) : p.kind === "html" ? p.html : "")).join("")).toBe(page.bodyHtml);
+    expect(liftCss("ap-page")).toBe(page.css);
   });
 });

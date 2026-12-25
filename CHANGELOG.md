@@ -39,7 +39,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **No contrast message over a `backdrop-filter` that changes colours,** such as white text on glass that `brightness(.2)` makes dark.
 - The message says which CSS rule decided the colour, and which one lost from it.
 - **`checkPage()`** in `pagebyagent/render` is the check that the design tools use, for apps that also save pages in another way. It takes the slots and styles you draw with.
-- **`onePiece()`** in `pagebyagent/sanitize` makes one closed piece of HTML, for apps that join the `parts` of a page with their own elements.
+- **`onePiece()`** in `pagebyagent/sanitize` makes one closed piece of HTML, for apps that join the `parts` of a page with their own elements. With protected parts they also need `markPart()` and `liftCss()`: see "When you update".
 - **`renderInput` in the adapter** gives the shared CSS, theme and language that you draw pages with, so the check and the preview in the chat see the page that your visitors see.
 - **All text for review.** `text` stopped at `html.maxText` without saying so. Now it is whole, with what a copy button copies and the numbers of a list. `searchText` is the first part of it, for search.
 - **Your own behaviours** can say in `holds` which values are words or an address, and in `replaces` where they put something in the place of what the page wrote. The same checks then apply as for the built-in ones.
@@ -85,7 +85,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **Live pages keep rendering.** Whether a protected part shows is only checked on preview and publish. What is left out of live pages at once: addresses in behaviours that your rules refuse, a behaviour that would replace a protected slot, `image-set()` with a `var()`, values with a CSS escape, and counters above 100 or in letters (`counter(x, upper-alpha)`). A protected slot in an `<svg>`, an `<rp>` or a second open `<details>` goes to its place above or below the page, and stays when it has none.
 - Rules in a media query with `<` start to work on live pages.
 - A page that was not one closed piece is written out as a browser nests it, so without a `<td>` or `<tr>` that is in no table. Other pages keep the HTML they had.
-- Do you join the `parts` of a page yourself? Pass the result through `onePiece()`.
+- **Do you join the `parts` of a page yourself?** Pass the result through `onePiece()`. Are there protected parts in it? Then also use `markPart()` and `liftCss()` from `pagebyagent/render`. The check counts on the lift, so without them a page can lay a block over your part and still pass. [How to do it](https://github.com/vinchtech/agentpage#drawing-pages-without-renderpage).
 - Links and buttons that can't be read are no longer in `warnings` as `contrast-low`, but in `errors` as `contrast-unreadable`. Look for both.
 - Pages that hide a part with `opacity: 0` and show it with an animation are refused when the animation is off for people who want less motion. Put the `opacity: 0` in the animation itself. A part that only shows from a certain width needs a second place for smaller screens. In a shadow root, a rule that hides one bare element next to another, such as `p + div { opacity: 0 }`, has to start with a class of the page.
 - Do you save pages without the design tools? Call `checkPage()` there.

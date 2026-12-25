@@ -8,8 +8,9 @@ import { escAttr } from "../sanitize/html.js";
 import { hasWords, readPiece } from "../sanitize/parsed.js";
 
 /**
- * Comes before all other CSS of the page, in a layer of its own: a site's rule for its own button wins from it, also one in a
- * layer, which is where Tailwind puts them.
+ * The rule that lifts the marked parts. `renderPage()` adds it, and the checks count on it. Do you draw pages without that?
+ * Put it before all other CSS of the page. It is in a layer of its own: a site's rule for its own button wins from it, also
+ * one in a layer, which is where Tailwind puts them. `scope` is the class around the page with `scoped-css`, without the dot.
  */
 export const liftCss = (scope?: string): string => `@layer ap-part{:where(${scope ? `.${scope} ` : ""}[${PART}]){position:relative;z-index:1}}`;
 
@@ -35,7 +36,10 @@ function mark(html: string, nameOf: (classes: readonly string[], parent: number)
   return out + html.slice(from);
 }
 
-/** What the site draws in a protected slot. Words that are in no element get one, because only that can be marked. */
+/**
+ * Marks what the site draws in a protected slot, for `liftCss()` and `lookAtParts()`. `renderPage()` and `renderTemplate()` do
+ * this. Words that are in no element get one, because only that can be marked.
+ */
 export const markPart = (html: string, slot: string): string =>
   !html.trim() ? html : hasWords(html) ? `<span ${PART}="${escAttr(slot)}">${html}</span>` : mark(html, (_, parent) => (parent < 0 ? slot : undefined));
 

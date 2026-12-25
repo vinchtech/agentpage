@@ -43,6 +43,7 @@ import { liftCss, markClasses, markPart } from "./parts.js";
 
 export { HEAD_LIMITS, renderHead, type RenderHeadOptions } from "./head.js";
 export { contentSecurityPolicy, type PolicyAdditions } from "./policy.js";
+export { liftCss, markPart } from "./parts.js";
 
 export interface RenderPageInput {
   html: string | null | undefined;

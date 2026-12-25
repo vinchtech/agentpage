@@ -287,6 +287,17 @@ const body = onePiece(parts.map(drawPart).join(""));
 
 The parts are one closed piece, but what you draw can break that. A button of yours inside the page's own `<button>` ends that one, and what comes after it lands somewhere else on your site. `onePiece()` nests such HTML the way a browser does, and gives back all other HTML as it was. `renderPage()` already does this.
 
+Do you draw protected parts this way? Then the page also needs their mark and the rule that lifts them. `renderPage()` adds both, and the check counts on that. Without them, a page that passed can still lay a block over your button.
+
+```js
+import { liftCss, markPart } from "pagebyagent/render";
+
+const drawPart = (part) => (part.kind === "slot" && part.slot.protected ? markPart(draw(part), part.slot.name) : draw(part));
+const styles = liftCss() + sanitizeCss(css, spec).css; // with `scoped-css`: liftCss("class-around-the-page")
+```
+
+Put `liftCss()` before all other CSS of the page.
+
 A page with `scoped-css` that stands in a list item of your site needs a `<section>` around it. Otherwise an `<li>` in the page ends yours.
 
 ### The security header
@@ -355,7 +366,7 @@ Core:
 
 - `pagebyagent/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
 - `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing, Markdown link checks and `onePiece()` for [drawing pages without `renderPage()`](#drawing-pages-without-renderpage).
-- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `checkPage()` for [saving pages without the tools](#saving-pages-without-the-tools), `renderHead()` for [titles and shared links](#titles-and-shared-links), and `contentSecurityPolicy()` for [the security header](#the-security-header).
+- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `checkPage()` for [saving pages without the tools](#saving-pages-without-the-tools), `renderHead()` for [titles and shared links](#titles-and-shared-links), `contentSecurityPolicy()` for [the security header](#the-security-header), and `markPart()` and `liftCss()` for [drawing pages without `renderPage()`](#drawing-pages-without-renderpage).
 - `pagebyagent/look`: `lookAtParts()`, which names the protected parts that visitors can't see or press on a drawn page, and `openAt()`, which opens a page that is not live yet, for [a last look in a real browser](#a-last-look-in-a-real-browser). Neither has a browser of its own.
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
