@@ -33,6 +33,10 @@ registerDesignMcpTools(server, tools, () => user);
 
 The full version, with a database, is in the [readme](https://github.com/vinchtech/agentpage#quick-start).
 
+## Your own coding agent uses them too
+
+An agent that can edit your site's code easily puts a customer's page in the code, where that customer can't change it. Have it use these tools, also for listings that nobody has claimed yet. The skill [agent-pages-owner](https://github.com/vinchtech/agentpage/blob/main/skills/agent-pages-owner/SKILL.md) tells it how, and how to move pages that are already in the code.
+
 ## What the agent gets back
 
 A page with errors is never stored. The agent gets every problem at once:

@@ -2,6 +2,12 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## Not released yet
+
+### New
+
+- **A skill for the agent that builds your site:** `skills/agent-pages-owner`, in the package. It keeps pages of customers and listings out of the code: they go through your MCP server into your database. It also says how to move pages that are already in the code.
+
 ## 0.10.0, 25 December 2026
 
 ### New

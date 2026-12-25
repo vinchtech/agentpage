@@ -23,6 +23,8 @@ It gives you a third option: free-form design inside a contract you define.
 
 ## Quick start
 
+> **Working on a site's code with an agent?** Pages of customers and listings never go in the code, also not as a seed or a fallback. They go through the site's MCP server into its database. See [the skill for whoever builds the site](#a-skill-for-whoever-builds-the-site).
+
 A complete site with one profile page that an agent can design. It needs Node 22.13 or newer.
 
 ```bash
@@ -441,6 +443,12 @@ app.register(mcpServer, getCaller);
 Few chat apps read skills from MCP servers yet ([current list](https://modelcontextprotocol.io/extensions/client-matrix)). Offer the same skill as a file too: serve `app.skill.markdown` on your site, and people save it as `<skills folder>/<app.skill.name>/SKILL.md`. For Claude Code that folder is `~/.claude/skills`. Everything keeps working without the skill.
 
 If you use `createDesignMcpTools()`, call `buildDesignSkill(tools, { site, noun })`.
+
+### A skill for whoever builds the site
+
+An agent that can edit your site's code easily puts a customer's page in the code, where that customer can't change it. The skill [`agent-pages-owner`](https://github.com/vinchtech/agentpage/blob/main/skills/agent-pages-owner/SKILL.md) stops that: pages of customers and listings go through your MCP server into your database, also the ones you have made yourself. It also says what to do when the tools don't allow it yet, and how to move pages that are already in the code.
+
+It comes with the package. For Claude Code, copy the folder `node_modules/pagebyagent/skills/agent-pages-owner` to `.claude/skills/` in your repository.
 
 ### Icons
 
