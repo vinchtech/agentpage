@@ -106,7 +106,7 @@
     "typecheck": "tsc --noEmit",
     "build:bundles": "node scripts/build-bundles.mjs",
     "build:scene": "node scripts/build-scene.mjs",
-    "build": "node scripts/build-scene.mjs && tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
+    "build": "rm -rf dist && node scripts/build-scene.mjs && tsc -p tsconfig.build.json && node scripts/build-bundles.mjs",
     "test": "vitest run",
     "playground": "pnpm build && node playground/server.mjs",
     "prepare": "npm run build",
