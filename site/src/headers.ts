@@ -1,8 +1,9 @@
 // Sent with every answer. The site has no inline scripts or styles and loads nothing from elsewhere.
+// `connect-src 'self'` lets the visit counter (/_a/t.js) send its count.
 const policy = (more: string) => `default-src 'none'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; ${more}`;
 
 export const HEADERS: Record<string, string> = {
-  "content-security-policy": policy("style-src 'self'; script-src 'self'; media-src 'self'"),
+  "content-security-policy": policy("style-src 'self'; script-src 'self'; media-src 'self'; connect-src 'self'"),
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "strict-transport-security": "max-age=31536000",

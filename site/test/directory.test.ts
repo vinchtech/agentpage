@@ -125,6 +125,7 @@ describe("pages", () => {
       const html = await answer.text();
       expect(html, path).not.toContain("<script>alert");
       expect(answer.headers.get("content-security-policy")).toContain("default-src 'none'");
+      expect(answer.headers.get("content-security-policy")).toContain("connect-src 'self'");
     }
     expect(await (await ask(`/directory/${slug}`)).text()).toContain("&lt;script&gt;");
   });
