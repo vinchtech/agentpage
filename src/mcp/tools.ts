@@ -110,6 +110,8 @@ export interface SaveMeta extends HookInfo {
   basedOn?: string;
   /** Whether `lookAtPage` answered. `false`: no browser has looked at this page yet, so do that later. Left out when there was nothing to look at. */
   looked?: boolean;
+  /** Why it did not. Log it: when the look always fails, every page goes live without one. */
+  lookError?: unknown;
 }
 
 /** Callbacks each host implements; everything else is shared. */
@@ -133,8 +135,8 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   verifyChallenge?(input: ChallengeInput, ctx: TContext, info: HookInfo): Promise<ChallengeResult> | ChallengeResult;
   /**
    * Opens the page in a browser of your own right before it goes live (`openAt` from `pagebyagent/look`), and gives back what
-   * `lookAtParts` says. Only for a page with protected parts. When it fails, or takes longer than 30 seconds, the page goes live all the
-   * same, with `looked: false` in the `meta` of `saveLive`.
+   * `lookAtParts` says. Only for a page with protected parts. When it fails, or takes longer than 30 seconds, the page goes live
+   * all the same, with `looked: false` and `lookError` in the `meta` of `saveLive`.
    */
   lookAtPage?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext): Promise<readonly UnseenPart[]>;
   /** Moderation / AI design review before going live. */
@@ -425,15 +427,22 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
   }
 
   /** Asks the host's browser whether visitors see the protected parts. */
-  async function look(v: ValidationOutcome<TFields>, ctx: TContext): Promise<{ looked?: boolean; out?: DesignToolResult }> {
-    const { lookAtPage } = adapter;
-    if (!lookAtPage || !v.rendered.html.includes(` ${PART}="`)) return {};
+  async function look(v: ValidationOutcome<TFields>, ctx: TContext): Promise<{ looked?: boolean; lookError?: unknown; out?: DesignToolResult }> {
+    if (!adapter.lookAtPage || !v.rendered.html.includes(` ${PART}="`)) return {};
     let late: ReturnType<typeof setTimeout> | undefined;
-    const unseen = await Promise.race([
-      new Promise<null>((done) => { late = setTimeout(() => done(null), LOOK_TIME); }),
-      (async () => lookAtPage.call(adapter, v.draft, v.rendered, ctx))().catch(() => null),
-    ]).finally(() => clearTimeout(late));
-    if (!unseen?.length) return { looked: unseen !== null };
+    let unseen: readonly UnseenPart[];
+    try {
+      unseen = await Promise.race([
+        adapter.lookAtPage(v.draft, v.rendered, ctx),
+        new Promise<never>((_, fail) => { late = setTimeout(() => fail(new Error(`lookAtPage did not answer within ${LOOK_TIME} ms.`)), LOOK_TIME); }),
+      ]);
+      if (!Array.isArray(unseen)) throw new TypeError("lookAtPage has to give back what lookAtParts says.");
+    } catch (lookError) {
+      return { looked: false, lookError };
+    } finally {
+      clearTimeout(late);
+    }
+    if (unseen.length === 0) return { looked: true };
     const htmlErrors = unseen.slice(0, 10).map(({ slot, at, widths, why }) => {
       const params = { name: at > 0 ? `${slot} #${at + 1}` : slot, widths: widths.join(", "), why };
       return createIssue("protected-slot-unseen", 0, 0, enMessage("protected-slot-unseen", params), params);
@@ -747,20 +756,20 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const info: HookInfo = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}) };
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
-      const { looked, out: unseen } = await look(v, c.ctx);
+      const { out: unseen, ...looked } = await look(v, c.ctx);
       if (unseen) return unseen;
       if (adapter.beforePublish) {
         const mod = await adapter.beforePublish(v.draft, v.rendered, c.ctx, info);
         if (!mod.ok) return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
       }
       // A browser and a review can take a while.
-      const late = looked !== undefined || adapter.beforePublish ? await newer() : null;
+      const late = adapter.lookAtPage || adapter.beforePublish ? await newer() : null;
       if (late) return late;
       const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, {
         ...info,
         verified: ch.verified,
         ...(r.basedOn ? { basedOn: r.basedOn } : {}),
-        ...(looked === undefined ? {} : { looked }),
+        ...looked,
       });
       if (previewId && adapter.markPreviewPublished) {
         // Only redirect previews of this target.

@@ -263,7 +263,7 @@ async function look(address, html) {
 const adapter = {
   // … what you had
   lookAtPage: async (draft, rendered, ctx) => look(ctx.address, drawWholePage(rendered)),
-  saveLive: async (target, draft, rendered, ctx, { looked }) => { /* keep `looked` with the page */ },
+  saveLive: async (target, draft, rendered, ctx, { looked, lookError }) => { /* keep `looked` with the page, log `lookError` */ },
 };
 ```
 
@@ -271,7 +271,7 @@ const adapter = {
 
 **What it looks at.** At 320, 440, 1024 and 1920 pixels wide (`widths`), visitors have to see at least half of the words and controls in each protected part, and a click there has to reach them. If not, publishing is refused with `protected-slot-unseen`, and the agent reads at which widths and what is in the way. A part that is not open yet, such as one in a tab, counts as shown. What your own CSS does to your own part is your business. Most pages take one to two seconds, on top of starting the browser. Previews and pages without a protected part are not looked at. Did you give the page's root another class with `rootClass` or `scopeClass`? Pass it on: `lookAtParts(page, { rootClass })`.
 
-**When the browser doesn't answer,** or takes longer than 30 seconds, the page goes live all the same, because the check on its HTML and CSS passed. `saveLive` then gets `looked: false`. Look at those pages again later, such as that night: draw the stored page, call `lookAtParts()` yourself, and take the page back or put your part next to it when visitors can't see it. Do the same when that second look fails while the browser itself works, because a page can be made too heavy to look at.
+**When the browser doesn't answer,** or takes longer than 30 seconds, the page goes live all the same, because the check on its HTML and CSS passed. `saveLive` then gets `looked: false`, and the reason in `lookError`. Log that, because a look that always fails lets every page through. Look at those pages again later, such as that night: draw the stored page, call `lookAtParts()` yourself, and take the page back or put your part next to it when visitors can't see it. Do the same when that second look fails while the browser itself works, because a page can be made too heavy to look at.
 
 **Saving pages without the tools?** Call `lookAtParts()` yourself after `checkPage()`, for pages with a protected part: those have `data-ap-part` in their HTML. On a page without one it stops with an error. Without a browser everything works as before, with only the check on HTML and CSS. [What each of the two can't see](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md#limits-of-the-check-on-hidden-content) is in the report.
 

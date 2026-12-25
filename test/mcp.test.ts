@@ -356,7 +356,7 @@ describe("createDesignMcpTools", () => {
       const saveLive = vi.spyOn(adapter, "saveLive");
       const tools = createDesignMcpTools(spec, adapter);
       const run = (key: string) => byKey(tools, key).run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner);
-      return { run, live, looked: () => saveLive.mock.calls[0]![4].looked };
+      return { run, live, meta: () => saveLive.mock.calls[0]![4] };
     };
 
     it("refuses to publish a page on which visitors do not see a protected slot", async () => {
@@ -370,20 +370,23 @@ describe("createDesignMcpTools", () => {
       expect(live.size).toBe(0);
     });
 
-    it("publishes when the browser finds nothing, and when it does not answer", async () => {
+    it("publishes when the browser finds nothing, and when it does not answer, with the reason", async () => {
       const seen = start(async () => []);
       expect(await seen.run("publish")).toMatchObject({ status: "ok" });
-      expect(seen.looked()).toBe(true);
+      expect(seen.meta()).toMatchObject({ looked: true });
       const broken = start(async () => { throw new Error("no browser left"); });
       expect(await broken.run("publish")).toMatchObject({ status: "ok" });
-      expect(broken.looked()).toBe(false);
+      expect(broken.meta()).toMatchObject({ looked: false, lookError: new Error("no browser left") });
+      const forgotten = start((async () => {}) as never);
+      expect(await forgotten.run("publish")).toMatchObject({ status: "ok" });
+      expect(forgotten.meta()).toMatchObject({ looked: false, lookError: expect.any(TypeError) });
       vi.useFakeTimers();
       try {
         const silent = start(() => new Promise(() => {}));
         const res = silent.run("publish");
         await vi.advanceTimersByTimeAsync(30_000);
         expect(await res).toMatchObject({ status: "ok" });
-        expect(silent.looked()).toBe(false);
+        expect(silent.meta()).toMatchObject({ looked: false, lookError: expect.any(Error) });
       } finally {
         vi.useRealTimers();
       }
@@ -391,10 +394,10 @@ describe("createDesignMcpTools", () => {
 
     it("does not open a page without protected parts", async () => {
       const look = vi.fn(async () => []);
-      const { run, looked } = start(look, {});
+      const { run, meta } = start(look, {});
       expect(await run("publish")).toMatchObject({ status: "ok" });
       expect(look).not.toHaveBeenCalled();
-      expect(looked()).toBeUndefined();
+      expect(meta()).not.toHaveProperty("looked");
     });
   });
 
