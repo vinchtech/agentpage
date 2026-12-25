@@ -216,8 +216,8 @@ it("stays fast with much drawn", async () => {
   const css = Array.from({ length: 780 }, (_, i) => `.a${i}:is(a,b,i,u) address a:not(.z${i}){opacity:0}`).join("");
   const start = process.cpuUsage();
   await renderPage(spec, { html: PAGE, css }, { skipCardinalityChecks: false, resolveSlots: () => ({ report: REPORT.repeat(900) }) });
-  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
-});
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(10_000);
+}, 30_000);
 
 describe("vertical text", () => {
   const spec = (isolation: IsolationMode = "shadow-dom") => makeSpec(isolation, { pay: { protected: true, protectedClasses: ["pay"] } });

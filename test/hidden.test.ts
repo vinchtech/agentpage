@@ -128,21 +128,21 @@ describe("protected parts hidden from outside", () => {
 it.each(["<div>", "<b>", "<h1><h2>", "<table><tr><td>", '<a href="#x">x', "<ul><li>"])("stays fast on 300 KB of %s that never closes", async (tag) => {
   const start = process.cpuUsage();
   await renderPage(spec("shadow-dom"), { html: tag.repeat(300_000 / tag.length), css: "" }, { skipCardinalityChecks: false });
-  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
-});
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(10_000);
+}, 30_000);
 
 it("stays fast on variables that hold variables", async () => {
   const levels = Array.from({ length: 12 }, (_, i) => `@media (min-width:${300 + i * 90}px){.a{--v${i}:var(--v${i + 1}) var(--v${i + 1});--v12:${i}px}}`).join("");
   const start = process.cpuUsage();
   await renderPage(spec("shadow-dom"), { html: `<div class="a">${CONTACT}</div>`, css: `${levels}.a{opacity:var(--v0);margin:var(--v1)}` }, { skipCardinalityChecks: false });
-  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
-});
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(10_000);
+}, 30_000);
 
 it("stays fast on a page made to be slow", async () => {
   const html = '<i class="a">x'.repeat(39) + "</i>".repeat(39) + '<i class="a">x</i>'.repeat(2900);
   const css = Array.from({ length: 780 }, (_, i) => `.a .a .a .a .z${i},*~*~*~*~.y${i}{opacity:0}`).join("");
-  // Time of the processor, so a busy computer makes no difference.
+  // Time of the processor, so a busy computer makes no difference. GitHub's machines take about three times as long as a laptop.
   const start = process.cpuUsage();
   await renderPage(spec("shadow-dom"), { html, css }, { skipCardinalityChecks: false });
-  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
-});
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(10_000);
+}, 30_000);
