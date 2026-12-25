@@ -19,7 +19,9 @@ const SIBLINGS = {
     tfoot: { ends: words("thead tbody tfoot caption colgroup"), within: words("table") },
 };
 const P_STOPS_AT = words("button table td th caption svg");
-const HEADING_RE = /^h[1-6]$/;
+const HEADINGS = words("h1 h2 h3 h4 h5 h6");
+const PRESSED = words("a button");
+const CODE = words("pre code");
 const NAMING_ATTRS = words("aria-label aria-labelledby title");
 /** Per kind; the first ones are enough to act on. */
 const MAX_PER_CODE = 5;
@@ -37,6 +39,7 @@ export function checkStructure(tokens, options) {
             findings.push({ pos, code, ...(params ? { params } : {}) });
     };
     const stack = [];
+    const unnamed = [];
     const ids = new Map();
     const anchors = [];
     let heading = null;
@@ -44,14 +47,27 @@ export function checkStructure(tokens, options) {
     const early = new Map();
     /** Blocks that ended the <p> around them. */
     const endedP = [];
-    const open = (test, stop = () => false) => {
-        for (let i = stack.length - 1; i >= 0; i--) {
-            if (test(stack[i].tag))
-                return i;
-            if (stop(stack[i].tag))
-                return -1;
-        }
-        return -1;
+    // Looked up by name: a page can have thousands of tags that never close, and each new one asks what is open.
+    const places = new Map();
+    /** The innermost open element with one of these names, as its place on the stack; -1 for none. */
+    const nearest = (names) => {
+        let found = -1;
+        for (const name of names)
+            found = Math.max(found, places.get(name)?.at(-1) ?? -1);
+        return found;
+    };
+    const push = (entry) => {
+        entry.real = isHostTag(entry.tag) ? stack.at(-1)?.real : entry;
+        if (!places.has(entry.tag))
+            places.set(entry.tag, []);
+        places.get(entry.tag).push(stack.push(entry) - 1);
+        if (entry.named === false)
+            unnamed.push(entry);
+    };
+    const pop = () => {
+        const entry = stack.pop();
+        places.get(entry.tag).pop();
+        return entry;
     };
     const close = (entry) => {
         if (entry.named === false)
@@ -60,7 +76,7 @@ export function checkStructure(tokens, options) {
     /** Close everything from `index` on. What stands inside it and needed its own end tag is reported. */
     const closeFrom = (index, by) => {
         while (stack.length > index) {
-            const entry = stack.pop();
+            const entry = pop();
             if (stack.length > index && !OPTIONAL_END.has(entry.tag) && !isHostTag(entry.tag)) {
                 report(entry.pos, "html-unclosed", { tag: entry.tag, by });
                 early.set(entry.tag, (early.get(entry.tag) ?? 0) + 1);
@@ -69,14 +85,13 @@ export function checkStructure(tokens, options) {
         }
     };
     const giveName = () => {
-        for (const entry of stack)
-            if (entry.named === false)
-                entry.named = true;
+        for (const entry of unnamed.splice(0))
+            entry.named = true;
     };
     /** The table part this would stand in directly; slots are replaced by the host, so they do not count. */
     const inTable = () => {
-        const at = stack[open((t) => !isHostTag(t))]?.tag;
-        return at !== undefined && TABLE_ONLY.has(at) ? at : undefined;
+        const around = stack.at(-1)?.real?.tag;
+        return around !== undefined && TABLE_ONLY.has(around) ? around : undefined;
     };
     for (const tok of tokens) {
         if (tok.t === "text") {
@@ -86,7 +101,7 @@ export function checkStructure(tokens, options) {
             const table = inTable();
             if (table)
                 report(tok.pos, "html-moved-from-table", { found: "Text", parent: table });
-            if (open((t) => t === "pre" || t === "code") < 0) {
+            if (nearest(CODE) < 0) {
                 const left = PLACEHOLDER_RE.exec(tok.text) ?? TODO_RE.exec(tok.text);
                 if (left)
                     report(tok.pos + left.index, "text-placeholder", { text: left[0] });
@@ -97,7 +112,7 @@ export function checkStructure(tokens, options) {
         if (tok.t === "end") {
             if (VOID.has(tag))
                 continue;
-            const at = open((t) => t === tag);
+            const at = nearest([tag]);
             if (at >= 0) {
                 closeFrom(at, `</${tag}> in line ${lineOf(tok.pos)}`);
                 continue;
@@ -144,13 +159,13 @@ export function checkStructure(tokens, options) {
             if (tag !== iconTag)
                 heading = null;
             if (!tok.selfClosing)
-                stack.push({ tag, pos: tok.pos });
+                push({ tag, pos: tok.pos });
             continue;
         }
-        const inSvg = open((t) => t === "svg") >= 0;
+        const inSvg = nearest(["svg"]) >= 0;
         if (!inSvg) {
             if (TABLE_PARTS.has(tag)) {
-                if (open((t) => t === "table") < 0)
+                if (nearest(["table"]) < 0)
                     report(tok.pos, "html-table-part", { tag });
             }
             else {
@@ -159,28 +174,30 @@ export function checkStructure(tokens, options) {
                     report(tok.pos, "html-moved-from-table", { found: `<${tag}>`, parent: table });
             }
             if (ENDS_P.has(tag)) {
-                const p = open((t) => t === "p", (t) => P_STOPS_AT.has(t));
-                if (p >= 0) {
-                    for (const inner of stack.slice(p + 1))
-                        early.set(inner.tag, (early.get(inner.tag) ?? 0) + 1);
-                    stack.length = p;
+                const p = nearest(["p"]);
+                if (p > nearest(P_STOPS_AT)) {
+                    while (stack.length > p) {
+                        const inner = pop();
+                        if (stack.length > p)
+                            early.set(inner.tag, (early.get(inner.tag) ?? 0) + 1);
+                    }
                     if (tag !== "p")
                         endedP.push({ tag, pos: tok.pos });
                 }
             }
             const siblings = SIBLINGS[tag];
             if (siblings) {
-                const before = open((t) => siblings.ends.has(t), (t) => siblings.within.has(t));
-                if (before >= 0)
+                const before = nearest(siblings.ends);
+                if (before > nearest(siblings.within))
                     closeFrom(before, `<${tag}> in line ${lineOf(tok.pos)}`);
             }
-            const around = tag === "a" || tag === "button" ? open((t) => t === "a" || t === "button")
-                : HEADING_RE.test(tag) ? open((t) => HEADING_RE.test(t))
+            const around = PRESSED.has(tag) ? nearest(PRESSED)
+                : HEADINGS.has(tag) ? nearest(HEADINGS)
                     : -1;
             if (around >= 0)
                 report(tok.pos, "html-nested", { tag, outer: stack[around].tag });
         }
-        if (HEADING_RE.test(tag)) {
+        if (HEADINGS.has(tag)) {
             const level = Number(tag[1]);
             if (heading && level > heading.level + 1)
                 report(tok.pos, "heading-skipped", { tag, before: `h${heading.level}`, line: lineOf(heading.pos), use: `h${heading.level + 1}` });
@@ -196,11 +213,11 @@ export function checkStructure(tokens, options) {
             continue;
         const needsName = (tag === "a" && href !== undefined) || tag === "button" || tag === "summary";
         // A behaviour may write the name itself, such as the button that switches the theme.
-        stack.push({ tag, pos: tok.pos, ...(needsName ? { named: named || behaviour } : {}) });
+        push({ tag, pos: tok.pos, ...(needsName ? { named: named || behaviour } : {}) });
     }
     // The end of the page closes what is still open.
     while (stack.length > 0) {
-        const entry = stack.pop();
+        const entry = pop();
         if (!OPTIONAL_END.has(entry.tag) && !isHostTag(entry.tag))
             report(entry.pos, "html-unclosed", { tag: entry.tag, by: "the end of the page" });
         close(entry);

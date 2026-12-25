@@ -55,6 +55,8 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
     };
     /** Document the surgical edits workflow (default true; set false when the host's tools take no edits). */
     includeEdits?: boolean;
+    /** Set false when the host saves pages without `checkPage()`, so with `sanitizeHtml()` and `sanitizeCss()` alone. What only that check finds is advice then, and not a promise. */
+    checkPage?: boolean;
     /** Extra host-specific sections merged into the JSON guide. */
     extra?: Readonly<Record<string, unknown>>;
 }

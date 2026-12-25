@@ -6,8 +6,11 @@
 // view through an app-only tool (`serverTools`) or, for hosts that don't proxy tool calls from views, a public GET.
 // Hosts cache viewers by URI, so `previewViewerUri()` puts the deploy id in it.
 import { z } from "zod";
+import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 import { VIDEO_PLAYER_ORIGINS, escAttr, escText } from "../sanitize/index.js";
+import { escStyleText } from "../sanitize/css.js";
 import { renderPage } from "../render/index.js";
+import { pageInput } from "./tools.js";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
 export const DEFAULT_VIEW_TOOL_NAME = "render_design_view";
@@ -67,8 +70,9 @@ export function viewerPayloadFromRender(spec, rendered, extra) {
         status: "ok",
         ...extra,
         css: rendered.css,
-        bodyHtml: `<div class="${escAttr(spec.rootClass)}">${rendered.bodyHtml}</div>`,
+        bodyHtml: rendered.rootHtml,
         bundles: rendered.usedBundles,
+        ...(spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? { prefix: spec.behaviourPrefix } : {}),
     };
 }
 /**
@@ -99,14 +103,13 @@ export function createDesignViewTool(spec, adapter, options = {}) {
             if (!res.ok)
                 return { status: res.status, ...(res.message ? { message: res.message } : {}) };
             const ctx = res.context;
-            const renderOpts = adapter.renderOptions?.(ctx) ?? {};
+            const draw = (draft) => renderPage(spec, pageInput(adapter, draft, ctx), { ...adapter.renderOptions?.(ctx), context: ctx });
             if (typeof input.preview_id === "string") {
                 const prv = await adapter.getPreview(input.preview_id, ctx);
                 if (!prv || prv.target !== target)
                     return { status: "not_found" };
-                const rendered = await renderPage(spec, { html: prv.draft.html, css: prv.draft.css, ...(prv.draft.fonts ? { fonts: prv.draft.fonts } : {}) }, { ...renderOpts, context: ctx });
                 return {
-                    ...viewerPayloadFromRender(spec, rendered, {
+                    ...viewerPayloadFromRender(spec, await draw(prv.draft), {
                         kind: "preview",
                         url: prv.url,
                         previewId: prv.id,
@@ -118,8 +121,7 @@ export function createDesignViewTool(spec, adapter, options = {}) {
             const live = await adapter.getLive(target, ctx);
             if (!live)
                 return { status: "not_found" };
-            const rendered = await renderPage(spec, { html: live.draft.html, css: live.draft.css, ...(live.draft.fonts ? { fonts: live.draft.fonts } : {}) }, { ...renderOpts, context: ctx });
-            return { ...viewerPayloadFromRender(spec, rendered, { kind: "live", url: options.liveUrl ? options.liveUrl(target, live.url) : live.url }) };
+            return { ...viewerPayloadFromRender(spec, await draw(live.draft), { kind: "live", url: options.liveUrl ? options.liveUrl(target, live.url) : live.url }) };
         },
     };
 }
@@ -165,9 +167,6 @@ export function safeInlineJson(value) {
         .replace(/\u2028/g, "\\u2028")
         .replace(/\u2029/g, "\\u2029");
 }
-function escStyle(css) {
-    return css.replace(/<\/style/gi, "\\3c /style");
-}
 const SHELL_CSS = `
 :root{color-scheme:light dark;--v-bg:var(--color-background-secondary,#f4f4f5);--v-surface:var(--color-background-primary,#fff);--v-text:var(--color-text-primary,#18181b);--v-muted:var(--color-text-secondary,#52525b);--v-border:var(--color-border-primary,#d4d4d8);--v-accent:#2563eb;--v-danger:#b42318;--v-font:var(--font-sans,system-ui,-apple-system,"Segoe UI",sans-serif)}
 :root[data-theme="dark"]{--v-bg:var(--color-background-secondary,#18181b);--v-surface:var(--color-background-primary,#09090b);--v-text:var(--color-text-primary,#fafafa);--v-muted:var(--color-text-secondary,#a1a1aa);--v-border:var(--color-border-primary,#3f3f46)}
@@ -194,7 +193,7 @@ html,body{margin:0;padding:0;background:var(--v-bg);color:var(--v-text);font-fam
 .v-stage{min-height:200px}
 .v-stage.is-phone{display:flex;justify-content:center;padding:12px}
 .v-stage.is-phone .v-host{max-width:100%;border:1px solid var(--v-border);border-radius:12px;overflow:hidden}
-.v-host{display:block;position:relative;z-index:0;isolation:isolate;contain:paint;min-height:200px;background:#fff}
+.v-host{all:initial;box-sizing:border-box;display:block;position:relative;z-index:0;isolation:isolate;contain:paint;min-height:200px;background:#fff}
 `.trim();
 // The view controller: plain ES2020, no template literals, inlined as-is.
 const VIEWER_JS = String.raw `
@@ -424,6 +423,7 @@ const VIEWER_JS = String.raw `
       host.attachShadow({ mode: "open" });
       stage.appendChild(host);
     }
+    if (p.prefix) host.setAttribute("data-agentpage-prefix", p.prefix);
     var rt = window.__agentpage;
     if (rt && rt.unmountRoot) { try { rt.unmountRoot(host.shadowRoot); } catch (e) {} }
     var faces = String(p.css || "").match(/@font-face\s*\{[^}]*\}/g) || [];
@@ -593,9 +593,9 @@ export function buildPreviewViewerHtml(options = {}) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${escAttr(csp)}">
 <title>${escText(title)}</title>
-<style>${escStyle(options.fontFaceCss ?? "")}</style>
+<style>${escStyleText(options.fontFaceCss ?? "")}</style>
 <style id="v-page-fonts"></style>
-<style>${escStyle(SHELL_CSS)}${options.shellCss ? `\n${escStyle(options.shellCss)}` : ""}</style>
+<style>${escStyleText(SHELL_CSS)}${options.shellCss ? `\n${escStyleText(options.shellCss)}` : ""}</style>
 </head>
 <body>
 <header class="v-bar">

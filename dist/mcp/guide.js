@@ -9,7 +9,7 @@ import { CSS_RULES } from "../sanitize/css.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
 import { HEAD_LIMITS } from "../render/head.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
-import { resolveSlotCardinality } from "../spec/index.js";
+import { behaviourContract, resolveSlotCardinality } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { resolveToolNames } from "./names.js";
 function slotSyntax(spec, name, def) {
@@ -30,6 +30,8 @@ function attrsJsonSchema(schema) {
 }
 function buildSlots(spec, ctx) {
     const out = [];
+    const attr = (name) => `data-${spec.behaviourPrefix}-${name}`;
+    const replacing = [...spec.enabledBehaviours].flatMap((b) => (behaviourContract(spec, b).replaces ?? []).map((part) => (part === "" ? attr(b) : part === "<p>" ? `the first <p> in ${attr(b)}` : attr(part))));
     for (const [name, def] of Object.entries(spec.slots)) {
         const dynamic = typeof def.cardinality === "function";
         let cardinality;
@@ -54,7 +56,8 @@ function buildSlots(spec, ctx) {
             notes.push("How many are required depends on the page; preview reports the exact count.");
         }
         if (def.protected) {
-            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade, move off-screen or disable it, or give its text the colour of its background, also not through an element around it, a rule for every link or element, or only on small screens. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll.");
+            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade or disable it, move it off-screen or past the end of the page, or give its text the colour of its background, also not through an element around it, a rule for every link or element, only on some screens, only in some state, or until an animation has run. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. It is drawn above what is around it (position: relative; z-index: 1): leave that as it is, and give a sticky header or an open menu that has to go over it a higher z-index. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll" +
+                `${replacing.length ? `, and out of elements whose content a behaviour writes itself: ${replacing.join(", ")}` : ""}.`);
         }
         if (def.fallback && def.fallback !== "none") {
             notes.push(`Optional: if you leave it out, the host places it ${def.fallback} the page automatically.`);
@@ -90,7 +93,7 @@ function behaviourEntry(prefix, name, description, childAttrs = [], stateAttrs =
     return {
         attribute: `data-${prefix}-${name}`,
         name,
-        description,
+        description: description.replace(/\bdata-b-/g, `data-${prefix}-`),
         // Some states are accepted as child attributes too, but writing them in the HTML does nothing.
         childAttributes: childAttrs.filter((a) => !stateAttrs.includes(a)).map((a) => `data-${prefix}-${a}`),
         ...(stateAttrs.length ? { stateAttributes: stateAttrs.map((a) => `data-${a}`) } : {}),
@@ -111,6 +114,8 @@ function buildBehaviours(spec, styleHooks) {
     }
     const custom = [];
     for (const def of spec.customBehaviours.values()) {
+        if (!spec.enabledBehaviours.has(def.name.toLowerCase()))
+            continue;
         custom.push(behaviourEntry(prefix, def.name, def.description ?? "Host-provided behaviour.", def.childAttrs));
     }
     return {
@@ -245,8 +250,17 @@ export function buildDesignGuide(spec, options = {}) {
         "No on* event handlers, no hx-* attributes and no javascript: or data: URLs.",
         `ids: a letter, then letters, digits, - and _, at most 128 characters; the host may reserve some. Classes: the same, at most 64 characters.`,
         `Give every <img> an alt that says what it shows, or alt="" when it is only decoration.`,
-        "Text that visitors cannot see but software can read gives a warning: the hidden attribute, or CSS without size, off the screen or not displayed, when nothing on the page brings it back. Text for screen readers goes in alt or aria-label.",
-        "These give a warning too, because they make a page hard to use: text with a contrast under 4.5 (3 for large text) or smaller than 11px, a focus outline that is taken away without another focus style, anything wider than a phone that does not scroll, links and buttons without a name, skipped heading levels, links to # or to an id that is not there, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
+        ...(options.checkPage === false
+            ? [
+                "Write no text that visitors cannot see but software can read. Text for screen readers goes in alt or aria-label.",
+                "Nobody checks this here, so look yourself: text needs a contrast of at least 4.5 with its background (3 for large text), in dark mode and every theme too, and at least 11px. Keep a focus style, and let nothing but what scrolls get wider than a phone.",
+                "These give a warning, because they make a page hard to use: links and buttons without a name, skipped heading levels, links to #, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
+            ]
+            : [
+                "Text that visitors cannot see but software can read gives a warning: the hidden attribute, or CSS without size, off the screen or not displayed, when nothing on the page brings it back. Text for screen readers goes in alt or aria-label.",
+                `A link or button whose text has a contrast under 2 with its background is refused, in dark mode and every theme too, and so is one that this site draws in a slot. ${spec.isolation === "shadow-dom" ? `A rule such as .${spec.rootClass} a { color: inherit } outweighs .button { color: #fff }: write a { … } for links in general.` : "Give a button its colour with a selector that weighs more than your rules for links."}`,
+                "These give a warning too, because they make a page hard to use: text with a contrast under 4.5 (3 for large text) or smaller than 11px, a focus outline that is taken away without another focus style, anything wider than a phone that does not scroll, links and buttons without a name, skipped heading levels, links to # or to an id that is not there, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
+            ]),
         `Write end tags for slots and icons. A behaviour's value is at most 300 characters, without < > \\ \` { }.${Number.isFinite(spec.html.maxBehaviours) ? ` At most ${spec.html.maxBehaviours} behaviours per page.` : ""}`,
         `Icons: <${spec.iconTag} name="set:icon"></${spec.iconTag}> renders an inline SVG icon; size is a number of pixels (20) or a length (1.5em).`,
         ...(spec.scenes ? [`3D: <${spec.sceneTag}> runs three.js code; see scenes. Its code counts towards the maximum size.`] : []),
@@ -260,7 +274,7 @@ export function buildDesignGuide(spec, options = {}) {
         "expression(), behavior and -moz-binding",
     ];
     if (spec.isolation === "scoped-css") {
-        refused.push(`on the root itself (:scope): position, offsets, margin, transform, overflow, animation and display none/contents; style an element inside instead. Also :scope + x and :scope ~ x`);
+        refused.push(`on the root itself (:scope): position, offsets, margin, transform, overflow, mix-blend-mode, animation and display none/contents; style an element inside instead. Also :scope + x and :scope ~ x`);
     }
     if (!spec.css.allowContainerQueries)
         refused.push("@container");
@@ -274,6 +288,7 @@ export function buildDesignGuide(spec, options = {}) {
     refused.push(["attr()", "env() other than the safe-area insets", "path()", ...(css.refusedFunctions ?? []).map((f) => `${f}()`)].join(", "));
     if (!positions.includes("sticky"))
         refused.push("position: sticky");
+    refused.push(`counters above ${CSS_RULES.limits.counterValue}: write such a number in the HTML, with start on <ol> or value on <li>`);
     if (css.urlsOnlyInImageProperties !== false)
         refused.push("url() / image-set() outside background, list-style, border-image, mask and custom properties");
     const allowed = [
@@ -463,19 +478,15 @@ export function designGuideToMarkdown(guide) {
         lines.push(`- Required: at least ${a.min} link(s) to \`${a.href}\`.`);
     lines.push("");
     lines.push("## Behaviours", "", guide.behaviours.syntax, guide.behaviours.note, "");
-    for (const [bundle, list] of Object.entries(guide.behaviours.bundles)) {
+    for (const [bundle, list] of Object.entries({ ...guide.behaviours.bundles, custom: guide.behaviours.custom })) {
+        if (!list?.length)
+            continue;
         lines.push(`### ${bundle}`, "");
-        for (const b of list ?? []) {
+        for (const b of list) {
             const kids = b.childAttributes.length ? ` Parts: ${b.childAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
             const states = b.stateAttributes?.length ? ` Sets, for your CSS: ${b.stateAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
             lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${states}`);
         }
-        lines.push("");
-    }
-    if (guide.behaviours.custom.length) {
-        lines.push("### custom", "");
-        for (const b of guide.behaviours.custom)
-            lines.push(`- \`${b.attribute}\`: ${b.description}`);
         lines.push("");
     }
     if (guide.behaviours.styleHooks?.length) {

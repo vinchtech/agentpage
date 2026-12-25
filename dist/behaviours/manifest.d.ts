@@ -2,9 +2,27 @@ export declare const BEHAVIOUR_BUNDLES: readonly ["core", "media", "motion", "sh
 export type BehaviourBundle = (typeof BEHAVIOUR_BUNDLES)[number];
 /** A browser bundle a page may need: one of the behaviour bundles, or `scene` for 3D scenes. */
 export type PageBundle = BehaviourBundle | "scene";
-export interface BehaviourDefinition {
+/** What a value is when it is more than an option: words a visitor gets to see (`phrases` has `|` between them), or an address. */
+export type BehaviourValueKind = "text" | "phrases" | "link" | "image" | "audio" | "video";
+/** What a behaviour can put on a page or send a visitor to. The checks go by this, for built-in and custom behaviours alike. */
+export interface BehaviourContract {
+    /**
+     * The values that hold words or an address, by child attribute. `""` is the value of the behaviour itself, and a name
+     * with a colon is one setting in that value (`"currency:"`). Words are part of the text for review; an address follows
+     * the site's rule for a link, or for a file of that kind. `labelAttrs` are words already. A value that is not named
+     * here may not hold an address.
+     */
+    readonly holds?: Readonly<Record<string, BehaviourValueKind>>;
+    /**
+     * Where the behaviour puts something else than the page wrote, by child attribute. `""` is its own element and `"<p>"`
+     * a paragraph in it. A protected slot in such a place would disappear, so it is refused.
+     */
+    readonly replaces?: readonly string[];
+}
+export interface BehaviourDefinition extends BehaviourContract {
     readonly name: string;
     readonly bundle: BehaviourBundle;
+    /** For the design guide, which writes `data-b-` with the site's own prefix. */
     readonly description: string;
     readonly childAttrs?: readonly string[];
     readonly labelAttrs?: readonly string[];
@@ -15,7 +33,7 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly tabs: {
         readonly name: "tabs";
         readonly bundle: "core";
-        readonly description: "Accessible tabbed interface with keyboard navigation. Use data-tab and data-tab-panel on buttons and panels.";
+        readonly description: "Accessible tabbed interface with keyboard navigation. Use data-b-tab on the buttons and data-b-tab-panel on the panels.";
         readonly childAttrs: readonly ["tab", "tab-panel", "panel"];
     };
     readonly accordion: {
@@ -51,19 +69,24 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly bundle: "core";
         readonly description: "Client-side multi-tag item filtering with optional live match counter.";
         readonly childAttrs: readonly ["filter-by", "filter-item", "filter-count", "tags"];
+        readonly replaces: readonly ["filter-count"];
     };
     readonly sort: {
         readonly name: "sort";
         readonly bundle: "core";
-        readonly description: "Client-side sorting. On a table: click a column header. On cards: buttons with sort-by=\"price\" or \"price desc\" (empty: the page's own order) and sort-values=\"price: 12.50; title: Vase\" on each card.";
+        readonly description: "Client-side sorting. On a table: click a column header. On cards: buttons with data-b-sort-by=\"price\" or \"price desc\" (empty: the page's own order) and data-b-sort-values=\"price: 12.50; title: Vase\" on each card.";
         readonly childAttrs: readonly ["sort-key", "sort-type", "direction", "sort-by", "sort-values"];
     };
     readonly copy: {
         readonly name: "copy";
         readonly bundle: "core";
-        readonly description: "Click-to-copy text (data-copy-text or nearest <code>/<pre>) with copied feedback state.";
+        readonly description: "Click-to-copy text (its own value, data-b-copy-text on the same element, or the nearest <code>/<pre>) with copied feedback state.";
         readonly childAttrs: readonly ["copy-text", "copied"];
         readonly stateAttrs: readonly ["copied"];
+        readonly holds: {
+            readonly "": "text";
+            readonly "copy-text": "text";
+        };
     };
     readonly share: {
         readonly name: "share";
@@ -72,6 +95,9 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly childAttrs: readonly ["share-title", "share-text", "share-url"];
         readonly labelAttrs: readonly ["share-title", "share-text"];
         readonly stateAttrs: readonly ["copied"];
+        readonly holds: {
+            readonly "share-url": "link";
+        };
     };
     readonly theme: {
         readonly name: "theme";
@@ -86,6 +112,10 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Declarative scope/price estimator summing toggled options into a readout. Name the currency yourself, as in currency: € (none by default).";
         readonly childAttrs: readonly ["option", "total", "selected"];
         readonly stateAttrs: readonly ["selected"];
+        readonly holds: {
+            readonly "currency:": "text";
+        };
+        readonly replaces: readonly ["total"];
     };
     readonly carousel: {
         readonly name: "carousel";
@@ -114,15 +144,22 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly "hover-swap": {
         readonly name: "hover-swap";
         readonly bundle: "media";
-        readonly description: "Hover/touch cross-fade to an alternate image or silent muted preview clip.";
+        readonly description: "On hover, touch or focus, shows another image, whose address is its value, or plays the silent video in it.";
         readonly childAttrs: readonly ["swapped"];
         readonly stateAttrs: readonly ["swapped"];
+        readonly holds: {
+            readonly "": "image";
+        };
     };
     readonly "video-facade": {
         readonly name: "video-facade";
         readonly bundle: "media";
-        readonly description: "Lightweight poster + play button that loads the video or embed only on click.";
+        readonly description: "Lightweight poster + play button that loads the video or embed in its value only on click.";
         readonly childAttrs: readonly ["video-fallback", "video-still", "video-sync"];
+        readonly holds: {
+            readonly "": "video";
+        };
+        readonly replaces: readonly [""];
     };
     readonly hotspots: {
         readonly name: "hotspots";
@@ -130,14 +167,18 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Interactive numbered pins on an image or diagram with popover/readout.";
         readonly childAttrs: readonly ["pin", "pin-active", "spot", "spot-out"];
         readonly labelAttrs: readonly ["spot"];
+        readonly replaces: readonly ["spot-out"];
     };
     readonly audio: {
         readonly name: "audio";
         readonly bundle: "media";
-        readonly description: "Audited inline audio player or ambient sound toggle using verified media URLs.";
+        readonly description: "Inline audio player or ambient sound toggle for the file in its value.";
         readonly childAttrs: readonly ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off", "audio-playing"];
         readonly labelAttrs: readonly ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off"];
         readonly stateAttrs: readonly ["audio-playing"];
+        readonly holds: {
+            readonly "": "audio";
+        };
     };
     readonly reveal: {
         readonly name: "reveal";
@@ -148,7 +189,8 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly "count-up": {
         readonly name: "count-up";
         readonly bundle: "motion";
-        readonly description: "Animates a numeric stat once when scrolled into view.";
+        readonly description: "Animates a numeric stat once when scrolled into view. The element holds only that number, with the text around it if you like.";
+        readonly replaces: readonly [""];
     };
     readonly marquee: {
         readonly name: "marquee";
@@ -169,7 +211,11 @@ export declare const BEHAVIOUR_CATALOG: {
     readonly typewriter: {
         readonly name: "typewriter";
         readonly bundle: "motion";
-        readonly description: "Terminal typing animation / phrase cycle (shows full text under reduced motion).";
+        readonly description: "Terminal typing animation of the element's own text, or of the phrases in its value, one after another, with | between them. Under reduced motion it shows the text, or the first phrase, at once.";
+        readonly holds: {
+            readonly "": "phrases";
+        };
+        readonly replaces: readonly [""];
     };
     readonly tilt: {
         readonly name: "tilt";
@@ -189,13 +235,17 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Live countdown timer to an ISO timestamp or launch date.";
         readonly childAttrs: readonly ["date"];
         readonly stateAttrs: readonly ["ended"];
+        readonly replaces: readonly [""];
     };
     readonly tour: {
         readonly name: "tour";
         readonly bundle: "showcase";
-        readonly description: "Multi-scene narrated/timed tour with Web Audio sync, cues, progress dial, captions, and video sync.";
+        readonly description: "Steps through the parts marked data-b-scene, one at a time, with previous, play and next buttons, a counter and a progress line. Its value may name a sound that plays along, as in audio: <address>.";
         readonly childAttrs: readonly ["scene", "cue", "slot", "beat", "narrator", "at", "tour-controls", "tour-action", "tour-readout", "tour-progress", "tour-sector", "tour-timer", "tour-voice-label", "tour-stage", "tour-error", "keyframes", "video-fallback", "video-still", "video-sync"];
         readonly stateAttrs: readonly ["active"];
+        readonly holds: {
+            readonly "audio:": "audio";
+        };
     };
     readonly sprite: {
         readonly name: "sprite";
@@ -220,6 +270,7 @@ export declare const BEHAVIOUR_CATALOG: {
         readonly description: "Interactive branching character/NPC Q&A readout.";
         readonly childAttrs: readonly ["said", "answer"];
         readonly labelAttrs: readonly ["answer"];
+        readonly replaces: readonly ["said", "<p>"];
     };
     readonly keys: {
         readonly name: "keys";

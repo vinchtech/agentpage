@@ -1,0 +1,318 @@
+// What a browser makes of a declaration: whether it takes it at all, and the numbers and words in it.
+//
+// The checks on hidden, covered and unreadable parts read their values here. A browser drops a value it does not know
+// and keeps the declaration before it, so with `opacity: 0; opacity: bogus` the part is still gone.
+import generate from "css-tree/generator";
+import { Lexer } from "css-tree/lexer";
+import { lightDark, parseColour } from "./colours.js";
+/** px per unit for absolute lengths. */
+export const ABSOLUTE_UNITS = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
+/** A colour takes one word, or a call up to its last bracket. */
+function colour(token, next) {
+    if (!token)
+        return 0;
+    let text = token.value;
+    let count = 1;
+    for (let depth = text.endsWith("(") ? 1 : 0; depth > 0; count++) {
+        const more = next(count)?.value;
+        if (more === undefined)
+            return 0;
+        text += more;
+        depth += more.endsWith("(") ? 1 : more === ")" ? -1 : 0;
+    }
+    return parseColour(lightDark(text, false).replace(/currentcolor/gi, "#000")) ? count : 0;
+}
+const TYPES = {
+    colour,
+    url: "<url-token> | url( <string> )",
+    size: "<length [0,∞]> | <percentage [0,∞]>",
+    move: "<length> | <percentage>",
+    turn: "<angle> | <zero>",
+    share: "<number> | <percentage>",
+    place: "[ left | center | right | top | bottom | <move> ]{1,4}",
+    "corner-radius": "<size>{1,4} [ / <size>{1,4} ]?",
+    reach: "<size> | closest-side | closest-corner | farthest-side | farthest-corner",
+    shape: `inset( <move>{1,4} [ round <corner-radius> ]? ) | circle( <reach>? [ at <place> ]? ) | ellipse( [ <reach>{2} ]? [ at <place> ]? )
+    | polygon( [ [ nonzero | evenodd ] , ]? [ <move> <move> ]# )`,
+    "shape-box": "border-box | padding-box | content-box | margin-box | fill-box | stroke-box | view-box",
+    "transform-step": `matrix( <number>#{6} ) | matrix3d( <number>#{16} ) | translate( <move> [ , <move> ]? ) | translateX( <move> ) | translateY( <move> )
+    | translateZ( <length> ) | translate3d( <move> , <move> , <length> ) | scale( <share> [ , <share> ]? ) | scaleX( <share> ) | scaleY( <share> )
+    | scaleZ( <share> ) | scale3d( <share>#{3} ) | rotate( <turn> ) | rotateX( <turn> ) | rotateY( <turn> ) | rotateZ( <turn> )
+    | rotate3d( <number> , <number> , <number> , <turn> ) | skew( <turn> [ , <turn> ]? ) | skewX( <turn> ) | skewY( <turn> ) | perspective( [ <length [0,∞]> | none ] )`,
+    shadow: "inset? && <length>{2,4} && <colour>?",
+    "filter-step": `blur( <length [0,∞]>? ) | brightness( <share>? ) | contrast( <share>? ) | grayscale( <share>? ) | invert( <share>? ) | opacity( <share>? )
+    | saturate( <share>? ) | sepia( <share>? ) | hue-rotate( <turn>? ) | drop-shadow( [ <colour>? && <length>{2,3} ] ) | <url>`,
+    stops: "[ <colour> <move>{0,2} | <move> ]#",
+    image: `<url> | linear-gradient( [ [ <angle> | to [ [ left | right ] || [ top | bottom ] ] ] , ]? <stops> )
+    | radial-gradient( [ [ [ [ circle | ellipse ] || <reach>{1,2} ] [ at <place> ]? | at <place> ] , ]? <stops> )
+    | repeating-linear-gradient( [ [ <angle> | to [ [ left | right ] || [ top | bottom ] ] ] , ]? <stops> )
+    | repeating-radial-gradient( [ [ [ [ circle | ellipse ] || <reach>{1,2} ] [ at <place> ]? | at <place> ] , ]? <stops> )
+    | conic-gradient( [ [ from <turn> [ at <place> ]? | at <place> ] , ]? [ <colour> [ <turn> | <percentage> ]{0,2} | <turn> | <percentage> ]# )`,
+    "background-part": `none | <image> || <place> [ / [ cover | contain | [ <size> | auto ]{1,2} ] ]? || [ repeat | repeat-x | repeat-y | no-repeat | space | round ]{1,2}
+    || [ scroll | fixed | local ] || [ border-box | padding-box | content-box ]{1,2} || <colour>`,
+    "line-width": "thin | medium | thick | <length [0,∞]>",
+    "line-style": "none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset",
+    track: "<size> | <flex [0,∞]> | min-content | max-content | auto | minmax( [ <size> | <flex> | min-content | max-content | auto ]#{2} ) | fit-content( <size> )",
+    names: "'[' <custom-ident>* ']'",
+    tracks: "[ <names>? [ <track> | repeat( [ <integer> | auto-fill | auto-fit ] , [ <names>? <track> ]+ <names>? ) ] ]+ <names>?",
+    easing: "linear | ease | ease-in | ease-out | ease-in-out | step-start | step-end | cubic-bezier( <number>#{4} ) | steps( <integer> [ , [ start | end | jump-start | jump-end | jump-none | jump-both ] ]? )",
+    "animation-count": "infinite | <number [0,∞]>",
+    "animation-way": "normal | reverse | alternate | alternate-reverse",
+    "animation-fill": "none | forwards | backwards | both",
+    "text-size": "<size> | xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large | smaller | larger",
+};
+const LONG = "auto | <size> | min-content | max-content | fit-content";
+const SPACE = "[ <move> | auto ]";
+/** What every browser takes, for the properties that can put a part out of sight. The notation is that of the CSS specifications. */
+const GRAMMAR = {
+    display: `none | contents | block | inline | inline-block | flow-root | flex | inline-flex | grid | inline-grid | table | inline-table | table-row-group
+    | table-header-group | table-footer-group | table-row | table-cell | table-column | table-column-group | table-caption | list-item
+    | -webkit-box | -webkit-inline-box | -webkit-flex | -webkit-inline-flex | [ block | inline ] || [ flow | flow-root | table | flex | grid ]`,
+    visibility: "visible | hidden | collapse",
+    opacity: "<share>",
+    position: "static | relative | absolute | sticky | fixed",
+    "z-index": "auto | <integer>",
+    "pointer-events": "auto | none | all | visible | painted | fill | stroke",
+    "top right bottom left inset-inline-start inset-inline-end inset-block-start inset-block-end": SPACE,
+    "margin-top margin-right margin-bottom margin-left margin-inline-start margin-inline-end margin-block-start margin-block-end": SPACE,
+    "inset margin": `${SPACE}{1,4}`,
+    "inset-inline inset-block margin-inline margin-block": `${SPACE}{1,2}`,
+    "padding-top padding-right padding-bottom padding-left padding-inline-start padding-inline-end padding-block-start padding-block-end": "<size>",
+    padding: "<size>{1,4}",
+    "padding-inline padding-block": "<size>{1,2}",
+    "width height min-width min-height inline-size block-size min-inline-size min-block-size": LONG,
+    "max-width max-height max-inline-size max-block-size": LONG.replace("auto", "none"),
+    "aspect-ratio": "auto || [ <number [0,∞]> [ / <number [0,∞]> ]? ]",
+    "box-sizing": "content-box | border-box",
+    "container-type": "normal | size | inline-size",
+    "overflow-x overflow-y": "visible | hidden | clip | scroll | auto",
+    overflow: "[ visible | hidden | clip | scroll | auto ]{1,2}",
+    transform: "none | <transform-step>+",
+    translate: "none | <move> [ <move> <length>? ]?",
+    rotate: "none | <turn> | [ x | y | z | <number>{3} ] && <turn>",
+    scale: "none | <share>{1,3}",
+    perspective: "none | <length [0,∞]>",
+    "backface-visibility": "visible | hidden",
+    "transform-style": "flat | preserve-3d",
+    "filter backdrop-filter -webkit-backdrop-filter": "none | <filter-step>+",
+    "clip-path": "none | <url> | <shape> || <shape-box>",
+    "mix-blend-mode": `normal | multiply | screen | overlay | darken | lighten | color-dodge | color-burn | hard-light | soft-light | difference | exclusion
+    | hue | saturation | color | luminosity | plus-lighter`,
+    isolation: "auto | isolate",
+    "writing-mode": "horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr",
+    "color -webkit-text-fill-color background-color outline-color": "<colour>",
+    background: "<background-part>#",
+    "background-image": "[ none | <image> ]#",
+    "box-shadow": "none | <shadow>#",
+    outline: "[ auto | <line-style> ] || <line-width> || <colour>",
+    "outline-style": "auto | <line-style>",
+    "outline-width": "<line-width>",
+    "outline-offset": "<length>",
+    border: "<line-width> || <line-style> || <colour>",
+    "border-width": "<line-width>{1,4}",
+    "border-style": "<line-style>{1,4}",
+    "font-size": "<text-size>",
+    font: `[ normal | italic | oblique | small-caps | bold | bolder | lighter | <number [1,1000]> ]{0,4} <text-size> [ / [ normal | <number [0,∞]> | <size> ] ]?
+    [ <string> | <custom-ident>+ ]#`,
+    "line-height": "normal | <number [0,∞]> | <size>",
+    "letter-spacing": "normal | <length>",
+    "text-indent": "<move>",
+    float: "none | left | right | inline-start | inline-end",
+    flex: "none | [ <number [0,∞]>{1,2} || [ content | auto | <size> ] ]",
+    "flex-basis": "content | auto | <size> | min-content | max-content | fit-content",
+    "flex-grow": "<number [0,∞]>",
+    "flex-direction": "row | row-reverse | column | column-reverse",
+    "grid-template-rows grid-template-columns": "none | <tracks>",
+    "grid-auto-rows": "<track>+",
+    animation: `[ none | <time [0,∞]> || <easing> || <time> || <animation-count> || <animation-way> || <animation-fill> || [ running | paused ] || [ <custom-ident> | <string> ] ]#`,
+    "animation-name": "[ none | <custom-ident> | <string> ]#",
+    "animation-duration": "<time [0,∞]>#",
+    "animation-delay": "<time>#",
+    "animation-direction": "<animation-way>#",
+    "animation-iteration-count": "<animation-count>#",
+    "animation-fill-mode": "<animation-fill>#",
+    "animation-play-state": "[ running | paused ]#",
+};
+const properties = Object.fromEntries(Object.entries(GRAMMAR).flatMap(([names, syntax]) => names.split(" ").map((name) => [name, syntax])));
+const grammar = new Lexer({ generic: true, types: TYPES, properties });
+/** A longer value is not looked into. */
+const LONGEST = 2_000;
+/** Functions that some browsers in use still drop. */
+const RECENT = /(?:^|[^\w-])(?:abs|sign)\(/i;
+/**
+ * Whether every browser takes this value; undefined for a property that is not in the table. One with var() only turns
+ * out later, and then nothing before it holds either.
+ */
+export function isKnown(property, text) {
+    if (!Object.hasOwn(properties, property))
+        return undefined;
+    if (text.length > LONGEST || RECENT.test(text))
+        return false;
+    return /var\(/i.test(text) || !grammar.matchProperty(property, text).error;
+}
+const listChildren = (node) => (Array.isArray(node?.children) ? node.children : []);
+/** The numbers and words of a value, functions included. */
+function styleValue(nodes, into = { numbers: [], words: [], scales: [] }) {
+    for (const n of nodes) {
+        if (n.type === "Identifier" || n.type === "Function") {
+            const word = String(n.name).toLowerCase();
+            into.words.push(word);
+            if (word !== n.name && n.type === "Identifier")
+                (into.names ??= []).push(String(n.name));
+        }
+        if (n.type === "Hash")
+            into.words.push(`#${String(n.value).toLowerCase()}`);
+        if (n.type === "Number")
+            into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: Number.parseFloat(String(n.value)) === 0 ? "px" : "" });
+        else if (n.type === "Percentage")
+            into.numbers.push({ value: Number.parseFloat(String(n.value)), unit: "%" });
+        else if (n.type === "Dimension") {
+            const unit = String(n.unit).toLowerCase();
+            const value = Number.parseFloat(String(n.value));
+            into.numbers.push(unit in ABSOLUTE_UNITS ? { value: Math.round(value * ABSOLUTE_UNITS[unit] * 1000) / 1000, unit: "px" } : { value, unit });
+        }
+        else if (n.type === "Function") {
+            const inner = styleValue(listChildren(n));
+            if (/^scale/i.test(String(n.name)))
+                into.scales.push(...inner.numbers.map((x) => (x.unit === "%" ? x.value / 100 : x.value)));
+            into.numbers.push(...inner.numbers);
+            into.words.push(...inner.words);
+            into.scales.push(...inner.scales);
+            if (inner.names)
+                (into.names ??= []).push(...inner.names);
+        }
+    }
+    return into;
+}
+/** The value of a property as it is written, without its comments. */
+export const valueText = (value) => generate(value).trim();
+/** What these declarations set together. A later one for the same property wins, when browsers take it. */
+export function declarations(written, wanted) {
+    const out = { known: new Map(), recent: new Map() };
+    for (const d of written) {
+        const name = String(d.property ?? "");
+        const prop = name.startsWith("--") ? name : name.toLowerCase();
+        if (d.type !== "Declaration" || !(wanted.has(prop) || prop.startsWith("--")))
+            continue;
+        const value = { ...styleValue(listChildren(d.value)), text: valueText(d.value) };
+        const sure = isKnown(prop, value.text) !== false;
+        const set = (p, v) => {
+            out.recent.delete(p);
+            if (sure)
+                out.known.delete(p);
+            (sure ? out.known : out.recent).set(p, v);
+        };
+        set(prop, value);
+        // The first length in `font` is its size; the names after it say nothing here.
+        if (prop === "font") {
+            const weight = /(?:^|\s)(bold|[1-9]00)\s/.exec(value.text)?.[1];
+            set("font-weight", { numbers: [], words: [], scales: [], text: weight ?? "normal" });
+            set("font-size", { numbers: value.numbers.filter((n) => n.unit !== "").slice(0, 1), words: [], scales: [], ...(value.text.includes("(") ? { text: "calc()" } : {}) });
+        }
+    }
+    return out;
+}
+/** The parts of a value that stand side by side: two in `0 100%`, one in `min(1px, 2px)`. A comma or slash is one too. */
+export function pieces(text) {
+    const out = [];
+    let depth = 0;
+    for (const [t] of text.matchAll(/"[^"]*"|'[^']*'|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|[a-z]+)?|[#\w-]+\(?|\s+|[^\s]/gi)) {
+        if (depth > 0)
+            out[out.length - 1] += t;
+        else if (t.trim())
+            out.push(t);
+        depth += t.endsWith("(") ? 1 : t === ")" ? -1 : 0;
+    }
+    return out;
+}
+/** The parts of a list, each without the commas around it. */
+export function listed(text) {
+    const out = [""];
+    for (const piece of pieces(text)) {
+        if (piece === ",")
+            out.push("");
+        else
+            out[out.length - 1] += `${out[out.length - 1] ? " " : ""}${piece}`;
+    }
+    return out;
+}
+/** What is between the brackets of a function. */
+export const inBrackets = (call) => call.slice(call.indexOf("(") + 1, -1);
+const MATH = {
+    "": ([n]) => n, calc: ([n]) => n,
+    // Of two sizes of which one is not known, the smaller one is at most the other.
+    min: (n) => Math.min(...n.filter((x) => !Number.isNaN(x))), max: (n) => Math.max(...n),
+    clamp: ([low, n, high]) => Math.max(low, Math.min(n, high)),
+    round: (n) => { const [a, by = 1] = n.length > 2 ? n.slice(1) : n; return Math.round(a / by) * by; },
+    mod: ([a, b]) => ((a % b) + b) % b, rem: ([a, b]) => a % b,
+    abs: ([n]) => Math.abs(n), sign: ([n]) => Math.sign(n), env: () => 0,
+};
+const ANGLES_AND_TIMES = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360, s: 1000, ms: 1 };
+function perUnit(unit, { font, whole, box, ...screen }) {
+    if (unit === "")
+        return 1;
+    if (unit === "%")
+        return (whole ?? Number.NaN) / 100;
+    const view = /^(?:[sld]?v|cq)(w|i|h|b|min|max)$/.exec(unit)?.[1];
+    const { width, height } = unit.startsWith("cq") ? (box ?? screen) : screen;
+    if (view)
+        return (view === "min" ? Math.min(width, height) : view === "max" ? Math.max(width, height) : view === "w" || view === "i" ? width : height) / 100;
+    const own = { em: font, rem: 16, ex: font / 2, ch: font / 2, cap: font * 0.7, ic: font, lh: font * 1.5, rlh: 24 }[unit];
+    return own ?? ABSOLUTE_UNITS[unit] ?? ANGLES_AND_TIMES[unit] ?? Number.NaN;
+}
+/** A value of one number, worked out: a length in px, an angle in degrees or a time in ms. Null for a word, and for what is not known. */
+export function measure(text, scale) {
+    const tokens = [...text.matchAll(/([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?|([a-z-]*)\(|[a-z-]{2,}|[^\s]/gi)];
+    let i = 0;
+    const sign = (...signs) => { const t = tokens[i]?.[0]; return t !== undefined && signs.includes(t) ? tokens[i++][0] : null; };
+    const one = () => {
+        const t = tokens[i++];
+        if (t?.[1] !== undefined)
+            return Number(t[1]) * perUnit((t[2] ?? "").toLowerCase(), scale);
+        if (t?.[3] === undefined)
+            return Number.NaN;
+        const n = [];
+        do
+            n.push(sum());
+        while (sign(","));
+        sign(")");
+        return MATH[t[3].toLowerCase()]?.(n) ?? Number.NaN;
+    };
+    const product = () => {
+        let n = one();
+        for (let by = sign("*", "/"); by; by = sign("*", "/"))
+            n = by === "*" ? n * one() : n / one();
+        return n;
+    };
+    const sum = () => {
+        let n = product();
+        for (let by = sign("+", "-"); by; by = sign("+", "-"))
+            n = by === "+" ? n + product() : n - product();
+        return n;
+    };
+    const n = sum();
+    return i < tokens.length || !Number.isFinite(n) ? null : n;
+}
+/** The text with its variables filled in; null when one of them has no value, and then the declaration does not count. */
+export function filledIn(text, valueOf) {
+    let out = "";
+    let from = 0;
+    for (let at = text.search(/var\(/i); at >= 0;) {
+        let end = at + 4;
+        for (let depth = 1; depth > 0 && end < text.length; end++)
+            depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
+        const [, name, fallback] = /^\s*(--[\w-]+)\s*(?:,([\s\S]*))?$/.exec(text.slice(at + 4, end - 1)) ?? [];
+        const value = (name ? valueOf(name) : null) ?? (fallback === undefined ? null : filledIn(fallback, valueOf));
+        if (value === null)
+            return null;
+        out += `${text.slice(from, at)} ${value} `;
+        from = end;
+        // Variables in variables can grow without end. Browsers stop as well.
+        if (out.length > LONGEST)
+            return null;
+        const next = text.slice(end).search(/var\(/i);
+        at = next < 0 ? -1 : end + next;
+    }
+    return (out + text.slice(from)).trim();
+}
+//# sourceMappingURL=values.js.map

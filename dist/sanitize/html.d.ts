@@ -1,7 +1,7 @@
 import { type PageBundle } from "../behaviours/manifest.js";
 import { type Issue, type IssueFormatter } from "../i18n/index.js";
 import { type PageSpec } from "../spec/index.js";
-import type { OutlineElement } from "./hidden.js";
+import { type OutlineElement } from "./hidden.js";
 import { type VideoEmbed } from "./video.js";
 export interface IconUse {
     set: string;
@@ -23,6 +23,8 @@ export interface SlotUse {
     template?: DesignPart[];
     /** For a template slot: its own behaviour attributes, checked and escaped (` data-b-carousel="loop"`), to write on the host's list element. */
     behaviours?: string;
+    /** The page may not hide it (`SlotDef.protected`). */
+    protected?: true;
     line: number;
     column: number;
 }
@@ -83,7 +85,10 @@ export interface SanitizeHtmlResult {
     usedFonts: string[];
     usedBundles: PageBundle[];
     h1Count: number;
+    /** All text a visitor can see, hear or take along, for review. It is never cut: only `html.maxBytes` limits it. */
     text: string;
+    /** The first `html.maxText` characters of it, for a search index. */
+    searchText: string;
     toc: TocEntry[];
     /** The page's elements in order, for the check on hidden text and parts. @internal */
     outline: OutlineElement[];
@@ -101,7 +106,8 @@ export declare const ELEMENT_ATTRS: Record<string, Set<string>>;
 export declare const SVG_ATTRS: Set<string>;
 export declare const ID_RE: RegExp;
 export declare const BEHAVIOUR_VALUE_RE: RegExp;
-export declare function decodeEntities(s: string): string;
+/** As a browser reads them. In an attribute a name without its semicolon only counts when no =, letter or digit follows. */
+export declare function decodeEntities(s: string, inAttribute?: boolean): string;
 export declare const escText: (s: string) => string;
 export declare const escAttr: (s: string) => string;
 /** Strip classes, data-*, icons, and slot markers for RSS / llms.txt portable output. */

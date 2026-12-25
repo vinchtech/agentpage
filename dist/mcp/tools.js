@@ -7,12 +7,16 @@
 import { z } from "zod";
 import { applyDesignEdits, mergeHead, PageHeadEditSchema, DesignEditsSchema } from "../edits/index.js";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
-import { renderPage } from "../render/index.js";
-import { isFontAllowed } from "../spec/index.js";
+import { checkPage } from "../render/index.js";
+import { PART } from "../sanitize/hidden.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown } from "./guide.js";
 import { resolveToolNames } from "./names.js";
 import { addToLineage, buildsOn, designRevision } from "./revision.js";
+/** A design as the site draws it: for the check and for the preview in the chat. */
+export function pageInput(adapter, { html, css, fonts, head, disclosure }, ctx) {
+    return { ...adapter.renderInput?.(ctx), html, css, ...(fonts ? { fonts } : {}), ...(head ? { head } : {}), ...(disclosure ? { disclosure } : {}) };
+}
 /** Convert a tool result to an MCP `CallToolResult`. */
 export function toCallToolResult(result) {
     const isError = result.status !== "ok";
@@ -30,11 +34,14 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: fal
 const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 /** Enough to find a page as it was; an agent has to read the whole list. */
 const MAX_VERSIONS = 50;
+/** Starting a browser included. */
+const LOOK_TIME = 30_000;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
-function zodErrors(error) {
+function zodErrors(error, field) {
     const out = {};
     for (const issue of error.issues) {
-        const key = issue.path.length ? issue.path.join(".") : "_";
+        const path = field ? [field, ...issue.path] : issue.path;
+        const key = path.length ? path.join(".") : "_";
         if (!(key in out))
             out[key] = issue.message;
     }
@@ -148,55 +155,63 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             return { ok: false, out: fail(res.status, res.message) };
         return { ok: true, ctx: res.context };
     }
-    async function validate(draft, ctx) {
-        const renderOpts = adapter.renderOptions?.(ctx) ?? {};
-        const rendered = await renderPage(spec, { html: draft.html, css: draft.css, ...(draft.fonts ? { fonts: draft.fonts } : {}), ...(draft.head ? { head: draft.head } : {}), ...(draft.disclosure ? { disclosure: draft.disclosure } : {}) }, { ...renderOpts, context: ctx, formatter: fmt, skipCardinalityChecks: false });
-        const htmlErrors = rendered.htmlErrors;
-        const cssErrors = rendered.cssErrors;
-        const fontErrors = [];
-        const fonts = draft.fonts ?? [];
-        fonts.forEach((family, i) => {
-            if (!isFontAllowed(spec, family)) {
-                fontErrors.push(createIssue("font-not-allowed", 0, i + 1, `Font family "{family}" is not in the allowed font catalogue.`, { family }));
-            }
-        });
-        if (new Set(fonts.map((f) => f.toLowerCase())).size > spec.fonts.maxFonts) {
-            fontErrors.push(createIssue("font-too-many", 0, 0, "At most {max} font families per page.", { max: spec.fonts.maxFonts }));
-        }
-        const fieldErrors = adapter.validateFields ? await adapter.validateFields(draft.fields, ctx) : {};
-        const formattedFonts = formatIssues(fontErrors, fmt);
-        return {
-            rendered,
-            htmlErrors,
-            cssErrors,
-            fontErrors: formattedFonts,
-            fieldErrors,
-            warnings: rendered.warnings,
-            ok: htmlErrors.length === 0 && cssErrors.length === 0 && formattedFonts.length === 0 && Object.keys(fieldErrors).length === 0 && rendered.headErrors.length === 0,
-        };
+    async function validate(written, ctx) {
+        const fields = written.fields === undefined ? undefined : options.fieldsSchema?.safeParse(written.fields);
+        const draft = fields?.success ? { ...written, fields: fields.data } : written;
+        const rendered = await checkPage(spec, pageInput(adapter, draft, ctx), { ...adapter.renderOptions?.(ctx), context: ctx, formatter: fmt });
+        const fieldErrors = fields?.error ? zodErrors(fields.error, "fields") : ((await adapter.validateFields?.(draft.fields, ctx)) ?? {});
+        return { draft, rendered, fieldErrors, ok: rendered.ok && Object.keys(fieldErrors).length === 0 };
     }
-    function invalidDesign(v) {
-        const errors = { ...v.fieldErrors };
-        if (v.htmlErrors.length)
-            errors.html = `${v.htmlErrors.length} problem(s) in the HTML: see html_errors.`;
-        if (v.cssErrors.length)
-            errors.css = `${v.cssErrors.length} problem(s) in the CSS: see css_errors.`;
-        if (v.rendered.headErrors.length)
-            errors.head = v.rendered.headErrors.map((e) => e.message).join(" ");
-        if (v.fontErrors.length)
-            errors.fonts = v.fontErrors.map((e) => e.message).join(" ");
+    function invalidDesign({ rendered, fieldErrors }) {
+        const { htmlErrors, cssErrors, headErrors, fontErrors, warnings } = rendered;
+        const errors = { ...fieldErrors };
+        if (htmlErrors.length)
+            errors.html = `${htmlErrors.length} problem(s) in the HTML: see html_errors.`;
+        if (cssErrors.length)
+            errors.css = `${cssErrors.length} problem(s) in the CSS: see css_errors.`;
+        if (headErrors.length)
+            errors.head = headErrors.map((e) => e.message).join(" ");
+        if (fontErrors.length)
+            errors.fonts = fontErrors.map((e) => e.message).join(" ");
         return invalid(errors, {
-            ...(v.htmlErrors.length ? { html_errors: v.htmlErrors } : {}),
-            ...(v.cssErrors.length ? { css_errors: v.cssErrors } : {}),
-            ...(v.warnings.length ? { warnings: v.warnings } : {}),
+            ...(htmlErrors.length ? { html_errors: htmlErrors } : {}),
+            ...(cssErrors.length ? { css_errors: cssErrors } : {}),
+            ...(warnings.length ? { warnings } : {}),
         });
     }
-    function summary(v, resolved) {
-        const r = v.rendered;
+    /** Asks the host's browser whether visitors see the protected parts. */
+    async function look(v, ctx) {
+        if (!adapter.lookAtPage || !v.rendered.html.includes(` ${PART}="`))
+            return {};
+        let late;
+        let unseen;
+        try {
+            unseen = await Promise.race([
+                adapter.lookAtPage(v.draft, v.rendered, ctx),
+                new Promise((_, fail) => { late = setTimeout(() => fail(new Error(`lookAtPage did not answer within ${LOOK_TIME} ms.`)), LOOK_TIME); }),
+            ]);
+            if (!Array.isArray(unseen))
+                throw new TypeError("lookAtPage has to give back what lookAtParts says.");
+        }
+        catch (lookError) {
+            return { looked: false, lookError };
+        }
+        finally {
+            clearTimeout(late);
+        }
+        if (unseen.length === 0)
+            return { looked: true };
+        const htmlErrors = unseen.slice(0, 10).map(({ slot, at, widths, why }) => {
+            const params = { name: at > 0 ? `${slot} #${at + 1}` : slot, widths: widths.join(", "), why };
+            return createIssue("protected-slot-unseen", 0, 0, enMessage("protected-slot-unseen", params), params);
+        });
+        return { looked: true, out: invalidDesign({ ...v, rendered: { ...v.rendered, htmlErrors: formatIssues(htmlErrors, fmt) } }) };
+    }
+    function summary(r, resolved) {
         const dropped = resolved.droppedDisclosure;
         const warnings = dropped
-            ? [...v.warnings, ...formatIssues([createIssue("disclosure-dropped", 0, 0, enMessage("disclosure-dropped", { value: dropped }), { value: dropped })], fmt)]
-            : v.warnings;
+            ? [...r.warnings, ...formatIssues([createIssue("disclosure-dropped", 0, 0, enMessage("disclosure-dropped", { value: dropped }), { value: dropped })], fmt)]
+            : r.warnings;
         return {
             ...(warnings.length ? { warnings } : {}),
             ...(resolved.draft.disclosure ? { disclosure: resolved.draft.disclosure } : {}),
@@ -469,14 +484,14 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             if (ch.out)
                 return ch.out;
             const basedOn = r.basedOn ?? (r.source === "full" || r.source === "from_version" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
-            const saved = await adapter.savePreview(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
+            const saved = await adapter.savePreview(target, v.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(basedOn ? { basedOn } : {}) });
             return {
                 status: "ok",
                 preview_id: saved.id,
                 preview_url: saved.url,
                 ...(saved.expiresAt ? { expires_at: saved.expiresAt } : {}),
                 next: `Show preview_url to the person. To publish: ${names.publish} with from_preview: "${saved.id}". To change: ${names.preview} with from_preview: "${saved.id}" + edits.`,
-                ...summary(v, r),
+                ...summary(v.rendered, r),
             };
         },
     });
@@ -485,7 +500,8 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         name: names.publish,
         title: `Publish ${noun} design`,
         description: `Publish a ${noun} design live. Preferred: from_preview with the preview_id from ${names.preview} (no need to resend HTML; the open preview tab moves to the live page). ` +
-            "Also accepts full html + css, or from_live with edits.",
+            "Also accepts full html + css, or from_live with edits." +
+            (adapter.lookAtPage ? " A browser opens the page first, on a phone's width and a desktop's: when visitors cannot see or press a protected slot there, you get that as an error." : ""),
         annotations: { ...WRITE, title: `Publish ${noun} design` },
         inputSchema: publishInput,
         ...meta("publish"),
@@ -516,16 +532,24 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             const ch = await challenge(input, c.ctx, info, r.preview);
             if (ch.out)
                 return ch.out;
+            const { out: unseen, ...looked } = await look(v, c.ctx);
+            if (unseen)
+                return unseen;
             if (adapter.beforePublish) {
-                const mod = await adapter.beforePublish(r.draft, v.rendered, c.ctx, info);
+                const mod = await adapter.beforePublish(v.draft, v.rendered, c.ctx, info);
                 if (!mod.ok)
                     return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
-                // A review can take a while.
-                const late = await newer();
-                if (late)
-                    return late;
             }
-            const saved = await adapter.saveLive(target, r.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(r.basedOn ? { basedOn: r.basedOn } : {}) });
+            // A browser and a review can take a while.
+            const late = adapter.lookAtPage || adapter.beforePublish ? await newer() : null;
+            if (late)
+                return late;
+            const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, {
+                ...info,
+                verified: ch.verified,
+                ...(r.basedOn ? { basedOn: r.basedOn } : {}),
+                ...looked,
+            });
             if (previewId && adapter.markPreviewPublished) {
                 // Only redirect previews of this target.
                 const prv = r.preview ?? (await adapter.getPreview(previewId, c.ctx));
@@ -537,7 +561,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 url: saved.url,
                 source: r.source,
                 ...(previewId ? { preview_id: previewId } : {}),
-                ...summary(v, r),
+                ...summary(v.rendered, r),
             };
         },
     });

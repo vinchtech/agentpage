@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { type DesignDraft } from "../edits/index.js";
 import { type IssueFormatter } from "../i18n/index.js";
-import { type RenderPageOptions, type RenderPageResult } from "../render/index.js";
-import { type PageSpec } from "../spec/index.js";
+import type { UnseenPart } from "../look/index.js";
+import { type RenderPageInput, type RenderPageOptions, type RenderPageResult } from "../render/index.js";
+import type { PageSpec } from "../spec/index.js";
 import { type DesignGuideOptions } from "./guide.js";
 import { type DesignToolNames } from "./names.js";
 export type DesignFields = Record<string, unknown>;
@@ -100,6 +101,10 @@ export interface SaveMeta extends HookInfo {
     verified: boolean;
     /** Which versions this draft builds on. Store it with a preview and give it back from `getPreview`. */
     basedOn?: string;
+    /** Whether `lookAtPage` answered. `false`: no browser has looked at this page yet, so do that later. Left out when there was nothing to look at. */
+    looked?: boolean;
+    /** Why it did not. Log it: when the look always fails, every page goes live without one. */
+    lookError?: unknown;
 }
 /** Callbacks each host implements; everything else is shared. */
 export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields> {
@@ -126,6 +131,12 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
     markPreviewPublished?(previewId: string, liveUrl: string, ctx: TContext): Promise<void> | void;
     /** Reverse CAPTCHA / agent verification. Skipped when promoting an unedited, verified preview. */
     verifyChallenge?(input: ChallengeInput, ctx: TContext, info: HookInfo): Promise<ChallengeResult> | ChallengeResult;
+    /**
+     * Opens the page in a browser of your own right before it goes live (`openAt` from `pagebyagent/look`), and gives back what
+     * `lookAtParts` says. Only for a page with protected parts. When it fails, or takes longer than 30 seconds, the page goes live
+     * all the same, with `looked: false` and `lookError` in the `meta` of `saveLive`.
+     */
+    lookAtPage?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext): Promise<readonly UnseenPart[]>;
     /** Moderation / AI design review before going live. */
     beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
     /** Validate host-specific `fields`; return field-path -> message errors. */
@@ -156,7 +167,14 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
     };
     /** Render options (slot resolver, icons, fonts, base CSS) for previews and publishing. */
     renderOptions?(ctx: TContext): Omit<RenderPageOptions<TContext>, "context">;
+    /**
+     * What your site draws the page with besides the design itself: CSS shared by its pages, theme values, light or dark,
+     * and its language. Without it, the check and the preview in the chat see another page than your visitors.
+     */
+    renderInput?(ctx: TContext): Pick<RenderPageInput, "sharedCss" | "themeVars" | "theme" | "lang">;
 }
+/** A design as the site draws it: for the check and for the preview in the chat. */
+export declare function pageInput<TContext, TCaller, TFields extends DesignFields>(adapter: DesignHostAdapter<TContext, TCaller, TFields>, { html, css, fonts, head, disclosure }: DesignDraft<TFields>, ctx: TContext): RenderPageInput;
 export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>> {
     /** Override individual tool names. */
     toolNames?: Partial<DesignToolNames>;
@@ -170,7 +188,10 @@ export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>>
     noun?: string;
     /** Options passed to `buildDesignGuide`. */
     guide?: Omit<DesignGuideOptions<TContext>, "toolNames" | "toolPrefix" | "targetField" | "context">;
-    /** Schema for host `fields` (default: any JSON object). */
+    /**
+     * Schema for host `fields` (default: any JSON object). Everything that is saved goes through it, also fields changed
+     * with edits or brought back from an earlier version, so it has to accept its own output.
+     */
     fieldsSchema?: z.ZodTypeAny;
     /** Locale formatter for diagnostics. */
     formatter?: IssueFormatter;

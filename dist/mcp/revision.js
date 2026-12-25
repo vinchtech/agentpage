@@ -12,9 +12,13 @@ export async function designRevision(draft) {
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
     return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-/** The revisions a design builds on, as one string for the host to store. */
+/**
+ * The revisions a design builds on, as one string for the host to store. The first one is the version that was live when
+ * the work started, so it always stays.
+ */
 export function addToLineage(lineage, ...revisions) {
-    return [...new Set([...(lineage?.split(" ") ?? []), ...revisions].filter(Boolean))].slice(-MAX_LINEAGE).join(" ");
+    const [first, ...later] = new Set([...(lineage?.split(" ") ?? []), ...revisions].filter(Boolean));
+    return [first, ...later.slice(1 - MAX_LINEAGE)].join(" ");
 }
 export const buildsOn = (lineage, revision) => lineage.split(" ").includes(revision);
 //# sourceMappingURL=revision.js.map

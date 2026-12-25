@@ -8,6 +8,7 @@ import type { PageHead } from "../edits/index.js";
 import type { VideoEmbed } from "../sanitize/index.js";
 export { HEAD_LIMITS, renderHead, type RenderHeadOptions } from "./head.js";
 export { contentSecurityPolicy, type PolicyAdditions } from "./policy.js";
+export { liftCss, markPart } from "./parts.js";
 export interface RenderPageInput {
     html: string | null | undefined;
     css?: string | null | undefined;
@@ -53,8 +54,8 @@ export interface RenderPageOptions<TContext = Record<string, unknown>> {
     /** Defense-in-depth re-sanitization during render (default true). */
     reSanitize?: boolean;
     /**
-     * Skip the checks that only matter before a page goes live: slot counts, required links, and text or protected parts
-     * that the page's CSS hides (default true, so a stored page always renders).
+     * Skip the checks that only matter before a page goes live: slot counts, required links, text or protected parts that
+     * the page's CSS hides, and what is hard to read or use (default true, so a stored page always renders).
      */
     skipCardinalityChecks?: boolean;
 }
@@ -71,6 +72,8 @@ export interface RenderPageResult {
     css: string;
     /** Inner body HTML with slots/icons expanded (no host wrapper). */
     bodyHtml: string;
+    /** The page's root element with `bodyHtml` in it: what stands in the shadow root, and all of `html` in scoped-css mode. */
+    rootHtml: string;
     /** Set of slot names present in the author HTML. */
     placedSlots: Set<string>;
     /** Optional slots declaring `fallback: "above" | "below"` that were omitted by the author. */
@@ -89,8 +92,10 @@ export interface RenderPageResult {
     /** Addresses the page links to. */
     links: string[];
     videos: VideoEmbed[];
-    /** The text of the page, with the title and description from `head` first. */
+    /** All text of the page, with the title and description from `head` first: read this one when you review a page. */
     text: string;
+    /** The same with only the first `html.maxText` characters of the page, for a search index. */
+    searchText: string;
     toc: TocEntry[];
     portableHtml: string;
     errors: Issue[];
@@ -120,6 +125,19 @@ export interface RenderTemplateOptions {
 export declare function renderTemplate(template: readonly DesignPart[], options: RenderTemplateOptions): string;
 /** Render a page into Declarative Shadow DOM or scoped CSS HTML using one batched slot lookup. */
 export declare function renderPage<TContext = Record<string, unknown>>(spec: PageSpec<TContext>, input: RenderPageInput, options?: RenderPageOptions<TContext>): Promise<RenderPageResult>;
+export interface PageCheck extends RenderPageResult {
+    /** Nothing in `errors`: the page may be saved and shown. */
+    ok: boolean;
+    /** Errors in `fonts` (subset of `errors`). */
+    fontErrors: Issue[];
+}
+/**
+ * Everything a page has to pass before it is saved: call it wherever a design comes in. The design tools use the same
+ * one. Give it what the site draws the page with, so its slots (`resolveSlots`), base CSS, shared CSS and theme: a
+ * protected part can only be judged as it will stand there. Checking HTML and CSS alone with `sanitizeHtml` and
+ * `sanitizeCss` does not see what a wrapper or a layer does to it.
+ */
+export declare function checkPage<TContext = Record<string, unknown>>(spec: PageSpec<TContext>, input: RenderPageInput, options?: Omit<RenderPageOptions<TContext>, "skipCardinalityChecks">): Promise<PageCheck>;
 /**
  * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).
  * `basePath` is where the host serves `pagebyagent copy-assets` output's `js/` folder. None for no bundles.

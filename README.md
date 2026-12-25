@@ -19,7 +19,7 @@ It gives you a third option: free-form design inside a contract you define.
 2. **A page that breaks the rules is rejected, with reasons.** Preview and publish refuse any page with errors and return each one with a code, line, column and message, so the agent fixes its own page on the next turn. A generic sanitizer silently strips content and says nothing, so a stripped page still goes live.
 3. **Edits are small.** `applyDesignEdits()` changes one part of a page atomically, so iterating does not mean regenerating everything.
 4. **No author-written JavaScript in your page.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes an author can place, built from a parsed URL. If you turn on [3D scenes](#3d-scenes), an author's three.js code runs in a sandboxed frame, never in the page.
-5. **You stay in control.** Anti-hiding protection, challenge and moderation hooks, and server-side rendering all sit with the host app.
+5. **You stay in control.** Anti-hiding protection, with [a last look in a real browser](#a-last-look-in-a-real-browser) if you connect one, challenge and moderation hooks, and server-side rendering all sit with the host app.
 
 ## Quick start
 
@@ -218,6 +218,88 @@ Return `nextCursor` when there is more.
 
 With `head: true` in the spec, the agent also writes the title, the description, the image for shared links and the language. They are checked like the page and come with the design as `design.head`, so store the whole design. `renderHead(page, { title, live, url })` writes the tags. In a framework with its own way, use `page.head`. Leave `head` out if your site makes these itself.
 
+### Saving pages without the tools
+
+The design tools check a page before they save it. If your app also saves pages in another way, such as from its own editor, call the same check there, with the slots and styles that you draw the page with:
+
+```js
+import { checkPage } from "pagebyagent/render";
+
+const { ok, errors, text } = await checkPage(spec, { html, css }, { ...renderOptions(context), context });
+if (!ok) return { problems: errors.map((error) => error.message) };
+```
+
+`sanitizeHtml()` and `sanitizeCss()` alone are not enough for that: they don't see that something around or over a protected part hides it. Neither does `renderPage()`, which draws pages that are already saved. It leaves out what is unsafe and shows the rest. For pages without protected parts those two can do. Then give `buildDesignGuide()` the option `checkPage: false`, so that it doesn't tell agents that text with too little contrast is found.
+
+`text` holds all words of the page for your review, also what a copy button copies and the numbers of a list. For search there is `searchText`, the first part of it.
+
+### Parts that visitors must see
+
+A page may not hide or cover what you draw in a slot with `protected: true`. The check refuses a page that does. And what you draw stands above what is around it: its outermost elements get the attribute `data-ap-part`, and with that `position: relative; z-index: 1`.
+
+Your own CSS wins from that. With `scoped-css`, give a sticky header of your site a `z-index` of 2 or more, or your part goes over it. Is your CSS in layers, and does it load before the page's? Then name this layer first: `@layer ap-part, theme, base, components, utilities;`.
+
+### A last look in a real browser
+
+The check on HTML and CSS is exact about what a rule does, but it does not know how large anything is: a wide picture with a `z-index` can still end up on your button. A browser does know. Connect yours, and it has the last word on every page with a protected part before that goes live.
+
+Give the adapter a `lookAtPage`. It draws the page the way your visitors get it, with your own header, styles and scripts, opens that in a browser, and gives back what `lookAtParts()` says:
+
+```js
+import puppeteer from "@cloudflare/puppeteer"; // Cloudflare Browser Run
+import { lookAtParts, openAt } from "pagebyagent/look";
+
+async function look(address, html) {
+  const browser = await puppeteer.launch(env.BROWSER); // with Playwright: await chromium.launch()
+  try {
+    const page = await browser.newPage();
+    await openAt(page, address, html);
+    return await lookAtParts(page);
+  } finally {
+    await browser.close();
+  }
+}
+
+const adapter = {
+  // … what you had
+  lookAtPage: async (draft, rendered, ctx) => look(ctx.address, drawWholePage(rendered)),
+  saveLive: async (target, draft, rendered, ctx, { looked, lookError }) => { /* keep `looked` with the page, log `lookError` */ },
+};
+```
+
+`openAt()` shows the browser your HTML at the address where the page will be, because it isn't there yet. Styles, fonts and images come from your site, so the browser has to be able to reach that.
+
+**What it looks at.** At 320, 440, 1024 and 1920 pixels wide (`widths`), visitors have to see at least half of the words and controls in each protected part, and a click there has to reach them. If not, publishing is refused with `protected-slot-unseen`, and the agent reads at which widths and what is in the way. A part that is not open yet, such as one in a tab, counts as shown. What your own CSS does to your own part is your business. Most pages take one to two seconds, on top of starting the browser. Previews and pages without a protected part are not looked at. Did you give the page's root another class with `rootClass` or `scopeClass`? Pass it on: `lookAtParts(page, { rootClass })`.
+
+**When the browser doesn't answer,** or takes longer than 30 seconds, the page goes live all the same, because the check on its HTML and CSS passed. `saveLive` then gets `looked: false`, and the reason in `lookError`. Log that, because a look that always fails lets every page through. Look at those pages again later, such as that night: draw the stored page, call `lookAtParts()` yourself, and take the page back or put your part next to it when visitors can't see it. Do the same when that second look fails while the browser itself works, because a page can be made too heavy to look at.
+
+**Saving pages without the tools?** Call `lookAtParts()` yourself after `checkPage()`, for pages with a protected part: those have `data-ap-part` in their HTML. On a page without one it stops with an error. Without a browser everything works as before, with only the check on HTML and CSS. [What each of the two can't see](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md#limits-of-the-check-on-hidden-content) is in the report.
+
+### Drawing pages without `renderPage()`
+
+Do you join the `parts` of `sanitizeHtml()` yourself, with your own elements in between? Then pass the result through `onePiece()`:
+
+```js
+import { onePiece } from "pagebyagent/sanitize";
+
+const body = onePiece(parts.map(drawPart).join(""));
+```
+
+The parts are one closed piece, but what you draw can break that. A button of yours inside the page's own `<button>` ends that one, and what comes after it lands somewhere else on your site. `onePiece()` nests such HTML the way a browser does, and gives back all other HTML as it was. `renderPage()` already does this.
+
+Do you draw protected parts this way? Then the page also needs their mark and the rule that lifts them. `renderPage()` adds both, and the check counts on that. Without them, a page that passed can still lay a block over your button.
+
+```js
+import { liftCss, markPart } from "pagebyagent/render";
+
+const drawPart = (part) => (part.kind === "slot" && part.slot.protected ? markPart(draw(part), part.slot.name) : draw(part));
+const styles = liftCss() + sanitizeCss(css, spec).css; // with `scoped-css`: liftCss("class-around-the-page")
+```
+
+Put `liftCss()` before all other CSS of the page.
+
+A page with `scoped-css` that stands in a list item of your site needs a `<section>` around it. Otherwise an `<li>` in the page ends yours.
+
 ### The security header
 
 `contentSecurityPolicy(page)` writes a `Content-Security-Policy` that allows what this page uses and forbids the rest, such as inline scripts. If your site loads more, add it:
@@ -273,8 +355,8 @@ The agent calls the guide, previews a draft, reads the diagnostics, edits, and p
 pagebyagent knows how to check, draw and edit a page. It knows nothing about any app that uses it: no app's names, prices, contact forms, old attribute names or link rules. Before adding something, ask whether an app you have never heard of would use it. If not, it goes in your app, through what the spec already offers:
 
 - **Your own live parts:** `slots`, filled in by your `resolveSlots`.
-- **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse); say what it does in `links.description`, so the agent reads it in the guide.
-- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser.
+- **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse), and is asked once for each; say what it does in `links.description`, so the agent reads it in the guide.
+- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser. Name in `holds` which values are words or an address, and in `replaces` where the behaviour puts something in the place of what the page wrote. The checks go by those.
 - **Your own names:** `behaviourPrefix`, `slotTag`, `iconTag` and a `tag` per slot.
 - **Pages written before you used pagebyagent:** rewrite them once when you move over.
 
@@ -283,8 +365,9 @@ pagebyagent knows how to check, draw and edit a page. It knows nothing about any
 Core:
 
 - `pagebyagent/spec`: the declarative page contract (Shadow DOM or scoped CSS, slots, anti-hiding, link policy, media rules, fonts, icons).
-- `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing and Markdown link checks.
-- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `renderHead()` for [titles and shared links](#titles-and-shared-links), and `contentSecurityPolicy()` for [the security header](#the-security-header).
+- `pagebyagent/sanitize`: HTML allowlist tokenizer and `css-tree` CSS sanitizer, plus video link parsing, Markdown link checks and `onePiece()` for [drawing pages without `renderPage()`](#drawing-pages-without-renderpage).
+- `pagebyagent/render`: `renderPage()` SSR with batched async slots and a Declarative Shadow DOM wrapper, `checkPage()` for [saving pages without the tools](#saving-pages-without-the-tools), `renderHead()` for [titles and shared links](#titles-and-shared-links), `contentSecurityPolicy()` for [the security header](#the-security-header), and `markPart()` and `liftCss()` for [drawing pages without `renderPage()`](#drawing-pages-without-renderpage).
+- `pagebyagent/look`: `lookAtParts()`, which names the protected parts that visitors can't see or press on a drawn page, and `openAt()`, which opens a page that is not live yet, for [a last look in a real browser](#a-last-look-in-a-real-browser). Neither has a browser of its own.
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
 - `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat). It also writes [a skill for your users](#a-skill-for-your-users).
@@ -294,7 +377,6 @@ Optional:
 - `pagebyagent/behaviours`: 35 vetted behaviours in four lazy bundles (`core`, `media`, `motion`, `showcase`), and `registerBehaviour()` for your own.
 - `scenes` in the spec: 3D scenes in real three.js code, sandboxed. See [3D scenes](#3d-scenes).
 - `pagebyagent/assets`: curated font and icon manifests, `copyAssets()` and the `pagebyagent copy-assets` CLI.
-- `pagebyagent/admin`: the code for the [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md), which says how the person who runs an app can run it through their agent. It stands apart from the page parts.
 - `pagebyagent/i18n/nl`: Dutch diagnostics (English is built in).
 
 No module needs Node when it loads, so they all work on Cloudflare Workers, in Node and in browsers. Only `copyAssets()` and its command need Node (20.16, 22.3 or newer), because they copy files: run them in your build.
@@ -315,6 +397,8 @@ const app = createDesignMcpApp(spec, adapter, {
 });
 app.register(mcpServer, getCaller);
 ```
+
+If you draw your pages with more than `baseCss`, such as CSS that they share, a theme or a language, return that from `renderInput` in the adapter. The check and the preview then see what your visitors see.
 
 If chat apps that don't pass on tool calls should show pages too, add a public `httpFallbackUrl` that answers with the `view` tool's result. To wire the parts up yourself, use `createDesignMcpTools()`, `createDesignViewTool()` and `buildPreviewViewerHtml()`.
 
@@ -432,6 +516,8 @@ pnpm build
 pnpm test
 pnpm playground
 ```
+
+`node scripts/compare-with-browser.mjs` makes random pages and compares what the check says about a protected part with what a real browser shows, with or without the last look. Its first lines say how to run it.
 
 ### Playground
 

@@ -5,8 +5,10 @@ export interface Colour {
     b: number;
     a: number;
 }
-/** The colour this text is, or null for one that cannot be worked out here, such as color-mix() or currentcolor. */
-export declare function parseColour(text: string): Colour | null;
+/** light-dark() filled in for a visitor with dark or with light colours. */
+export declare function lightDark(text: string, dark: boolean): string;
+/** The colour this text is, or null for one that cannot be worked out here, such as currentcolor or one from calc(). */
+export declare function parseColour(text: string, inside?: number): Colour | null;
 /** `top` drawn over an opaque `under`. */
 export declare function over(top: Colour, under: Colour): Colour;
 /** WCAG contrast ratio of two opaque colours, 1 to 21. */

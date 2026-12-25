@@ -7,7 +7,7 @@ export const BEHAVIOUR_CATALOG = {
     tabs: {
         name: "tabs",
         bundle: "core",
-        description: "Accessible tabbed interface with keyboard navigation. Use data-tab and data-tab-panel on buttons and panels.",
+        description: "Accessible tabbed interface with keyboard navigation. Use data-b-tab on the buttons and data-b-tab-panel on the panels.",
         childAttrs: ["tab", "tab-panel", "panel"],
     },
     accordion: {
@@ -43,19 +43,21 @@ export const BEHAVIOUR_CATALOG = {
         bundle: "core",
         description: "Client-side multi-tag item filtering with optional live match counter.",
         childAttrs: ["filter-by", "filter-item", "filter-count", "tags"],
+        replaces: ["filter-count"],
     },
     sort: {
         name: "sort",
         bundle: "core",
-        description: "Client-side sorting. On a table: click a column header. On cards: buttons with sort-by=\"price\" or \"price desc\" (empty: the page's own order) and sort-values=\"price: 12.50; title: Vase\" on each card.",
+        description: "Client-side sorting. On a table: click a column header. On cards: buttons with data-b-sort-by=\"price\" or \"price desc\" (empty: the page's own order) and data-b-sort-values=\"price: 12.50; title: Vase\" on each card.",
         childAttrs: ["sort-key", "sort-type", "direction", "sort-by", "sort-values"],
     },
     copy: {
         name: "copy",
         bundle: "core",
-        description: "Click-to-copy text (data-copy-text or nearest <code>/<pre>) with copied feedback state.",
+        description: "Click-to-copy text (its own value, data-b-copy-text on the same element, or the nearest <code>/<pre>) with copied feedback state.",
         childAttrs: ["copy-text", "copied"],
         stateAttrs: ["copied"],
+        holds: { "": "text", "copy-text": "text" },
     },
     share: {
         name: "share",
@@ -64,6 +66,7 @@ export const BEHAVIOUR_CATALOG = {
         childAttrs: ["share-title", "share-text", "share-url"],
         labelAttrs: ["share-title", "share-text"],
         stateAttrs: ["copied"],
+        holds: { "share-url": "link" },
     },
     theme: {
         name: "theme",
@@ -78,6 +81,8 @@ export const BEHAVIOUR_CATALOG = {
         description: "Declarative scope/price estimator summing toggled options into a readout. Name the currency yourself, as in currency: € (none by default).",
         childAttrs: ["option", "total", "selected"],
         stateAttrs: ["selected"],
+        holds: { "currency:": "text" },
+        replaces: ["total"],
     },
     // ---------- Bundle 2: media (8) ----------
     carousel: {
@@ -107,15 +112,18 @@ export const BEHAVIOUR_CATALOG = {
     "hover-swap": {
         name: "hover-swap",
         bundle: "media",
-        description: "Hover/touch cross-fade to an alternate image or silent muted preview clip.",
+        description: "On hover, touch or focus, shows another image, whose address is its value, or plays the silent video in it.",
         childAttrs: ["swapped"],
         stateAttrs: ["swapped"],
+        holds: { "": "image" },
     },
     "video-facade": {
         name: "video-facade",
         bundle: "media",
-        description: "Lightweight poster + play button that loads the video or embed only on click.",
+        description: "Lightweight poster + play button that loads the video or embed in its value only on click.",
         childAttrs: ["video-fallback", "video-still", "video-sync"],
+        holds: { "": "video" },
+        replaces: [""],
     },
     hotspots: {
         name: "hotspots",
@@ -123,14 +131,16 @@ export const BEHAVIOUR_CATALOG = {
         description: "Interactive numbered pins on an image or diagram with popover/readout.",
         childAttrs: ["pin", "pin-active", "spot", "spot-out"],
         labelAttrs: ["spot"],
+        replaces: ["spot-out"],
     },
     audio: {
         name: "audio",
         bundle: "media",
-        description: "Audited inline audio player or ambient sound toggle using verified media URLs.",
+        description: "Inline audio player or ambient sound toggle for the file in its value.",
         childAttrs: ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off", "audio-playing"],
         labelAttrs: ["track-title", "label-on", "label-loading", "label-off", "title-on", "title-off"],
         stateAttrs: ["audio-playing"],
+        holds: { "": "audio" },
     },
     // ---------- Bundle 3: motion (9) ----------
     reveal: {
@@ -142,7 +152,8 @@ export const BEHAVIOUR_CATALOG = {
     "count-up": {
         name: "count-up",
         bundle: "motion",
-        description: "Animates a numeric stat once when scrolled into view.",
+        description: "Animates a numeric stat once when scrolled into view. The element holds only that number, with the text around it if you like.",
+        replaces: [""],
     },
     marquee: {
         name: "marquee",
@@ -163,7 +174,9 @@ export const BEHAVIOUR_CATALOG = {
     typewriter: {
         name: "typewriter",
         bundle: "motion",
-        description: "Terminal typing animation / phrase cycle (shows full text under reduced motion).",
+        description: "Terminal typing animation of the element's own text, or of the phrases in its value, one after another, with | between them. Under reduced motion it shows the text, or the first phrase, at once.",
+        holds: { "": "phrases" },
+        replaces: [""],
     },
     tilt: {
         name: "tilt",
@@ -183,12 +196,13 @@ export const BEHAVIOUR_CATALOG = {
         description: "Live countdown timer to an ISO timestamp or launch date.",
         childAttrs: ["date"],
         stateAttrs: ["ended"],
+        replaces: [""],
     },
     // ---------- Bundle 4: showcase (7) ----------
     tour: {
         name: "tour",
         bundle: "showcase",
-        description: "Multi-scene narrated/timed tour with Web Audio sync, cues, progress dial, captions, and video sync.",
+        description: "Steps through the parts marked data-b-scene, one at a time, with previous, play and next buttons, a counter and a progress line. Its value may name a sound that plays along, as in audio: <address>.",
         childAttrs: [
             "scene", "cue", "slot", "beat", "narrator", "at",
             "tour-controls", "tour-action", "tour-readout", "tour-progress",
@@ -196,6 +210,7 @@ export const BEHAVIOUR_CATALOG = {
             "keyframes", "video-fallback", "video-still", "video-sync",
         ],
         stateAttrs: ["active"],
+        holds: { "audio:": "audio" },
     },
     sprite: {
         name: "sprite",
@@ -220,6 +235,7 @@ export const BEHAVIOUR_CATALOG = {
         description: "Interactive branching character/NPC Q&A readout.",
         childAttrs: ["said", "answer"],
         labelAttrs: ["answer"],
+        replaces: ["said", "<p>"],
     },
     keys: {
         name: "keys",

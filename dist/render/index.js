@@ -1,19 +1,23 @@
 import { renderSvgIcon } from "../assets/icons.js";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { escAttr, ITEM_HREF, sanitizeCss, sanitizeHtml, toPortableHtml, } from "../sanitize/index.js";
-import { hostOutline, inlineOutline } from "../sanitize/css.js";
+import { escStyleText, hostOutline, inlineOutline } from "../sanitize/css.js";
 import { findCovered } from "../sanitize/covered.js";
-import { drawnOutline, findDrawn } from "../sanitize/drawn.js";
+import { findDrawn, pageOutline } from "../sanitize/drawn.js";
+import { isOnePiece, onePiece, ownPiece } from "../sanitize/parsed.js";
+import { findPartRules } from "../sanitize/shown.js";
 import { findFaded } from "../sanitize/faded.js";
-import { findHidden, findPartRules, mergeOutlines } from "../sanitize/hidden.js";
-import { findHardToRead } from "../sanitize/legibility.js";
+import { findHidden, mergeOutlines, PART } from "../sanitize/hidden.js";
+import { findHardToRead, findHardToReadInSlots } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure } from "../standard/index.js";
 import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
-import { resolveSlotCardinality } from "../spec/index.js";
+import { isFontAllowed, resolveSlotCardinality } from "../spec/index.js";
 import { cleanHead } from "./head.js";
+import { liftCss, markClasses, markPart } from "./parts.js";
 export { HEAD_LIMITS, renderHead } from "./head.js";
 export { contentSecurityPolicy } from "./policy.js";
+export { liftCss, markPart } from "./parts.js";
 /** Warnings about hidden text per page; the first ones are enough to act on. */
 const MAX_HIDDEN_WARNINGS = 20;
 const CUSTOM_PROP_NAME_RE = /^--[a-zA-Z_][a-zA-Z0-9_-]{0,47}$/;
@@ -27,12 +31,9 @@ function serializeThemeVars(vars) {
             continue;
         if (value.length > 500 || UNSAFE_THEME_VALUE_RE.test(value))
             continue;
-        decls.push(`${name}:${value.replace(/</g, String.raw `\3c `)}`);
+        decls.push(`${name}:${value}`);
     }
     return decls.join(";");
-}
-function escStyleTag(css) {
-    return css.replace(/<\/style/gi, String.raw `\3c /style`).replace(/</g, String.raw `\3c `);
 }
 /** Undefined when the host has no answer; an empty string is an answer too. */
 function lookupSlotHtml(resolved, use, index) {
@@ -84,19 +85,52 @@ function hasSingleRoot(template) {
 }
 /** One copy of a template slot's inner HTML, filled for one item. Call it per item from `resolveSlots`. */
 export function renderTemplate(template, options) {
-    const html = template
+    const html = ownPiece(template
         .map((p) => {
         if (p.kind === "icon")
             return options.renderIcon?.(p.icon) ?? "";
         if (p.kind === "slot")
-            return options.renderSlot(p.slot);
+            return p.slot.protected ? markPart(options.renderSlot(p.slot), p.slot.name) : options.renderSlot(p.slot);
         return options.itemHref === undefined ? p.html : fillItemHref(p.html, options.itemHref);
     })
-        .join("");
+        .join(""));
     if (!options.itemAttrs)
         return html;
     const attrs = Object.entries(options.itemAttrs).map(([k, v]) => ` ${k}="${escAttr(v)}"`).join("");
     return hasSingleRoot(template) ? html.replace(/<[a-zA-Z][\w-]*/, (tag) => `${tag}${attrs}`) : `<div${attrs}>${html}</div>`;
+}
+/**
+ * A slot that cannot stand where the author put it: what the host draws there ends an element around it, as a <button> does
+ * with the <button> that it is in. `pieces` is the page's HTML, `inside` has per slot the tags around it, from the outside in.
+ */
+function misplacedSlot(pieces, slots) {
+    if (isOnePiece(pieces.join("")))
+        return undefined;
+    // HTML of the host that is broken by itself is no fault of the page.
+    const whole = pieces.slice();
+    for (const { at, inside } of slots)
+        if (!isOnePiece(whole[at], inside.at(-1)))
+            whole[at] = onePiece(whole[at]);
+    const holds = (count) => {
+        const left = new Set(slots.slice(count).map((s) => s.at));
+        return isOnePiece(whole.map((html, i) => (left.has(i) ? "" : html)).join(""));
+    };
+    if (holds(slots.length))
+        return undefined;
+    let [from, to] = [0, slots.length];
+    while (to - from > 1) {
+        const middle = (from + to) >> 1;
+        if (holds(middle))
+            from = middle;
+        else
+            to = middle;
+    }
+    const { at, inside } = slots[from];
+    const ends = (n) => !isOnePiece(`${inside.slice(n).map((tag) => `<${tag}>`).join("")}${whole[at]}${inside.slice(n).map((tag) => `</${tag}>`).reverse().join("")}`);
+    let n = inside.length - 1;
+    while (n > 0 && !ends(n))
+        n--;
+    return { slot: from, outer: inside[n] ?? "div" };
 }
 /** Render a page into Declarative Shadow DOM or scoped CSS HTML using one batched slot lookup. */
 export async function renderPage(spec, input, options = {}) {
@@ -127,6 +161,7 @@ export async function renderPage(spec, input, options = {}) {
         });
     // Batch-resolve all slots once per render
     const resolved = h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx, { renderIcon }) : new Map();
+    const marked = (name, html) => (spec.protectedSlotNames.has(name) ? markPart(html, name) : markClasses(html, spec.protectedSlotClasses));
     const framed = (use, html) => {
         if (spec.slots[use.name]?.interactive !== "htmx")
             return html;
@@ -135,7 +170,7 @@ export async function renderPage(spec, input, options = {}) {
     };
     const slotHtml = h.slots.map((use, i) => {
         const drawn = lookupSlotHtml(resolved, use, i);
-        return drawn === undefined ? undefined : framed(use, drawn);
+        return drawn === undefined ? undefined : marked(use.name, framed(use, drawn));
     });
     const placedSlots = new Set(h.slots.map((use) => use.name));
     const omittedFallbackSlots = [];
@@ -144,73 +179,92 @@ export async function renderPage(spec, input, options = {}) {
             omittedFallbackSlots.push({ name, fallback: def.fallback });
         }
     }
-    const outside = (side) => options.renderFallback ? omittedFallbackSlots.filter((s) => s.fallback === side).map(({ name }) => ({ name, html: options.renderFallback(name, ctx) })) : [];
+    // Nothing for one that the host draws outside the page.
+    const outside = (side) => omittedFallbackSlots.filter((s) => s.fallback === side).map(({ name }) => ({ name, html: marked(name, options.renderFallback?.(name, ctx) ?? "") })).filter((s) => s.html.trim());
     const [above, below] = [outside("above"), outside("below")];
+    let slotCursor = 0;
+    const pieces = h.parts.map((part) => {
+        if (part.kind === "html")
+            return options.itemHref === undefined ? part.html : fillItemHref(part.html, options.itemHref);
+        if (part.kind === "icon")
+            return renderIcon(part.icon);
+        return slotHtml[slotCursor++] ?? framed(part.slot, "");
+    });
+    const lift = liftCss(spec.isolation === "scoped-css" ? scopeClass : undefined);
     if (options.skipCardinalityChecks === false) {
-        const css = mergeOutlines(shared.outline, c.outline);
-        const found = findHidden(h.outline, css, spec, scopeClass, inlineOutline).map(({ kind, reason, line, column, cssLine }) => {
-            const code = kind === "slot" ? "protected-slot-hidden" : "text-hidden";
-            return { kind, line, column, cssLine, issue: createIssue(code, line, column, enMessage(code, { reason }), { reason }) };
-        });
-        const covered = findCovered(h.outline, css, spec, scopeClass, inlineOutline).map(({ layer, screens, line, column }) => {
-            const params = { layer, where: screens ? " on some screens" : "" };
-            return createIssue("protected-slot-covered", line, column, enMessage("protected-slot-covered", params), params);
-        });
-        h.errors.push(...formatIssues(covered, options.formatter));
+        const common = { ...shared.outline, rules: shared.outline.rules.map((r) => ({ ...r, origin: "shared" })) };
+        const css = mergeOutlines(hostOutline(lift, spec.isolation), common, c.outline);
+        const tagsAround = (el) => (el < 0 ? [] : [...tagsAround(h.outline[el].parent), h.outline[el].tag]);
+        const inTemplate = (el) => el >= 0 && (h.outline[el].slot !== undefined || inTemplate(h.outline[el].parent));
+        const places = h.outline.filter((el) => el.slot !== undefined && !inTemplate(el.parent));
+        const misplaced = misplacedSlot(pieces, h.parts.flatMap((p, at) => (p.kind === "slot" ? [at] : [])).map((at, i) => ({ at, inside: tagsAround(places[i].parent) })));
+        if (misplaced) {
+            const { name, line, column } = h.slots[misplaced.slot];
+            const params = { name, outer: misplaced.outer };
+            h.errors.push(...formatIssues([createIssue("slot-misplaced", line, column, enMessage("slot-misplaced", params), params)], options.formatter));
+        }
+        const icons = h.parts.flatMap((p, i) => (p.kind === "icon" ? [Boolean(pieces[i].trim())] : []));
+        /** The elements that the browser makes of exactly this HTML. */
+        const outlineWith = (show) => {
+            const elements = pageOutline({ parts: h.parts, outline: h.outline, placed: slotHtml, icons, above, below }, spec, show);
+            if (!elements && !h.errors.some((e) => e.code === "html-copied"))
+                h.errors.push(...formatIssues([createIssue("html-copied", 1, 1, enMessage("html-copied"))], options.formatter));
+            return elements ?? [];
+        };
+        const page = outlineWith("slots");
+        const hidden = findHidden(page, css, scopeClass, spec.isolation, inlineOutline);
         const theme = serializeThemeVars(input.themeVars);
-        const host = hostOutline(`${options.baseCss ?? ""}\n:host{${theme}}`, spec.isolation);
-        const known = found.filter((f) => f.kind === "slot").map(({ line, column, cssLine }) => ({ line, column, cssLine }));
-        const hides = (list, reason, line, column) => list.push(...formatIssues([createIssue("protected-slot-hidden", line, column, enMessage("protected-slot-hidden", { reason }), { reason })], options.formatter));
-        for (const { reason, line, column, inHtml, cssLine } of findFaded(h.outline, css, spec, scopeClass, inlineOutline, host)) {
-            hides(inHtml ? h.errors : c.errors, reason, line, column);
+        const host = hostOutline(`${lift}${options.baseCss ?? ""}\n${spec.isolation === "shadow-dom" ? ":host" : `.${scopeClass}`}{${theme}}`, spec.isolation);
+        // The parts as the host draws them, or their placeholders when it does not draw them here.
+        const drawn = outlineWith("parts");
+        const all = mergeOutlines(host, common, c.outline);
+        for (const { code = "protected-slot-covered", layer, when, line, column } of findCovered(drawn, all, spec, scopeClass, inlineOutline)) {
+            const params = { layer, where: when ? ` ${when}` : "" };
+            h.errors.push(...formatIssues([createIssue(code, line, column, enMessage(code, params), params)], options.formatter));
+        }
+        const known = [];
+        const refuse = (list, code, line, column, reason) => list.push(...formatIssues([createIssue(code, line, column, enMessage(code, { reason }), { reason })], options.formatter));
+        for (const { code, reason, line, column, inHtml, cssLine } of findFaded(page, css, spec, scopeClass, inlineOutline, host)) {
+            refuse(inHtml ? h.errors : c.errors, code ?? "protected-slot-hidden", line, column, reason);
             known.push({ line: inHtml ? line : -1, column, cssLine });
         }
-        for (const { reason, line } of findPartRules(css, spec)) {
-            hides(c.errors, reason, line, 1);
+        for (const { reason, line } of findPartRules(css, spec, scopeClass)) {
+            refuse(c.errors, "protected-slot-hidden", line, 1, reason);
             known.push({ line: -1, column: 1, cssLine: line });
         }
-        h.errors.push(...formatIssues(found.filter((f) => f.kind === "slot").map((f) => f.issue), options.formatter));
-        // The same again on what the host draws, for what the placeholders of the slots do not show.
-        const drawn = drawnOutline(h.outline, { placed: slotHtml, above, below }, spec);
-        for (const { code, reason, line, column, cssLine } of findDrawn(drawn, host, [shared.outline, c.outline], spec, scopeClass, inlineOutline)) {
-            if (code === "protected-slot-disabled")
-                h.errors.push(...formatIssues([createIssue(code, line, column, enMessage(code))], options.formatter));
-            else if (!known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine)))
-                hides(h.errors, reason, line, column);
+        const gone = known.map(({ line, column }) => ({ line, column }));
+        for (const { code, reason, line, column, cssLine } of findDrawn(drawn, host, [common, c.outline], spec, scopeClass, inlineOutline)) {
+            if (code !== "protected-slot-hidden" || !known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine)))
+                refuse(h.errors, code, line, column, reason);
+            if (code === "protected-slot-hidden")
+                gone.push({ line, column });
         }
-        h.warnings.push(...formatIssues(found.filter((f) => f.kind === "text").map((f) => f.issue).slice(0, MAX_HIDDEN_WARNINGS), options.formatter));
-        // The host's own base styles count too: they may already keep images within the page.
-        const base = sanitizeCss(options.baseCss ?? "", spec, { context: ctx, scopeClass }).outline;
-        const reading = findHardToRead(h.outline, mergeOutlines(base, shared.outline, c.outline), spec, scopeClass, inlineOutline);
-        h.warnings.push(...formatIssues(reading.map(({ code, params, line, column }) => createIssue(code, line, column, enMessage(code, params), params)), options.formatter));
-    }
-    const bodyChunks = [];
-    let slotCursor = 0;
-    for (const part of h.parts) {
-        if (part.kind === "html") {
-            bodyChunks.push(options.itemHref === undefined ? part.html : fillItemHref(part.html, options.itemHref));
-        }
-        else if (part.kind === "icon") {
-            bodyChunks.push(renderIcon(part.icon));
-        }
-        else {
-            const use = part.slot;
-            const idx = slotCursor++;
-            const drawn = slotHtml[idx];
-            const def = spec.slots[use.name];
-            const checking = options.skipCardinalityChecks === false;
-            // Checking a page without a resolver is fine: then the host draws the slots elsewhere.
-            if (drawn === undefined && (options.resolveSlots || !checking)) {
-                // Refused only while checking, so a page that is already live keeps rendering.
-                const needed = checking && def && (def.protected || (resolveSlotCardinality(def, ctx).min ?? 0) > 0);
-                (needed ? h.errors : h.warnings).push(...formatIssues([createIssue("slot-not-drawn", 0, 0, enMessage("slot-not-drawn", { name: use.name }), { name: use.name })], options.formatter));
-            }
-            bodyChunks.push(drawn ?? framed(use, ""));
+        h.warnings.push(...formatIssues(hidden.slice(0, MAX_HIDDEN_WARNINGS).map(({ reason, line, column }) => createIssue("text-hidden", line, column, enMessage("text-hidden", { reason }), { reason })), options.formatter));
+        // The host's own base styles count here too: they may already keep images within the page.
+        const unseen = (list) => new Set(list.map((f) => f.element));
+        const reading = findHardToRead(page, all, spec, scopeClass, inlineOutline, { theme: input.theme, hidden: unseen(hidden) });
+        const filled = outlineWith("all");
+        const inSlots = findHardToReadInSlots(filled, host, all, spec, scopeClass, inlineOutline, { theme: input.theme, hidden: unseen(findHidden(filled, all, scopeClass, spec.isolation, inlineOutline)) });
+        // A part in the colour of its background was reported as hidden, and what the author wrote in a slot is in both.
+        const reported = (f) => gone.some((k) => k.line === f.line && k.column === f.column) || reading.some((r) => r.code === f.code && r.params.text === f.params.text && r.params.background === f.params.background);
+        reading.push(...inSlots.filter((f) => !reported(f)));
+        for (const { code, params, line, column } of reading) {
+            (code === "contrast-unreadable" ? h.errors : h.warnings).push(...formatIssues([createIssue(code, line, column, enMessage(code, params), params)], options.formatter));
         }
     }
+    h.slots.forEach(({ name }, i) => {
+        const def = spec.slots[name];
+        const checking = options.skipCardinalityChecks === false;
+        // Checking a page without a resolver is fine: then the host draws the slots elsewhere.
+        if (slotHtml[i] !== undefined || (checking && !options.resolveSlots))
+            return;
+        // Refused only while checking, so a page that is already live keeps rendering.
+        const needed = checking && def && (def.protected || (resolveSlotCardinality(def, ctx).min ?? 0) > 0);
+        (needed ? h.errors : h.warnings).push(...formatIssues([createIssue("slot-not-drawn", 0, 0, enMessage("slot-not-drawn", { name }), { name })], options.formatter));
+    });
     // Only now, because a slot may draw the place that a link goes to.
     if (options.skipCardinalityChecks === false && (h.slots.length === 0 || options.resolveSlots)) {
-        const drawn = bodyChunks.join("");
+        const drawn = pieces.join("");
         const missing = h.missingAnchors.filter(({ id }, i, all) => all.findIndex((a) => a.id === id) === i && !drawn.includes(` id="${escAttr(id)}"`));
         h.warnings.push(...formatIssues(missing.slice(0, 5).map(({ id, line, column }) => createIssue("link-anchor-missing", line, column, enMessage("link-anchor-missing", { id }), { id })), options.formatter));
     }
@@ -232,10 +286,9 @@ export async function renderPage(spec, input, options = {}) {
         : "";
     const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
     const sceneRules = h.scenes.length > 0 ? sceneCss(spec.behaviourPrefix) : "";
-    const fullCss = [options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
-    bodyChunks.unshift(...above.map((s) => s.html));
-    bodyChunks.push(...below.map((s) => s.html));
-    const bodyHtml = bodyChunks.join("");
+    const bodyHtml = onePiece([...above.map((s) => s.html), ...pieces, ...below.map((s) => s.html)].join(""));
+    const partRules = bodyHtml.includes(` ${PART}="`) ? lift : "";
+    const fullCss = [partRules, options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
     // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
     const usedBundles = spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
     const lang = input.lang ?? head.lang;
@@ -247,28 +300,31 @@ export async function renderPage(spec, input, options = {}) {
     const rootDiv = `<div class="${escAttr(scopeClass)}"${langAttr}${themeAttr}${disclosureAttr}>${bodyHtml}</div>`;
     let html;
     if (spec.isolation === "shadow-dom") {
-        const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleTag(options.baseCss)}</style>` : "";
+        const partStyleTag = partRules ? `<style data-ap-parts>${partRules}</style>` : "";
+        const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleText(options.baseCss)}</style>` : "";
         const sceneStyleTag = sceneRules ? `<style data-ap-scene>${sceneRules}</style>` : "";
-        const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleTag(themeRule)}</style>` : "";
-        const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleTag(fontCss)}</style>` : "";
+        const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleText(themeRule)}</style>` : "";
+        const fontStyleTag = fontCss ? `<style data-ap-fonts>${escStyleText(fontCss)}</style>` : "";
         const prefixAttr = spec.behaviourPrefix !== DEFAULT_BEHAVIOUR_PREFIX ? ` data-agentpage-prefix="${escAttr(spec.behaviourPrefix)}"` : "";
-        const sharedStyleTag = shared.css ? `<style data-ap-shared>${escStyleTag(shared.css)}</style>` : "";
-        const customStyleTag = c.css ? `<style data-ap-custom>${escStyleTag(c.css)}</style>` : "";
+        const sharedStyleTag = shared.css ? `<style data-ap-shared>${escStyleText(shared.css)}</style>` : "";
+        const customStyleTag = c.css ? `<style data-ap-custom>${escStyleText(c.css)}</style>` : "";
         const bundlesAttr = usedBundles.length > 0 ? ` data-ap-bundles="${escAttr(usedBundles.join(","))}"` : "";
         html =
             fontStyleTag +
                 `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
-                `<template shadowrootmode="open">${baseStyleTag}${sceneStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
+                `<template shadowrootmode="open">${partStyleTag}${baseStyleTag}${sceneStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
                 `</div>`;
     }
     else {
         html = rootDiv;
     }
+    const withHead = (text) => [head.title, head.description, head.imageAlt, text].filter(Boolean).join("\n");
     return {
         html,
         fontCss,
         css: fullCss,
         bodyHtml,
+        rootHtml: rootDiv,
         placedSlots,
         omittedFallbackSlots,
         usedBehaviours: h.usedBehaviours,
@@ -280,7 +336,8 @@ export async function renderPage(spec, input, options = {}) {
         media: [...new Set([...h.media, ...shared.media, ...c.media, ...(head.image ? [head.image] : [])])],
         links: h.links,
         videos: h.videos,
-        text: [head.title, head.description, head.imageAlt, h.text].filter(Boolean).join("\n"),
+        text: withHead(h.text),
+        searchText: withHead(h.searchText),
         toc: h.toc,
         portableHtml: toPortableHtml(h.parts),
         errors: [...h.errors, ...c.errors, ...headErrors],
@@ -289,6 +346,23 @@ export async function renderPage(spec, input, options = {}) {
         cssErrors: c.errors,
         headErrors,
     };
+}
+/**
+ * Everything a page has to pass before it is saved: call it wherever a design comes in. The design tools use the same
+ * one. Give it what the site draws the page with, so its slots (`resolveSlots`), base CSS, shared CSS and theme: a
+ * protected part can only be judged as it will stand there. Checking HTML and CSS alone with `sanitizeHtml` and
+ * `sanitizeCss` does not see what a wrapper or a layer does to it.
+ */
+export async function checkPage(spec, input, options = {}) {
+    const page = await renderPage(spec, input, { ...options, skipCardinalityChecks: false });
+    const fonts = input.fonts ?? [];
+    const wrong = fonts.flatMap((family, i) => (isFontAllowed(spec, family) ? [] : [createIssue("font-not-allowed", 0, i + 1, enMessage("font-not-allowed", { family }), { family })]));
+    if (new Set(fonts.map((f) => f.toLowerCase())).size > spec.fonts.maxFonts) {
+        wrong.push(createIssue("font-too-many", 0, 0, enMessage("font-too-many", { max: spec.fonts.maxFonts }), { max: spec.fonts.maxFonts }));
+    }
+    const fontErrors = formatIssues(wrong, options.formatter);
+    const errors = [...page.errors, ...fontErrors];
+    return { ...page, errors, fontErrors, ok: errors.length === 0 };
 }
 /**
  * Deferred `<script>` tags for the behaviour bundles a page uses, core first (it runs the others).

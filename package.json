@@ -1,6 +1,6 @@
 {
   "name": "pagebyagent",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Lets AI agents design web pages for your users, safely: checks the HTML and CSS, renders it isolated from your site, and gives agents the MCP tools to preview and publish.",
   "keywords": [
     "ai",
@@ -43,6 +43,10 @@
     "./render": {
       "types": "./dist/render/index.d.ts",
       "import": "./dist/render/index.js"
+    },
+    "./look": {
+      "types": "./dist/look/index.d.ts",
+      "import": "./dist/look/index.js"
     },
     "./edits": {
       "types": "./dist/edits/index.d.ts",
@@ -88,14 +92,6 @@
       "types": "./dist/standard/index.d.ts",
       "import": "./dist/standard/index.js"
     },
-    "./admin": {
-      "types": "./dist/admin/index.d.ts",
-      "import": "./dist/admin/index.js"
-    },
-    "./admin/check": {
-      "types": "./dist/admin/check.d.ts",
-      "import": "./dist/admin/check.js"
-    },
     "./i18n/nl": {
       "types": "./dist/i18n/nl.d.ts",
       "import": "./dist/i18n/nl.js"
@@ -109,6 +105,8 @@
   "dependencies": {
     "acorn": "^8.19.2",
     "css-tree": "^3.2.1",
+    "entities": "^9.0.0",
+    "parse5": "^8.1.1",
     "zod": "^4.6.7"
   }
 }

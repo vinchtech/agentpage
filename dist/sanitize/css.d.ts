@@ -19,13 +19,18 @@ export interface SanitizeCssResult {
     /** The rules that can hide something, for the check on hidden text and parts. @internal */
     outline: StyleOutline;
 }
+/** No character takes less than a byte, so text that is far too long is not encoded first. */
+export declare const isOverBytes: (text: string, max: number) => boolean;
+/** CSS for inside a `<style>` element: what could end the element there is escaped. */
+export declare const escStyleText: (css: string) => string;
 /**
  * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
- * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page.
+ * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
+ * they stand in front of can be in it. In a shadow root there is no `html`, `body` or `:root` to match.
  */
 export declare function hostOutline(css: string, isolation: PageSpec["isolation"]): StyleOutline;
-/** What a checked `style` attribute sets, for `findHidden`. */
-export declare function inlineOutline(style: string): Map<string, StyleValue>;
+/** What a checked `style` attribute sets, for the same checks; with `recent` the values that only some browsers take. */
+export declare function inlineOutline(style: string, recent?: boolean): Map<string, StyleValue>;
 /** The fixed rules above, for the design guide: what it documents is what is checked. */
 export declare const CSS_RULES: {
     readonly limits: {
@@ -57,4 +62,9 @@ export declare const CSS_RULES: {
 export declare function sanitizeCss<TContext = Record<string, unknown>>(input: string | null | undefined, spec: PageSpec<TContext>, options?: SanitizeCssOptions<TContext>): SanitizeCssResult;
 /** Sanitize an inline `style="..."` declaration list using the same CSS allowlists. */
 export declare function sanitizeInlineStyle<TContext = Record<string, unknown>>(rawStyle: string | null | undefined, spec: PageSpec<TContext>, options?: SanitizeCssOptions<TContext>): Omit<SanitizeCssResult, "outline">;
+/**
+ * The value of an SVG attribute that browsers read as CSS, such as `mask="url(#m)"` or `fill="var(--ink)"`: checked and
+ * written like CSS, with only parts of the page itself behind url(). Null when it is not allowed.
+ */
+export declare function sanitizeSvgValue<TContext = Record<string, unknown>>(name: string, value: string, spec: PageSpec<TContext>, context: TContext): string | null;
 //# sourceMappingURL=css.d.ts.map

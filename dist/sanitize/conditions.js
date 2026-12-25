@@ -1,0 +1,210 @@
+import { ABSOLUTE_UNITS, isKnown, valueText } from "./values.js";
+export const not = (c) => (typeof c === "boolean" ? !c : { not: c });
+export function all(...list) {
+    const open = [...new Set(list.flatMap((c) => (typeof c === "object" && "all" in c ? c.all : [c])))].filter((c) => c !== true);
+    return open.includes(false) ? false : open.length > 1 ? { all: open } : (open[0] ?? true);
+}
+export function any(...list) {
+    const open = [...new Set(list.flatMap((c) => (typeof c === "object" && "any" in c ? c.any : [c])))].filter((c) => c !== false);
+    return open.includes(true) ? true : open.length > 1 ? { any: open } : (open[0] ?? false);
+}
+/** Something that can be so and not so, and that the page alone does not tell. */
+export const maybe = (about, now) => ({ about, answers: ["yes", "no"], yes: (a) => a === "yes", ...(now ? { now } : {}) });
+export function holds(c, s) {
+    if (typeof c === "boolean")
+        return c;
+    if ("about" in c)
+        return c.yes(s.get(c.about));
+    if ("not" in c)
+        return !holds(c.not, s);
+    return "all" in c ? c.all.every((x) => holds(x, s)) : c.any.some((x) => holds(x, s));
+}
+/** What is left of a condition once the questions that have an `answer` are gone from it. */
+function given(c, answer) {
+    if (typeof c === "boolean")
+        return c;
+    if ("about" in c) {
+        const a = answer(c);
+        return a === undefined ? c : c.yes(a);
+    }
+    if ("not" in c)
+        return not(given(c.not, answer));
+    return "all" in c ? all(...c.all.map((x) => given(x, answer))) : any(...c.any.map((x) => given(x, answer)));
+}
+/** What is left of a condition while nobody does anything to the page. */
+export const atRest = (c) => given(c, (q) => q.now);
+export function questionsIn(c, into = []) {
+    if (typeof c === "boolean")
+        return into;
+    if ("about" in c)
+        into.push(c);
+    else
+        for (const x of "not" in c ? [c.not] : "all" in c ? c.all : c.any)
+            questionsIn(x, into);
+    return into;
+}
+/** Conditions as text, to see that two of them are the same. A question is the same when it is one object. */
+const ids = new WeakMap();
+let count = 0;
+export function idOf(c) {
+    if (typeof c === "boolean")
+        return String(c);
+    let id = ids.get(c);
+    if (!id)
+        ids.set(c, (id = "about" in c ? String(count++) : "not" in c ? `!${idOf(c.not)}` : "all" in c ? `(${c.all.map(idOf).join("&")})` : `(${c.any.map(idOf).join("|")})`));
+    return id;
+}
+/** What to look at as well as what the page asks about: a phone and a laptop. A box can be narrow and wide too. */
+const USUAL = { width: [360, 1280], height: [640, 900], "aspect-ratio": [0.5, 1.6], resolution: [1, 2] };
+/** Every question in these conditions, with the answers that make a difference to them. How wide the screen is comes first. */
+export function answersTo(conditions) {
+    const asked = new Map([["width", new Set()]]);
+    for (const c of conditions)
+        for (const q of questionsIn(c))
+            asked.set(q.about, (asked.get(q.about) ?? new Set()).add(q));
+    return new Map([...asked].map(([about, questions]) => {
+        const usual = USUAL[about.slice(about.lastIndexOf(" ") + 1)] ?? [];
+        const answers = [...new Set([...usual, ...[...questions].flatMap((q) => q.answers)])];
+        if (typeof answers[0] === "number")
+            answers.sort((a, b) => Number(a) - Number(b));
+        // Answers that make the same rules hold are one situation. Of sizes, the smallest and the largest still differ.
+        const alike = new Map();
+        const kind = (a) => [...questions].map((q) => (q.yes(a) ? 1 : 0)).join("");
+        for (const a of answers)
+            alike.set(kind(a), [...(alike.get(kind(a)) ?? []), a]);
+        const kept = [...alike.values()].flatMap((g) => (typeof g[0] === "number" && g.length > 1 ? [g[0], g[g.length - 1]] : [g[0]]));
+        const now = [...questions].find((q) => q.now !== undefined)?.now;
+        return [about, { answers: kept, ...(now === undefined ? {} : { now: alike.get(kind(now))[0] }) }];
+    }));
+}
+/** The widths to look at for something that has to hold: a phone's and a laptop's where it can, and where it starts and ends. */
+export const widthsWith = (c) => answersTo([c]).get("width").answers.map(Number).filter((width) => given(c, (q) => (q.about === "width" ? width : undefined)) !== false);
+/** A situation with every answer to one more question. A box is not wider than the screen it is on. */
+export const answered = (s, about, answers) => answers.filter((a, i) => i === 0 || !about.endsWith(" width") || Number(a) <= Number(s.get("width"))).map((a) => new Map([...s, [about, a]]));
+/** The questions of a condition under another name, for a box that is measured instead of the screen. */
+export function renamed(c, name) {
+    if (typeof c === "boolean")
+        return c;
+    if ("about" in c)
+        return { ...c, about: name(c.about) };
+    if ("not" in c)
+        return { not: renamed(c.not, name) };
+    return "all" in c ? { all: c.all.map((x) => renamed(x, name)) } : { any: c.any.map((x) => renamed(x, name)) };
+}
+/** Whether a question is about the visitor's screen and what they set it to. */
+export const ofScreen = (about) => /^(?:theme|width|height|aspect-ratio|resolution|orientation|forced-colors|(?:prefers|any)-.+|hover|pointer)$|\s(?:width|height|aspect-ratio|orientation)$/.test(about);
+const SETTINGS = {
+    orientation: ["portrait", "landscape"],
+    "prefers-color-scheme": ["light", "dark"],
+    "prefers-reduced-motion": ["no-preference", "reduce"],
+    "prefers-contrast": ["no-preference", "more", "less", "custom"],
+    "prefers-reduced-transparency": ["no-preference", "reduce"],
+    hover: ["hover", "none"],
+    "any-hover": ["hover", "none"],
+    pointer: ["fine", "coarse", "none"],
+    "any-pointer": ["fine", "coarse", "none"],
+    "forced-colors": ["none", "active"],
+};
+/** What people really have, so a rule for a screen of 19,000 pixels is one for nobody. */
+const REAL = { width: [280, 5120], height: [280, 2880], "aspect-ratio": [0.3, 4], resolution: [0.5, 6] };
+/** A box in a page can be smaller than a screen. */
+const SMALLEST_BOX = 40;
+const listChildren = (node) => (Array.isArray(node?.children) ? node.children : []);
+/** px, dppx or a ratio; null for a value that this does not read. */
+function amount(n) {
+    if (n.type === "Ratio") {
+        const [a, b] = [amount(n.left), amount(n.right ?? { type: "Number", value: "1" })];
+        return a === null || !b ? null : a / b;
+    }
+    const value = Number.parseFloat(String(n.value));
+    if (n.type === "Number")
+        return value;
+    if (n.type !== "Dimension")
+        return null;
+    const unit = String(n.unit).toLowerCase();
+    const per = { ...ABSOLUTE_UNITS, em: 16, rem: 16, dppx: 1, x: 1, dpi: 1 / 96, dpcm: 2.54 / 96 }[unit];
+    return per === undefined ? null : value * per;
+}
+const COMPARE = { "<": (a, b) => a < b, "<=": (a, b) => a <= b, "=": (a, b) => a === b, ">": (a, b) => a > b, ">=": (a, b) => a >= b };
+/** `box`: asked of a container instead of the screen. */
+function size(name, how, value, box) {
+    const axis = { "inline-size": "width", "block-size": "height" }[name] ?? name;
+    const [than, real] = [amount(value), REAL[axis]];
+    if (than === null || !real)
+        return maybe(`${name} ${how} ${valueText(value)}`);
+    const [low, high] = real;
+    const step = axis === "width" || axis === "height" ? 1 : 0.01;
+    const answers = [than - step, than, than + step].map((n) => (step === 1 ? [Math.floor(n), Math.ceil(n)] : [n])).flat();
+    return { about: axis, answers: answers.filter((n) => n >= (box ? SMALLEST_BOX : low) && n <= high), yes: (a) => COMPARE[how](Number(a), than) };
+}
+function feature(n, box) {
+    if (n.type === "FeatureRange") {
+        const [left, middle, right] = [n.left, n.middle, n.right];
+        // `400px <= width` says the same as `width >= 400px`.
+        const turned = (how) => String(how).replace(/[<>]/, (c) => (c === "<" ? ">" : "<"));
+        if (left.type === "Identifier")
+            return size(String(left.name).toLowerCase(), String(n.leftComparison), middle, box);
+        const name = String(middle.name).toLowerCase();
+        return all(size(name, turned(n.leftComparison), left, box), right ? size(name, String(n.rightComparison), right, box) : true);
+    }
+    // Only the site's own styles can ask for more.
+    if (n.type !== "Feature")
+        return maybe(valueText(n));
+    const written = String(n.name).toLowerCase();
+    const name = written.replace(/^(?:min|max)-/, "");
+    const value = n.value;
+    const choices = SETTINGS[name];
+    if (!choices)
+        return value ? size(name, written === name ? "=" : written.startsWith("min") ? ">=" : "<=", value, box) : name in REAL || maybe(name);
+    const wanted = value && String(value.name ?? "").toLowerCase();
+    // With a value that does not exist, neither the test nor its opposite holds.
+    if (value && !choices.includes(wanted))
+        return maybe(`${name}: ${wanted}`);
+    return { about: name, answers: choices, yes: (a) => (wanted ? a === wanted : a !== "none" && a !== "no-preference") };
+}
+/** `not a`, `a and b` or `a or b`, with brackets around more of the same. */
+function combined(cond, read) {
+    const parts = [];
+    let [negated, either] = [false, false];
+    for (const n of listChildren(cond)) {
+        const word = n.type === "Identifier" ? String(n.name).toLowerCase() : "";
+        if (word === "not")
+            negated = true;
+        else if (word)
+            either ||= word === "or";
+        else {
+            const c = n.type === "Condition" ? combined(n, read) : read(n);
+            parts.push(negated ? not(c) : c);
+            negated = false;
+        }
+    }
+    return either ? any(...parts) : all(...parts);
+}
+export function mediaCondition(prelude) {
+    const queries = listChildren(listChildren(prelude)[0]);
+    if (queries.length === 0)
+        return maybe(prelude ? valueText(prelude) : "");
+    return any(...queries.map((query) => {
+        const type = String(query.mediaType ?? "all").toLowerCase();
+        const cond = query.condition;
+        const c = all(type === "all" || type === "screen", cond ? combined(cond, (n) => feature(n, false)) : true);
+        return String(query.modifier ?? "").toLowerCase() === "not" ? not(c) : c;
+    }));
+}
+/** Asked of the nearest container with this name, or of the nearest one at all. */
+export function containerCondition(prelude) {
+    const parts = listChildren(prelude);
+    const named = parts[0]?.type === "Identifier" ? String(parts[0].name) : undefined;
+    const asked = parts.find((p) => p.type === "Condition");
+    return { ...(named ? { name: named } : {}), when: asked ? combined(asked, (n) => feature(n, true)) : maybe(prelude ? valueText(prelude) : "") };
+}
+/** Whether the browser is one that takes the values which some browsers still drop. */
+export const RECENT = maybe("a recent browser");
+export function supportsCondition(prelude) {
+    const asked = listChildren(prelude).find((p) => p.type === "Condition");
+    return asked ? combined(asked, (n) => {
+        const { property, value } = (n.declaration ?? {});
+        return value && isKnown(String(property).toLowerCase(), valueText(value)) === true ? true : RECENT;
+    }) : RECENT;
+}
+//# sourceMappingURL=conditions.js.map

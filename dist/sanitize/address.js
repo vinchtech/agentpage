@@ -1,0 +1,28 @@
+/** A site that cannot exist: an address that still leads here has not left the page's own site. */
+export const OWN_SITE = "https://this-site.invalid";
+/** Null when a browser can do nothing with it. */
+export function readAddress(written) {
+    const full = URL.canParse(written);
+    if (!full && !URL.canParse(written, OWN_SITE))
+        return null;
+    const url = full ? new URL(written) : new URL(written, OWN_SITE);
+    return { url, full, outside: full || url.origin !== OWN_SITE };
+}
+export const isWeb = (url) => url.protocol === "https:" || url.protocol === "http:";
+export const isUnsafeScheme = (url) => /^(?:javascript|vbscript|data):$/.test(url.protocol);
+/** Reads the same for a person, a browser and a simple rule: no backslash, and no character that a browser skips. */
+// eslint-disable-next-line no-control-regex
+const PLAIN = /^https?:\/\/[^/\\\s][^\\\u0000-\u001f]*$/i;
+/**
+ * The address to put to the site's own rule: as the author wrote it, or as the browser reads it when the two differ. A
+ * rule that only looks for `/` or `https://` at the start then never takes another site for a path of its own.
+ */
+export function addressForRule(written) {
+    const read = readAddress(written);
+    return read?.outside && isWeb(read.url) && !PLAIN.test(written.trim()) ? read.url.href : written;
+}
+/** Ask the site's rule for a kind of file about one address. */
+export function judgeMedia(rule, written, ctx) {
+    return rule.validateSrc(addressForRule(written), ctx);
+}
+//# sourceMappingURL=address.js.map

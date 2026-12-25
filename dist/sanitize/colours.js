@@ -1,4 +1,5 @@
 // Reads CSS colours and compares them the way WCAG does.
+import { decode, mix, NAMED, SPACES, toSrgb } from "./colour-spaces.js";
 const NAMES = new Map(`
   aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4 black:000000 blanchedalmond:ffebcd
   blue:0000ff blueviolet:8a2be2 brown:a52a2a burlywood:deb887 cadetblue:5f9ea0 chartreuse:7fff00 chocolate:d2691e coral:ff7f50 cornflowerblue:6495ed
@@ -29,60 +30,94 @@ const degrees = (s) => {
     const n = amount(s, 360);
     return s?.endsWith("turn") ? n * 360 : s?.endsWith("grad") ? n * 0.9 : s?.endsWith("rad") ? (n * 180) / Math.PI : n;
 };
-const encode = (n) => clamp(n <= 0.0031308 ? 12.92 * n : 1.055 * n ** (1 / 2.4) - 0.055);
-const decode = (n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
 function fromHex(hex) {
     const full = hex.length <= 4 ? [...hex].map((c) => c + c).join("") : hex;
     const at = (i) => Number.parseInt(full.slice(i, i + 2), 16) / 255;
     return { r: at(0), g: at(2), b: at(4), a: full.length === 8 ? at(6) : 1 };
 }
-function fromOklab(l, a, b, alpha) {
-    const x = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-    const y = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-    const z = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-    return {
-        r: encode(4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z),
-        g: encode(-1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z),
-        b: encode(-0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z),
-        a: alpha,
-    };
+/** What stands between the commas that are not in a function of their own. */
+function listed(text) {
+    const out = [""];
+    let depth = 0;
+    for (const c of text) {
+        depth += c === "(" ? 1 : c === ")" ? -1 : 0;
+        if (c === "," && depth === 0)
+            out.push("");
+        else
+            out[out.length - 1] += c;
+    }
+    return out.map((s) => s.trim());
 }
-/** The colour this text is, or null for one that cannot be worked out here, such as color-mix() or currentcolor. */
-export function parseColour(text) {
+/** light-dark() filled in for a visitor with dark or with light colours. */
+export function lightDark(text, dark) {
+    const from = text.toLowerCase().indexOf("light-dark(");
+    if (from < 0)
+        return text;
+    let [to, depth] = [from + 11, 1];
+    for (; to < text.length && depth > 0; to++)
+        depth += text[to] === "(" ? 1 : text[to] === ")" ? -1 : 0;
+    return depth ? text : lightDark(text.slice(0, from) + (listed(text.slice(from + 11, to - 1))[dark ? 1 : 0] ?? "") + text.slice(to), dark);
+}
+function mixed(text, inside) {
+    const parts = listed(text);
+    const how = /^in\s+([\w-]+)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/.exec(parts[0]);
+    if (how)
+        parts.shift();
+    const space = how?.[1] ?? "oklab";
+    // A part that is `none` takes the other colour's, which is not known any more once it is read.
+    if (parts.length !== 2 || !SPACES.has(space) || /\bnone\b/.test(text))
+        return null;
+    const read = parts.map((part) => {
+        const share = /^(\d*\.?\d+)%\s*|\s*(?<=[\s)])(\d*\.?\d+)%$/.exec(part);
+        return { colour: parseColour(share ? part.replace(share[0], "") : part, inside + 1), share: share ? Number(share[1] ?? share[2]) / 100 : undefined };
+    });
+    const [a, b] = read;
+    const first = a.share ?? 1 - (b.share ?? 0.5);
+    const second = b.share ?? 1 - first;
+    const sum = first + second;
+    if (!a.colour || !b.colour || first > 1 || second > 1 || sum <= 0)
+        return null;
+    const { v, alpha } = mix(space, { v: [a.colour.r, a.colour.g, a.colour.b], alpha: a.colour.a }, { v: [b.colour.r, b.colour.g, b.colour.b], alpha: b.colour.a }, second / sum, how?.[2] ?? "shorter");
+    return { r: v[0], g: v[1], b: v[2], a: alpha * Math.min(1, sum) };
+}
+/** The colour this text is, or null for one that cannot be worked out here, such as currentcolor or one from calc(). */
+export function parseColour(text, inside = 0) {
     const value = text.trim().toLowerCase();
     if (value === "transparent")
         return { r: 0, g: 0, b: 0, a: 0 };
     const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(value)?.[1] ?? NAMES.get(value);
     if (hex)
         return fromHex(hex);
-    const call = /^(rgba?|hsla?|oklch|oklab)\(([^()]*)\)$/.exec(value);
+    if (inside < 8 && value.startsWith("color-mix(") && value.endsWith(")"))
+        return mixed(value.slice(10, -1), inside);
+    const call = /^(rgba?|hsla?|hwb|oklch|oklab|lch|lab|color)\(([^()]*)\)$/.exec(value);
     if (!call)
         return null;
+    let [, name, inner] = call;
+    if (name === "color") {
+        const named = /^\s*([a-z][\w-]*)\s+/.exec(inner);
+        if (!named || !NAMED.has(named[1]))
+            return null;
+        name = named[1];
+        inner = inner.slice(named[0].length);
+    }
     // Written short there may be no space between two of them, as in 80%.05.
     const NUMBER = /none|[+-]?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?(?:%|deg|turn|rad|grad)?/g;
-    const args = call[2].match(NUMBER) ?? [];
-    if (args.length < 3 || args.length > 4 || call[2].replace(NUMBER, "").replace(/[\s,/]/g, ""))
+    const args = inner.match(NUMBER) ?? [];
+    if (args.length < 3 || args.length > 4 || inner.replace(NUMBER, "").replace(/[\s,/]/g, ""))
         return null;
     const [x, y, z] = args;
     const a = args[3] === undefined ? 1 : clamp(amount(args[3], 1));
-    if (call[1].startsWith("rgb"))
+    if (name.startsWith("rgb"))
         return { r: clamp(amount(x, 255) / 255), g: clamp(amount(y, 255) / 255), b: clamp(amount(z, 255) / 255), a };
-    if (call[1].startsWith("hsl")) {
-        const h = ((degrees(x) % 360) + 360) % 360;
-        const s = clamp(amount(y, 100) / 100);
-        const l = clamp(amount(z, 100) / 100);
-        const at = (n) => {
-            const k = (n + h / 30) % 12;
-            return clamp(l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
-        };
-        return { r: at(0), g: at(8), b: at(4), a };
-    }
-    const l = clamp(amount(x, 1));
-    if (call[1] === "oklab")
-        return fromOklab(l, amount(y, 0.4), amount(z, 0.4), a);
-    const chroma = amount(y, 0.4);
-    const angle = (degrees(z) * Math.PI) / 180;
-    return fromOklab(l, chroma * Math.cos(angle), chroma * Math.sin(angle), a);
+    const share = (s) => clamp(amount(s, 100) / 100);
+    const light = name.startsWith("ok") ? 1 : 100;
+    const v = name.startsWith("hsl") || name === "hwb" ? [degrees(x), share(y), share(z)]
+        : NAMED.has(name) ? [amount(x, 1), amount(y, 1), amount(z, 1)]
+            : name.endsWith("lab") ? [clamp(amount(x, light) / light) * light, amount(y, light === 1 ? 0.4 : 125), amount(z, light === 1 ? 0.4 : 125)]
+                : [clamp(amount(x, light) / light) * light, Math.max(0, amount(y, light === 1 ? 0.4 : 150)), degrees(z)];
+    const [r, g, b] = toSrgb(name === "hsla" ? "hsl" : name, v);
+    return { r, g, b, a };
 }
 /** `top` drawn over an opaque `under`. */
 export function over(top, under) {

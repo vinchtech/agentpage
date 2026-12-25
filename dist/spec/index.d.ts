@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { type BehaviourBundle } from "../behaviours/manifest.js";
+import { type BehaviourBundle, type BehaviourContract, type BehaviourValueKind } from "../behaviours/manifest.js";
 export type IsolationMode = "shadow-dom" | "scoped-css";
 export type Cardinality = {
     min?: number;
@@ -19,6 +19,9 @@ export interface SlotDef<TContext = Record<string, unknown>> {
      * stand inside a `hidden` element or the folded part of a closed `<details>`. `renderPage` with
      * `skipCardinalityChecks: false` (as preview and publish do) also refuses CSS that hides an element around it.
      * With `resolveSlots` it checks the HTML you draw in it too, against rules such as `a { visibility: hidden }`.
+     * What you draw also stands above what is around it: its outermost elements get `data-ap-part`, and with that
+     * `position: relative; z-index: 1`. Your own CSS wins from that. How large things are only a browser knows: see `lookAtPage`
+     * in the adapter.
      */
     protected?: boolean;
     /** Classes the host draws in this slot, with or without a dot. CSS may not hide them, nor those in `styleHooks`. */
@@ -67,10 +70,12 @@ export type LinkResolution = {
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
     policy: "https-and-anchors" | "allowlist";
     /**
-     * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above.
-     * Use it for what only your app knows: which addresses are the same place, a cap of its own, an attribute to
-     * write. `href` is what the author wrote. Unsafe schemes never get here, and the answer is checked too. A link
-     * resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
+     * The host's own rule for links, asked about every http(s), `#anchor` and root-relative link before the policy above,
+     * and about the address a share button shares. Use it for what only your app knows: which addresses are the same
+     * place, a cap of its own, an attribute to write. It is asked once for each link, in their order, each time a page is
+     * checked or drawn: keep a count in the context of that one time. `href` is what the author wrote, or the full address
+     * when a browser reads something else in it (`https:/x.nl`, `/\x.nl`). Unsafe schemes never get here, and the answer is
+     * checked too. A link resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
      */
     resolve?: (href: string, ctx: TContext) => LinkResolution;
     /** Your own link rules in plain words, for the design guide: what `resolve` refuses or changes. */
@@ -172,7 +177,8 @@ export interface ScenesConfig<TContext = Record<string, unknown>> {
     /** Rule for models, environment maps and other data files (.glb, .hdr, .json). Images, audio and video follow `media`. */
     files?: MediaAssetRule<TContext>;
 }
-export interface CustomBehaviourDef {
+/** With `holds` and `replaces` the checks know what your own behaviour shows, opens or takes away. */
+export interface CustomBehaviourDef extends BehaviourContract {
     name: string;
     childAttrs?: readonly string[];
     labelAttrs?: readonly string[];
@@ -194,7 +200,7 @@ export interface CssConfig<TContext = Record<string, unknown>> {
     /**
      * Allow quoted text in `content` (default false). When false, `content` takes only none/normal, the quote
      * keywords, an empty string and one counter()/counters() in a digit or bullet style, so a page can never draw
-     * text (a fake badge, say) from CSS.
+     * text (a fake badge, say) from CSS. Text that CSS draws is not in the page's `text` for review.
      */
     contentStrings?: boolean;
     /** Functions refused on top of the built-in allowlist, e.g. ["attr", "env"]. */
@@ -224,6 +230,7 @@ export interface HtmlConfig {
     maxBytes?: number;
     maxElements?: number;
     maxDepth?: number;
+    /** How much of the page's text goes into `searchText` (default 20,000 characters). `text`, for review, is always whole. */
     maxText?: number;
     maxAttributeLength?: number;
     maxPathLength?: number;
@@ -273,6 +280,10 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
     readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
     readonly allowedChildAttrs: ReadonlySet<string>;
     readonly allowedLabelAttrs: ReadonlySet<string>;
+    /** The child attributes that hold words or an address (`holds` of the enabled behaviours). */
+    readonly childValues: ReadonlyMap<string, BehaviourValueKind>;
+    /** The child attributes on parts that an enabled behaviour fills itself (`replaces`). */
+    readonly replacedParts: ReadonlySet<string>;
     readonly head: boolean;
     readonly slotTag: string;
     readonly iconTag: string;
@@ -298,6 +309,12 @@ export declare function resolveSlotCardinality<TContext>(slot: SlotDef<TContext>
 export declare function slotClasses<TContext>(slot: SlotDef<TContext>): string[];
 /** Whether this slot may only stand inside a template slot, for the given page. */
 export declare function slotNeedsItem<TContext>(slot: SlotDef<TContext>, ctx: TContext): boolean;
+/** What a behaviour holds and replaces, whether it is built in or the site's own. */
+export declare function behaviourContract(spec: {
+    customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
+}, name: string): BehaviourContract;
+/** Whether the site takes files of this kind at all. */
+export declare function takesKind<TContext>({ audio, video }: MediaConfig<TContext>, kind: BehaviourValueKind): boolean;
 /** Check whether a font family is allowed by the spec's font configuration. */
 export declare function isFontAllowed<TContext>(spec: PageSpec<TContext>, rawFamily: string): boolean;
 /** Build a normalized, immutable `PageSpec` shared by sanitization, rendering, behaviours, and MCP guides. */

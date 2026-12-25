@@ -23,6 +23,8 @@ export const DesignEditsSchema = z.object({
     fields: z.record(z.string(), z.unknown()).optional().describe("Partial field updates merged shallowly into the draft fields (null deletes a field)."),
     head: PageHeadEditSchema.optional().describe("Partial update of the title, description, sharing image and language (null deletes one)."),
 });
+/** Far over what any page may hold: one short edit with replaceAll must not fill the memory before the page is checked. */
+const MAX_RESULT_CHARS = 1_000_000;
 const ENOUGH = 12;
 const quote = (s) => JSON.stringify(s.length > 60 ? `${s.slice(0, 60)}…` : s);
 /** Where the text to replace stops being the same as the source, so that it can be corrected without reading everything again. */
@@ -84,6 +86,9 @@ function applyTextEdits(source, edits, pathPrefix, label, errors) {
             }
         }
     }
+    const length = spans.reduce((n, s) => n + s.replacement.length - (s.end - s.start), source.length);
+    if (length > MAX_RESULT_CHARS)
+        errors[pathPrefix] = `The ${label} would become ${length} characters long. Replace a longer target, or fewer places.`;
     // Only skip splicing if any error occurred for this field (still return original source).
     if (Object.keys(errors).some((k) => k === pathPrefix || k.startsWith(`${pathPrefix}.`))) {
         return source;

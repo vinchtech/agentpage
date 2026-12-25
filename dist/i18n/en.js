@@ -57,12 +57,14 @@ export const EN_MESSAGES = {
     "slot-too-many": "Slot \"{name}\" may appear at most {max} time(s) (currently {count}).",
     "slot-attr-unknown": "Slot \"{name}\" has no attribute \"{attr}\"; it was left out.",
     "slot-in-template": "Slot \"{name}\" is not allowed inside a repeated template; place it outside.",
+    "slot-misplaced": "Slot \"{name}\" cannot stand inside a <{outer}>: the browser ends the <{outer}> as soon as this slot begins, and what follows falls out of the page. Put the slot next to the <{outer}>.",
     "slot-needs-item": "Slot \"{name}\" shows part of one item; place it inside a list template (or on a page about one item).",
     "slot-twice": "Slot \"{name}\" appears more than once; only the first counts.",
     // Behaviours
     "behaviour-unknown": "Unknown behaviour \"{attr}\".{suggestion}",
     "behaviour-disabled": "Behaviour \"{name}\" is not enabled for this page.",
     "behaviour-value-invalid": "The value of \"{attr}\" is not allowed.",
+    "behaviour-value-address": "\"{attr}\" takes no address. Use a link or an image for it.",
     "behaviour-limit": "Too many behaviour attributes (maximum {max}).",
     // 3D scenes
     "scene-not-enabled": "3D scenes are not available on this page: {found} was refused.",
@@ -146,10 +148,14 @@ export const EN_MESSAGES = {
     "markdown-contact": "Markdown line {line}: email and phone links are not part of a page, not in the markdown either. {hint}",
     "data-attribute-dropped": "{attr} does nothing and was left out. Behaviours use data-{prefix}-….",
     "content-not-allowed": "This content value is not allowed.",
+    "counter-value": "\"{prop}\" takes names and whole numbers from -{max} to {max}. Write any other number in the HTML, as text or with start on <ol> or value on <li>.",
     // Protected slot anti-hiding
     "protected-slot-hidden": "Cannot hide protected slot with {reason}.",
-    "protected-slot-covered": "{layer} lies over a protected slot{where}. Put it behind the content with z-index: -1, make it smaller, or give the slot's container position: relative and a higher z-index. A see-through decoration may stay on top with pointer-events: none.",
+    "protected-slot-replaced": "{attr} would take the place of a protected slot. Put the slot outside that element.",
+    "protected-slot-covered": "{layer} lies over a protected slot{where}. A slot has z-index: 1 of its own: leave that as it is, and give the layer a lower one or make it smaller. If the slot stands in a box that is drawn as one piece (opacity, transform, filter, position: sticky or a z-index), lift that box instead. A see-through decoration may stay on top with pointer-events: none.",
+    "protected-slot-unseen": "In a browser {widths} pixels wide, visitors cannot see or press protected slot \"{name}\": {why}. Look at the page at that width. Move or shrink what covers the slot, or give it a z-index of 0, and keep the slot inside the boxes around it.",
     "protected-slot-disabled": "Cannot disable pointer interaction on protected slot.",
+    "protected-slot-conditions": "Cannot tell whether the protected slot always shows: it depends on too many things at once. Use fewer @media, @supports, attribute and state rules and fewer values per variable on it and on what is around it, and fewer moved or layered blocks on the page.",
     "protected-slot-var": "var() is not allowed in \"{prop}\" on a protected slot.",
     // Broken or unfinished HTML
     "html-broken-tag": "{what}, so what follows is read as part of it.",
@@ -157,6 +163,7 @@ export const EN_MESSAGES = {
     "html-unclosed": "<{tag}> is not closed before {by}. Add </{tag}> where it should end.",
     "html-block-in-p": "A <p> cannot hold a <{tag}>: the browser ends the paragraph first, so its styles stop here. Use a <div> instead of the <p>.",
     "html-nested": "<{tag}> cannot stand inside <{outer}>: browsers move it out or cannot tell which one was clicked. Put them next to each other.",
+    "html-copied": "Browsers copy text tags such as <b>, <i> and <a> that are still open into every block after them, which makes far more elements here than you wrote. Close each one before the next block starts.",
     "html-table-part": "<{tag}> only works inside a <table>; browsers leave the tag out here.",
     "html-moved-from-table": "{found} stands directly in <{parent}>, so the browser moves it above the table. Put it in a <td>.",
     "attr-twice": "<{tag}> has two {attr} attributes; browsers use only the first. Put both values in one.",
@@ -167,7 +174,8 @@ export const EN_MESSAGES = {
     // Readable and usable for everyone
     "name-missing": "<{tag}> has no name, so a screen reader cannot say what it does. Add text, an aria-label, or an alt or label on the picture in it.",
     "heading-skipped": "<{tag}> follows <{before}> in line {line} and skips a level. Use <{use}> and set its size in the CSS.",
-    "contrast-low": "The text in {element} is hard to read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.",
+    "contrast-low": "The text in {element} is hard to read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.{because}",
+    "contrast-unreadable": "The text in {element} cannot be read{where}: {text} on {background} has a contrast of {ratio}, and it needs {needed}. {use} would be enough.{because} A link or button with a contrast below 2 is refused.",
     "text-tiny": "The text in {element} is {size}px. Make it at least 12px.",
     "focus-invisible": "Line {line} of the CSS takes the outline away, so people who use a keyboard cannot see that {element} has the focus. Add a :focus-visible rule with a clear outline.",
     "wider-than-phone": "{element} does not fit on a phone: {what}. What sticks out is cut off or makes the page scroll sideways. {fix}",

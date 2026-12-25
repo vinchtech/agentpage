@@ -46,44 +46,45 @@ export const reveal = (el, raw, ctx) => {
         entrance?.cancel();
     });
 };
+/** 1,234.56 and 1.234,56: groups of three. Any other comma or point is the decimal sign: 12,50 and 4.8. */
+const GROUPED_RE = /^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,](\d+))?$/;
+const PLAIN_RE = /^\d+(?:([.,])(\d+))?$/;
+/** Counts in the notation the author wrote, and ends on exactly what they wrote. */
 export const countUp = (el, _raw, ctx) => {
-    const full = (el.textContent ?? "").trim();
-    const match = /^([^0-9-]*)(-?[\d,]+(?:\.\d+)?)(.*)$/.exec(full);
-    if (!match)
+    const [, before = "", number = "", after = ""] = /^(\D*)([\d.,]*\d)(.*)$/s.exec(el.textContent ?? "") ?? [];
+    const grouped = GROUPED_RE.exec(number);
+    const read = grouped ?? PLAIN_RE.exec(number);
+    if (!read || ctx.reducedMotion() || typeof requestAnimationFrame === "undefined")
         return;
-    const prefix = match[1];
-    const numStr = match[2];
-    const suffix = match[3];
-    const target = Number.parseFloat(numStr.replace(/,/g, ""));
-    if (!Number.isFinite(target))
-        return;
-    const decimals = (numStr.split(".")[1] ?? "").length;
-    const useCommas = numStr.includes(",");
+    const group = grouped ? grouped[1] : "";
+    const decimals = read[2]?.length ?? 0;
+    const sign = number.at(-1 - decimals);
+    const target = Number((group ? number.replaceAll(group, "") : number).replace(",", "."));
     const fmt = (n) => {
-        const fixed = n.toFixed(decimals);
-        if (!useCommas)
-            return `${prefix}${fixed}${suffix}`;
-        const [intPart, decPart] = fixed.split(".");
-        const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-        return `${prefix}${decPart ? `${withCommas}.${decPart}` : withCommas}${suffix}`;
+        const [whole, rest] = n.toFixed(decimals).split(".");
+        return `${before}${group ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, group) : whole}${rest ? sign + rest : ""}${after}`;
     };
-    if (ctx.reducedMotion() || typeof requestAnimationFrame === "undefined") {
-        el.textContent = fmt(target);
-        return;
-    }
+    const written = Array.from(el.childNodes);
+    const restore = () => el.replaceChildren(...written);
     let raf = 0;
     const run = () => {
         const start = performance.now();
         const duration = 900;
         const step = (now) => {
             const p = clamp01((now - start) / duration);
-            const eased = 1 - Math.pow(1 - p, 3);
-            el.textContent = fmt(target * eased);
-            if (p < 1)
-                raf = requestAnimationFrame(step);
+            if (p === 1)
+                return restore();
+            el.textContent = fmt(target * (1 - Math.pow(1 - p, 3)));
+            raf = requestAnimationFrame(step);
         };
         raf = requestAnimationFrame(step);
     };
+    ctx.addCleanup(() => {
+        if (!raf)
+            return;
+        cancelAnimationFrame(raf);
+        restore();
+    });
     if (typeof IntersectionObserver !== "undefined") {
         const io = new IntersectionObserver((entries) => {
             if (entries.some((e) => e.isIntersecting)) {
@@ -92,19 +93,10 @@ export const countUp = (el, _raw, ctx) => {
             }
         });
         io.observe(el);
-        ctx.addCleanup(() => {
-            io.disconnect();
-            if (raf)
-                cancelAnimationFrame(raf);
-        });
+        ctx.addCleanup(() => io.disconnect());
     }
-    else {
+    else
         run();
-        ctx.addCleanup(() => {
-            if (raf)
-                cancelAnimationFrame(raf);
-        });
-    }
 };
 export const marquee = (el, raw, ctx) => {
     if (ctx.reducedMotion())

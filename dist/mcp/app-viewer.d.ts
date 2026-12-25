@@ -1,6 +1,6 @@
 import { type RenderPageResult } from "../render/index.js";
 import type { PageSpec } from "../spec/index.js";
-import type { DesignFields, DesignHostAdapter, DesignMcpTool } from "./tools.js";
+import { type DesignFields, type DesignHostAdapter, type DesignMcpTool } from "./tools.js";
 export declare const MCP_APP_MIME = "text/html;profile=mcp-app";
 export declare const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
 export declare const DEFAULT_VIEW_TOOL_NAME = "render_design_view";
@@ -40,9 +40,11 @@ export interface ViewerPayload {
     /** Root element HTML (`<div class="<rootClass>">…</div>`), already sanitized. */
     bodyHtml: string;
     bundles: string[];
+    /** The site's own behaviour prefix, when it has one: the bundles find the page's attributes by it. */
+    prefix?: string;
 }
 /** Convert a render result into a viewer payload. */
-export declare function viewerPayloadFromRender<TContext>(spec: PageSpec<TContext>, rendered: RenderPageResult, extra: Omit<ViewerPayload, "status" | "css" | "bodyHtml" | "bundles">): ViewerPayload;
+export declare function viewerPayloadFromRender<TContext>(spec: PageSpec<TContext>, rendered: RenderPageResult, extra: Omit<ViewerPayload, "status" | "css" | "bodyHtml" | "bundles" | "prefix">): ViewerPayload;
 export interface DesignViewToolOptions {
     name?: string;
     targetField?: string;

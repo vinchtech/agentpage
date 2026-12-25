@@ -1,0 +1,155 @@
+// What transforms and clips do to a box: where it goes, how small it gets and how much of it is left.
+import { inBrackets, listed, measure, pieces } from "./values.js";
+export const UNMOVED = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const rows = [0, 1, 2, 3];
+export const times = (a, b) => rows.flatMap((r) => rows.map((c) => rows.reduce((sum, i) => sum + a[r * 4 + i] * b[i * 4 + c], 0)));
+const moved = (x, y, z = 0) => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
+const sized = (x, y, z = 1) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
+const slanted = (x, y) => { const [a, b] = [x, y].map((d) => Math.tan((d * Math.PI) / 180)); return [1, a, 0, 0, b, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; };
+export const seenFrom = (distance) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1 / Math.max(1, distance), 1];
+function turned(x, y, z, degrees) {
+    const long = Math.hypot(x, y, z);
+    if (long === 0)
+        return UNMOVED;
+    const [a, b, c] = [x / long, y / long, z / long];
+    const [sin, cos] = [Math.sin((degrees * Math.PI) / 180), Math.cos((degrees * Math.PI) / 180)];
+    const k = 1 - cos;
+    return [a * a * k + cos, a * b * k - c * sin, a * c * k + b * sin, 0, b * a * k + c * sin, b * b * k + cos, b * c * k - a * sin, 0, c * a * k - b * sin, c * b * k + a * sin, c * c * k + cos, 0, 0, 0, 0, 1];
+}
+/** What the four properties together do to a box of this size, seen from its middle. */
+export function transformed(get, width, height, scale) {
+    const number = (text, whole = 1) => (text === undefined ? null : measure(text, { ...scale, whole }));
+    const across = (t) => number(t, width) ?? 0;
+    const down = (t) => number(t, height) ?? 0;
+    const step = (call) => {
+        const name = call.slice(0, call.indexOf("(")).toLowerCase();
+        const list = listed(inBrackets(call));
+        const n = (i, other = 0) => number(list[i]) ?? other;
+        switch (name) {
+            case "translate":
+            case "translate3d": return moved(across(list[0]), down(list[1]), n(2));
+            case "translatex": return moved(across(list[0]), 0);
+            case "translatey": return moved(0, down(list[0]));
+            case "translatez": return moved(0, 0, n(0));
+            case "scale": return sized(n(0, 1), n(1, n(0, 1)));
+            case "scale3d": return sized(n(0, 1), n(1, 1), n(2, 1));
+            case "scalex": return sized(n(0, 1), 1);
+            case "scaley": return sized(1, n(0, 1));
+            case "scalez": return sized(1, 1, n(0, 1));
+            case "rotate":
+            case "rotatez": return turned(0, 0, 1, n(0));
+            case "rotatex": return turned(1, 0, 0, n(0));
+            case "rotatey": return turned(0, 1, 0, n(0));
+            case "rotate3d": return turned(n(0), n(1), n(2), n(3));
+            case "skew": return slanted(n(0), n(1));
+            case "skewx": return slanted(n(0), 0);
+            case "skewy": return slanted(0, n(0));
+            case "perspective": return number(list[0]) === null ? UNMOVED : seenFrom(n(0));
+            // These two are written column by column.
+            case "matrix": return [n(0), n(2), 0, n(4), n(1), n(3), 0, n(5), 0, 0, 1, 0, 0, 0, 0, 1];
+            case "matrix3d": return rows.flatMap((r) => rows.map((c) => n(c * 4 + r)));
+            default: return UNMOVED;
+        }
+    };
+    let all = UNMOVED;
+    const move = pieces(get("translate") ?? "");
+    all = times(all, moved(across(move[0]), down(move[1]), number(move[2]) ?? 0));
+    const turn = pieces(get("rotate") ?? "");
+    const angle = turn.find((t) => /[a-z]$|\)$/i.test(t) && number(t) !== null);
+    if (angle) {
+        const axis = ["x", "y", "z"].map((a) => (turn.some((t) => t.toLowerCase() === a) ? 1 : 0));
+        const along = turn.filter((t) => t !== angle).map((t) => number(t) ?? Number.NaN);
+        all = times(all, along.length === 3 && !along.some(Number.isNaN) ? turned(along[0], along[1], along[2], number(angle)) : axis.some(Boolean) ? turned(axis[0], axis[1], axis[2], number(angle)) : turned(0, 0, 1, number(angle)));
+    }
+    const size = pieces(get("scale") ?? "").map((t) => number(t));
+    if (typeof size[0] === "number")
+        all = times(all, sized(size[0], size[1] ?? size[0], size[2] ?? 1));
+    for (const call of pieces(get("transform") ?? ""))
+        if (call.endsWith(")"))
+            all = times(all, step(call));
+    const origin = pieces(get("transform-origin") ?? "");
+    if (origin.length === 0)
+        return all;
+    const [x, y] = place(origin, width, height, scale);
+    return times(times(moved(x - width / 2, y - height / 2), all), moved(width / 2 - x, height / 2 - y));
+}
+/** Where the middle of a box ends up, its size on the narrowest side against before, and whether it shows its back. */
+export function seen(m) {
+    const near = m[15];
+    // Behind the eye of whoever looks at it.
+    if (near <= 0.01)
+        return { x: 0, y: 0, size: 0, back: false };
+    const [a, b, c, d] = [m[0] / near, m[1] / near, m[4] / near, m[5] / near];
+    const [sum, area] = [a * a + b * b + c * c + d * d, Math.abs(a * d - b * c)];
+    const longest = Math.sqrt((sum + Math.sqrt(Math.max(0, sum * sum - 4 * area * area))) / 2);
+    const deep = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]);
+    return { x: m[3] / near, y: m[7] / near, size: longest === 0 ? 0 : area / longest, back: (a * d - b * c) * deep < 0 };
+}
+/** A position such as `left 20px bottom`, `50% 10%` or `center`, from the top left corner. */
+function place(written, width, height, scale) {
+    const at = [undefined, undefined];
+    const rest = [];
+    const length = (t, whole) => measure(t, { ...scale, whole }) ?? whole / 2;
+    written.forEach((t, i) => {
+        const side = { left: [0, 0], right: [0, 1], top: [1, 0], bottom: [1, 1] }[t.toLowerCase()];
+        if (!side)
+            return void (written.length > 2 && /^(?:left|right|top|bottom)$/i.test(written[i - 1] ?? "") ? undefined : rest.push(t));
+        const whole = side[0] ? height : width;
+        const next = written.length > 2 ? written[i + 1] : undefined;
+        const off = next !== undefined && !/^[a-z]+$/i.test(next) ? length(next, whole) : 0;
+        at[side[0]] = side[1] ? whole - off : off;
+    });
+    for (const t of rest) {
+        const axis = at[0] === undefined ? 0 : at[1] === undefined ? 1 : -1;
+        if (axis >= 0)
+            at[axis] = length(t, axis ? height : width);
+    }
+    return [at[0] ?? width / 2, at[1] ?? height / 2];
+}
+/** How much of a box this clip-path leaves, from 0 to 1. What an SVG shape leaves is not known, so that counts as nothing. */
+export function shareLeft(clip, width, height, scale) {
+    const shape = pieces(clip).find((t) => t.endsWith(")"));
+    if (!shape)
+        return 1;
+    const name = shape.slice(0, shape.indexOf("(")).toLowerCase();
+    const inner = inBrackets(shape);
+    const x = (t) => (t === undefined ? 0 : (measure(t, { ...scale, whole: width }) ?? 0));
+    const y = (t) => (t === undefined ? 0 : (measure(t, { ...scale, whole: height }) ?? 0));
+    let holds;
+    if (name === "inset") {
+        const [top = "0", right = top, bottom = top, left = right] = pieces(inner.split(/\bround\b/i)[0]);
+        holds = (px, py) => px >= x(left) && px <= width - x(right) && py >= y(top) && py <= height - y(bottom);
+    }
+    else if (name === "circle" || name === "ellipse") {
+        const [sizes = "", at] = inner.split(/\bat\b/i);
+        const [cx, cy] = place(at ? pieces(at) : [], width, height, scale);
+        const ends = { x: [Math.abs(cx), Math.abs(width - cx)], y: [Math.abs(cy), Math.abs(height - cy)] };
+        const far = (t, whole, own) => (/^farthest/i.test(t ?? "") ? Math.max(...own) : t === undefined || /^closest/i.test(t) ? Math.min(...own) : (measure(t, { ...scale, whole }) ?? 0));
+        const [first, second] = pieces(sizes);
+        const [rx, ry] = name === "circle"
+            ? Array.from({ length: 2 }, () => far(first, Math.hypot(width, height) / Math.SQRT2, [...ends.x, ...ends.y]))
+            : [far(first, width, ends.x), far(second, height, ends.y)];
+        holds = (px, py) => rx > 0 && ry > 0 && ((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2 <= 1;
+    }
+    else if (name === "polygon") {
+        const points = listed(inner).filter((t) => !/^(?:nonzero|evenodd)$/i.test(t)).map((t) => pieces(t)).map(([a, b]) => [x(a), y(b)]);
+        holds = (px, py) => {
+            let inside = false;
+            for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+                const [[ax, ay], [bx, by]] = [points[i], points[j]];
+                if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax)
+                    inside = !inside;
+            }
+            return inside;
+        };
+    }
+    else
+        return 0;
+    const STEPS = 12;
+    let left = 0;
+    for (let i = 0; i < STEPS * STEPS; i++)
+        if (holds((((i % STEPS) + 0.5) / STEPS) * width, ((Math.floor(i / STEPS) + 0.5) / STEPS) * height))
+            left++;
+    return left / (STEPS * STEPS);
+}
+//# sourceMappingURL=shapes.js.map

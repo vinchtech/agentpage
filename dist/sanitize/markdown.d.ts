@@ -13,7 +13,7 @@ export interface MarkdownLinkCheckOptions {
     contactHint?: string;
     formatter?: IssueFormatter;
 }
-/** Every link in a markdown text with its line: [text](url), <url>, and bare https://, www., mailto: and tel: addresses. */
+/** Every link in a markdown text with its line, in all the ways to write one: also as a reference, and in HTML. */
 export declare function markdownLinks(md: string): {
     url: string;
     line: number;

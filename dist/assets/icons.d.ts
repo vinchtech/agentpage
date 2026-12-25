@@ -12,7 +12,7 @@ export declare const CURATED_ICON_PREFIXES: ReadonlySet<string>;
 export declare function hashIconName(s: string): number;
 export declare function iconChunkOf(name: string, chunkCount: number): number;
 export declare function isValidIconName(name: string): boolean;
-/** Reject any SVG icon body containing active elements, handlers, hrefs, or external URLs. */
+/** Reject any SVG icon body containing active elements, handlers, hrefs, external URLs, or a \\ that could hide one. */
 export declare function isSafeIconBody(body: string): boolean;
 export type IconChunkEntry = readonly [body: string] | readonly [body: string, width: number, height: number];
 /** Render a validated icon chunk entry as a safe inline `<svg>` string, sized by `size` (default 1em). */

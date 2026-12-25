@@ -1,40 +1,57 @@
-// Finds layers that lie over a protected part, so visitors cannot see or click it.
+// Finds what lies over a protected part for certain, so visitors cannot see or click it.
 //
-// Nothing is drawn here. It looks for the direct ways to do it: a large absolutely positioned layer (also one made with
-// ::before or ::after), a block pulled up over the part before it, and a block in the same grid cell. Whether that layer
-// is really on top follows from the browser's painting order. Small layers, and layers whose size depends on var() or
-// on their content, are not found.
+// The order in which a browser paints a page follows from its CSS, and every protected part is lifted above what is around it
+// (`liftCss`). So this is about a layer that is lifted higher, and a page that takes the lift away. Nothing is drawn here: a
+// layer counts when it is as large as the box it is placed in or the grid cell it stands in, with the part in there as well,
+// and so does the section around a part that has a negative z-index. Where anything else ends up depends on sizes that only a
+// browser knows: `lookAtParts` asks one.
 import { slotClasses } from "../spec/index.js";
-import { matchAll } from "./hidden.js";
+import { lightDark, parseColour } from "./colours.js";
+import { all, answered, answersTo, atRest, holds, idOf, ofScreen, RECENT, renamed } from "./conditions.js";
+import { filtersAway, PART } from "./hidden.js";
+import { longhands, SHOWING_PROPERTIES, variables, variablesFor } from "./shown.js";
+import { selectorStates } from "./states.js";
+import { filledIn, inBrackets, listed, measure, pieces } from "./values.js";
 /** What this check reads, on top of the properties that hide. */
 export const COVERING_PROPERTIES = [
-    "z-index", "pointer-events", "background", "background-color", "background-image", "min-width", "min-height",
-    "min-inline-size", "min-block-size", "writing-mode", "grid-area", "grid-row", "grid-column", "isolation", "filter", "backdrop-filter", "mix-blend-mode", "will-change", "perspective", "clip-path",
+    "z-index", "background", "background-color", "background-image", "isolation", "backdrop-filter", "-webkit-backdrop-filter", "mix-blend-mode", "will-change",
+    "order", "place-self", "align-self", "justify-self", "place-items", "align-items", "justify-items",
 ];
+const READS = new Set([...SHOWING_PROPERTIES, ...COVERING_PROPERTIES]);
+const NO_VARIABLES = new Map();
+const VAR = /var\(/i;
+/** As longhands(), but the place in a grid stays as it was written. */
+const split = (prop, text) => (/^grid-(?:area|row|column)/.test(prop) ? [[prop, text]] : longhands(prop, text, false));
 const MEDIA = new Set(["img", "picture", "video", "iframe"]);
-/** Words in a background that are not a colour. */
-const NOT_A_COLOUR = /^(?:none|initial|inherit|unset|revert|revert-layer|currentcolor|repeat|repeat-x|repeat-y|no-repeat|space|round|scroll|local|fixed|top|right|bottom|left|center|cover|contain|auto|border-box|padding-box|content-box|text|to|at|in|from|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|[a-z-]*gradient)$/i;
-const isPositioned = (word) => word === "absolute" || word === "relative" || word === "sticky" || word === "fixed";
-/** Whether this background certainly hides what is under it. */
-function opaque(value) {
-    const words = value?.words.filter((w) => !NOT_A_COLOUR.test(w)) ?? [];
-    return words.length > 0 && words.every((w) => /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(w) || (/^[a-z]+$/i.test(w) && !/^(?:transparent|var|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|url)$/i.test(w)));
+/** A layer fills a box when it takes this much of it, in a small box and in one that is much higher than the screen. */
+const NEARLY = 0.9;
+const BOXES = [{ width: 320, height: 200 }, { width: 1920, height: 5_000 }];
+/** What draws an element as one piece, in the order of its own place. */
+const LIFTS = ["transform", "translate", "scale", "rotate", "perspective", "filter", "backdrop-filter", "clip-path", "opacity"];
+/** What gives an element another shape or puts it somewhere else than its sides say. */
+const SHAPES = ["transform", "translate", "scale", "rotate", "clip-path", "mask"];
+/** How much this check may do for one page, in how many situations, and with how many rules that each hold at another time. */
+const [MOST_WORK, MOST_SITUATIONS, MOST_RULES] = [1_000_000, 500_000, 10_000];
+/** How much of what is under it a background or a shadow in these colours lets through, from 0 to 1. */
+function through(layers) {
+    return layers.reduce((left, layer) => {
+        const parts = pieces(layer).flatMap((t) => (/gradient\($/i.test(t.slice(0, t.indexOf("(") + 1)) ? listed(inBrackets(t)).flatMap(pieces) : [t]));
+        const colours = parts.map((t) => parseColour(lightDark(t, false))).filter((c) => c !== null);
+        return left * (1 - (colours.length ? Math.min(...colours.map((c) => c.a)) : 0));
+    }, 1);
 }
-const pulledUp = (n) => !!n && (n.unit === "px" ? n.value <= -120 : n.unit === "em" || n.unit === "rem" ? n.value <= -8 : /^(?:%|d?vh|svh|lvh|vw)$/.test(n.unit) && n.value <= -15);
+/** Whether this backdrop-filter leaves nothing to read of what is under it. How see-through it is itself comes after. */
+function smears(text = "") {
+    const shares = [...text.matchAll(/opacity\(\s*([\d.]+)(%?)/gi)].map((m) => Number(m[1]) / (m[2] ? 100 : 1));
+    return shares.every((n) => n >= 0.5) && filtersAway(text.replace(/opacity\([^)]*\)/gi, ""));
+}
+/** `outline` has the protected parts as the host draws them, or their placeholders; `css` has all rules, the host's with `liftCss` first. */
 export function findCovered(outline, css, spec, scopeClass, inline) {
-    if (!outline.some((el) => el.slot !== undefined && spec.protectedSlotNames.has(el.slot)))
+    const parts = outline.flatMap((el, i) => (el.attributes?.has(PART) ? [i + 1] : []));
+    if (parts.length === 0)
         return [];
-    const rules = css.rules.filter((r) => !r.print && !r.dynamic && !r.starting);
-    const usual = coveredBy(outline, rules.filter((r) => !r.screen), spec, scopeClass, inline);
-    const some = rules.some((r) => r.screen) ? coveredBy(outline, rules, spec, scopeClass, inline) : usual;
-    return [...new Set([...usual.keys(), ...some.keys()])].map((slot) => {
-        const layer = usual.get(slot) ?? some.get(slot);
-        const name = `<${layer.tag}${layer.id ? ` id="${layer.id}"` : ""}${layer.classes.length ? ` class="${layer.classes.join(" ")}"` : ""}>`;
-        return { layer: layer.pseudo ? `::${layer.pseudo} of ${name}` : name, screens: !usual.has(slot), line: layer.line, column: layer.column };
-    });
-}
-/** Per protected slot (its index in the outline), the layer over it. */
-function coveredBy(outline, rules, spec, scopeClass, inline) {
+    const paths = [new Set([0])];
+    outline.forEach(({ parent }, i) => paths.push(new Set([...paths[parent + 1], i + 1])));
     const root = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
     const boxes = [root, ...outline].map((el, i) => {
         const def = el.slot === undefined ? undefined : spec.slots[el.slot];
@@ -43,195 +60,294 @@ function coveredBy(outline, rules, spec, scopeClass, inline) {
         return i === 0 ? { ...el, order: 0 } : { ...el, classes: [...el.classes, ...drawn], parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1, order: i };
     });
     const count = boxes.length;
+    const around = new Set();
+    for (const part of parts)
+        for (let e = part; e >= 0 && !around.has(e); e = boxes[e].parent)
+            around.add(e);
     const lastInside = boxes.map((_, i) => i);
     for (let i = count - 1; i > 0; i--)
         lastInside[boxes[i].parent] = Math.max(lastInside[boxes[i].parent], lastInside[i]);
-    const looks = boxes.map(() => new Map());
+    // Which boxes a rule is for, while nobody does anything to the page: a menu that opens later may lie over a part.
+    const states = selectorStates(boxes.slice(), spec.behaviourPrefix, around, spec.isolation);
     const pseudos = new Map();
-    for (const rule of rules) {
-        const hit = matchAll(rule.parts, boxes.slice(0, count));
-        for (let e = 0; e < count; e++) {
-            if (!hit[e])
+    const boxOf = (e, pseudo) => {
+        const key = `${e}${pseudo}`;
+        if (pseudo && !pseudos.has(key)) {
+            pseudos.set(key, boxes.push({ ...boxes[e], parent: e, previous: -1, slot: undefined, style: undefined, part: undefined, pseudo, order: pseudo === "before" ? e + 0.25 : lastInside[e] + 0.75 }) - 1);
+            paths.push(new Set([...paths[e], boxes.length - 1]));
+        }
+        return pseudo ? pseudos.get(key) : e;
+    };
+    const styles = boxes.map(({ style }, e) => (e < count && style ? inline(style) : null));
+    const used = variablesFor(READS, [...css.rules.map((r) => r.declarations), ...styles.filter((d) => d !== null)]);
+    const declared = (declarations) => [...declarations].flatMap(([prop, { text }]) => (text === undefined || text === "calc()" || !(READS.has(prop) || used.has(prop)) ? [] : [{ prop, text, sets: prop.startsWith("--") || VAR.test(text) ? null : split(prop, text) }]));
+    const { line, column } = outline[parts[0] - 1];
+    const tooMany = { code: "protected-slot-conditions", layer: "", line, column };
+    const rules = [];
+    for (const rule of css.rules) {
+        const list = rule.print || rule.starting || rule.when === false || rule.pseudo?.startsWith("first") ? [] : declared(rule.declarations);
+        if (list.length === 0)
+            continue;
+        const matches = states(rule);
+        // Where the root stands beside other things is up to the site.
+        const aside = !rule.pseudo && list.every(({ prop }) => /^margin-(?:left|right|inline)/.test(prop));
+        const hits = new Map();
+        for (let e = aside ? 1 : 0; e < (rule.host ? 1 : count); e++) {
+            const match = rule.host || atRest(matches(e));
+            if (match === false)
                 continue;
-            let at = e;
-            if (rule.pseudo) {
-                const key = `${e}${rule.pseudo}`;
-                at = pseudos.get(key) ?? boxes.push({ ...boxes[e], parent: e, previous: -1, slot: undefined, pseudo: rule.pseudo, order: rule.pseudo === "before" ? e + 0.25 : lastInside[e] + 0.75 }) - 1;
-                pseudos.set(key, at);
-                looks[at] ??= new Map();
-            }
-            for (const [prop, value] of rule.declarations) {
-                const now = looks[at].get(prop);
-                if (!now || rule.specificity >= now.specificity)
-                    looks[at].set(prop, { value, specificity: rule.specificity });
+            const key = idOf(match);
+            if (!hits.has(key))
+                hits.set(key, { boxes: [], match });
+            hits.get(key).boxes.push(boxOf(e, rule.pseudo));
+        }
+        // Every container is taken to be as wide as the others with that name.
+        const asked = (rule.boxes ?? []).map(({ name, when }) => renamed(when, (about) => `${name ?? "a box"} ${about}`));
+        for (const { boxes, match } of hits.values())
+            rules.push({ specificity: rule.specificity, hits: boxes, list, when: all(rule.when, match, rule.recent ? RECENT : true, ...asked), own: rule.origin === "host" });
+        if (rules.length > MOST_RULES)
+            return [tooMany];
+    }
+    const moving = (props) => new Set([...css.keyframes].filter(([, sets]) => props.some((p) => sets.has(p))).map(([name]) => name));
+    const animated = { lifting: moving(LIFTS), stacking: moving(["z-index"]) };
+    const numbers = boxes.map(() => []);
+    rules.forEach(({ hits }, n) => { for (const e of hits)
+        numbers[e].push(n); });
+    const kinds = new Map();
+    const kindOf = boxes.map((_, e) => {
+        const key = `${numbers[e].join()} ${(styles[e] && boxes[e].style) ?? ""}`;
+        if (!kinds.has(key))
+            kinds.set(key, { rules: numbers[e], style: styles[e] ? declared(styles[e]) : [] });
+        return kinds.get(key);
+    });
+    let list = [new Map()];
+    const asked = answersTo(rules.map((r) => r.when));
+    for (const [about, { answers }] of asked) {
+        list = list.flatMap((s) => answered(s, about, answers));
+        if (list.length * rules.length > MOST_SITUATIONS)
+            return [tooMany];
+    }
+    // Situations with the same rules are one.
+    const ways = new Map(list.map((s) => { const on = rules.map(({ when }) => holds(when, s)); return [on.map(Number).join(""), on]; }));
+    const work = { left: MOST_WORK };
+    /** Per part what visitors have to see of it, with the element that a click there has to land in. All of the part when the host draws nothing here. */
+    const seen = parts.map((part) => {
+        const inPart = boxes.flatMap((el, e) => (el.part && paths[e].has(part) ? [e] : []));
+        const words = inPart.filter((e) => boxes[e].part.text || !inPart.some((i) => i !== e && paths[i].has(e)));
+        const pressed = (word) => {
+            const around = [...paths[word]].filter((i) => paths[i].has(part)).reverse();
+            return around.find((i) => boxes[i].tag === "label") ?? around.find((i) => boxes[i].part?.control) ?? part;
+        };
+        return { part, words: (words.length ? words : [part]).map((word) => ({ word, target: pressed(word) })) };
+    });
+    const found = new Map();
+    for (const on of ways.values()) {
+        const over = covering(boxes, paths, around, kindOf, rules.map((r, n) => (on[n] ? r : null)), animated, work);
+        let own;
+        for (const { part, words } of seen) {
+            for (const { word, target } of words) {
+                // What the host itself stacks in a part is its own business.
+                const layer = over(word, target).find((e) => !paths[e].has(part) || !(own ??= covering(boxes, paths, around, kindOf, rules.map((r, n) => (on[n] && r.own ? r : null)), animated, work))(word, target).includes(e));
+                if (layer === undefined)
+                    continue;
+                found.set(part, { layer: found.get(part)?.layer ?? boxes[layer], times: (found.get(part)?.times ?? 0) + 1 });
+                break;
             }
         }
+        if (work.left < 0)
+            return [tooMany];
     }
-    for (let e = 0; e < count; e++) {
-        const style = boxes[e].style;
-        if (style)
-            for (const [prop, value] of inline(style))
-                looks[e].set(prop, { value, specificity: Number.POSITIVE_INFINITY });
-    }
-    const get = (e, prop) => looks[e].get(prop)?.value;
-    const word = (e, prop) => get(e, prop)?.words[0]?.toLowerCase();
-    const number = (e, prop, i = 0) => get(e, prop)?.numbers[i];
-    const isSet = (e, prop) => { const v = get(e, prop); return !!v && v.words[0] !== "none" && v.words[0] !== "normal"; };
-    const inside = (e, around) => {
-        for (let i = e; i >= 0; i = boxes[i].parent)
-            if (i === around)
-                return true;
-        return false;
+    return [...found.values()].map(({ layer: { tag, id, classes, pseudo, line, column }, times }) => {
+        const when = times < ways.size ? { when: [...asked.keys()].every(ofScreen) ? "on some screens" : "in some situations" } : {};
+        const name = `<${tag}${id ? ` id="${id}"` : ""}${classes.length ? ` class="${classes.join(" ")}"` : ""}>`;
+        return { layer: pseudo ? `::${pseudo} of ${name}` : name, ...when, line, column };
+    });
+}
+/** Finds with these rules what lies over the words in an element of a protected part, or takes the clicks that have to land in `target`. */
+function covering(boxes, 
+/** Per box: itself and what is around it, from the outside in. */
+paths, 
+/** The protected parts and everything around them. */
+around, kindOf, 
+/** Null for the ones that do not hold. */
+rules, 
+/** Names of the @keyframes that draw an element as one piece while they run, and of those that change its z-index. */
+animated, work) {
+    /** Reads a text, which costs as much as it is long. */
+    const reading = (text) => { work.left -= 1 + text.length / 50; return text; };
+    const lookOf = ({ rules: numbers, style }, above) => {
+        const set = new Map();
+        const each = (wanted, take) => {
+            const sheets = numbers.flatMap((n) => rules[n] ?? []);
+            for (const { list, specificity } of [...sheets, { list: style, specificity: Number.POSITIVE_INFINITY }]) {
+                for (const d of list)
+                    if (wanted(d.prop))
+                        for (const [prop, text] of take(d))
+                            if (specificity >= (set.get(prop)?.specificity ?? 0))
+                                set.set(prop, { text: reading(text), specificity });
+            }
+        };
+        each((prop) => prop.startsWith("--"), ({ prop, text }) => [[prop, text]]);
+        const vars = variables(above, new Map([...set].map(([prop, { text }]) => [prop, text])));
+        // A colour that only the site knows is taken to be solid.
+        const textOf = ({ prop, text }) => filledIn(text, (name) => vars.get(name) ?? null) ?? (prop.startsWith("background") ? "#000" : "unset");
+        each((prop) => !prop.startsWith("--"), (d) => d.sets ?? split(d.prop, textOf(d)));
+        const said = [...set].flatMap(([prop, { text }]) => (/^(?:initial|unset|revert|revert-layer)$/i.test(text) ? [] : [[prop, text]]));
+        return { set: new Map(said), vars, words: new Map() };
     };
-    const positioned = (e) => isPositioned(word(e, "position"));
-    const moved = (e) => ["transform", "translate", "scale", "filter", "backdrop-filter", "perspective"].some((p) => isSet(e, p));
-    /** z-index, where it counts: on positioned elements and on children of a grid or flex box. */
-    const zIndex = (e) => {
-        const parent = boxes[e].parent;
-        return positioned(e) || (parent >= 0 && /^(?:inline-)?(?:flex|grid)$/.test(word(parent, "display") ?? "")) ? number(e, "z-index")?.value : undefined;
+    work.left -= 2 * boxes.length;
+    const looks = [];
+    const known = new Map();
+    boxes.forEach(({ parent }, e) => {
+        const vars = looks[parent]?.vars ?? NO_VARIABLES;
+        const alike = known.get(kindOf[e]) ?? known.set(kindOf[e], new Map()).get(kindOf[e]);
+        looks.push(alike.get(vars) ?? alike.set(vars, lookOf(kindOf[e], vars)).get(vars));
+    });
+    /** Works it out once per element. */
+    const once = (of) => { const known = []; return (e) => (e in known ? known[e] : (known[e] = of(e))); };
+    const get = (e, prop) => looks[e].set.get(prop);
+    const word = (e, prop) => {
+        const { set, words } = looks[e];
+        if (!words.has(prop))
+            words.set(prop, pieces(reading(set.get(prop) ?? ""))[0]?.toLowerCase());
+        return words.get(prop);
     };
-    const ownLayer = (e) => zIndex(e) !== undefined || moved(e) || (number(e, "opacity")?.value ?? 1) !== 1 || word(e, "isolation") === "isolate" || isSet(e, "mix-blend-mode") || isSet(e, "will-change") || isSet(e, "clip-path");
-    /** Where the browser paints it: compare from left to right. In-flow content comes after negative z-index, before 0. */
-    const paint = (e) => {
-        const path = [];
-        for (let i = e; i > 0; i = boxes[i].parent)
-            path.unshift(i);
-        const out = [];
+    const isSet = (e, prop) => !/^(?:|none|normal|auto)$/i.test(get(e, prop) ?? "");
+    const number = (e, prop) => { const text = get(e, prop); return text === undefined ? null : measure(reading(text), { font: 16, width: 0, height: 0, whole: 1 }); };
+    const inside = (e, around) => paths[e].has(around);
+    /** With `display: contents` only what is in it is drawn. */
+    const boxless = (e) => word(e, "display") === "contents";
+    const boxAround = (e) => { let i = boxes[e].parent; while (i > 0 && boxless(i))
+        i = boxes[i].parent; return i; };
+    const laidOut = (e, how) => e > 0 && how.test(word(boxAround(e), "display") ?? "");
+    const position = (e) => (boxless(e) ? "" : (word(e, "position") ?? ""));
+    const positioned = (e) => /^(?:absolute|relative|sticky|fixed)$/.test(position(e));
+    const out = (e) => /^(?:absolute|fixed)$/.test(position(e));
+    const moved = (e) => ["transform", "translate", "scale", "rotate", "filter", "backdrop-filter", "perspective"].some((p) => isSet(e, p));
+    const opacity = (e) => number(e, "opacity") ?? 1;
+    /** Whether it has one of these animations. */
+    const plays = (e, names) => names.size > 0 && ["animation", "animation-name"].some((p) => pieces(reading(get(e, p) ?? "")).some((t) => names.has(t)));
+    /** z-index, where it counts: on positioned elements and on children of a grid or flex box. One that changes gets the worst. */
+    const zIndex = (e) => !(positioned(e) || laidOut(e, /(?:flex|grid)$/)) ? undefined : plays(e, animated.stacking) ? (around.has(e) ? -Infinity : Infinity) : (number(e, "z-index") ?? undefined);
+    /** Whether it is painted as one piece with everything in it. */
+    const ownLayer = once((e) => !boxless(e) && (zIndex(e) !== undefined || moved(e) || opacity(e) !== 1 || word(e, "isolation") === "isolate" || /^(?:sticky|fixed)$/.test(position(e)) || word(e, "transform-style") === "preserve-3d" ||
+        ["mix-blend-mode", "will-change", "clip-path", "mask"].some((p) => isSet(e, p)) || plays(e, animated.lifting)));
+    /** Where the browser paints it: compare from left to right. In-flow content comes after negative z-index and before 0. */
+    const paint = once((e) => {
+        const place = [];
         let last = null;
-        for (const i of path) {
+        for (const i of paths[e]) {
             if (ownLayer(i)) {
-                out.push([zIndex(i) ?? 0, boxes[i].order]);
+                place.push([zIndex(i) ?? 0, i]);
                 last = null;
             }
             else if (positioned(i))
-                last = [0, boxes[i].order];
-            else if (i === e && !last)
-                last = [-0.5, boxes[i].order];
+                last = [0, i];
         }
-        return last ? [...out, last] : out;
+        if (last)
+            place.push(last);
+        return ownLayer(e) || positioned(e) ? place : [...place, [-0.5, e]];
+    });
+    const reordered = looks.some(({ set }) => set.has("order"));
+    /** Whether it comes after the other one in the document, or in the order that a grid or flex box gives them. */
+    const later = (a, b) => {
+        const [x, y] = reordered ? [[...paths[a]], [...paths[b]]] : [[], []];
+        const at = x.findIndex((e, i) => e !== y[i]);
+        const turn = (e) => (e !== undefined && !out(e) && laidOut(e, /(?:flex|grid)$/) ? (number(e, "order") ?? 0) : 0);
+        return (y[at] === undefined ? 0 : turn(x[at]) - turn(y[at])) > 0 || (turn(x[at]) === turn(y[at]) && boxes[a].order > boxes[b].order);
     };
-    const above = (a, b) => {
-        const [x, y] = [paint(a), paint(b)];
-        for (let i = 0; i < Math.min(x.length, y.length); i++) {
-            const by = x[i][0] - y[i][0] || x[i][1] - y[i][1];
-            if (by !== 0)
-                return by > 0;
-        }
-        return x.length > y.length;
+    /** Whether it is painted over the words in the other one. */
+    const above = (e, under) => {
+        const [x, y] = [paint(e), [...paint(under), [-0.5, under]]];
+        const at = x.findIndex(([z, i], n) => z !== y[n]?.[0] || i !== y[n]?.[1]);
+        if (at < 0 || !y[at])
+            return false;
+        return x[at][0] === y[at][0] ? later(x[at][1], y[at][1]) : x[at][0] > y[at][0];
     };
     const shown = (e) => {
-        for (let i = e; i >= 0; i = boxes[i].parent)
-            if (boxes[i].hidden || word(i, "display") === "none" || word(i, "visibility") === "hidden")
+        let seen;
+        for (let i = e; i >= 0; i = boxes[i].parent) {
+            if (boxes[i].hidden || word(i, "display") === "none")
                 return false;
+            seen ??= word(i, "visibility");
+        }
+        return seen === undefined || seen === "visible";
+    };
+    const solid = (e) => MEDIA.has(boxes[e].tag) || (looks[e].solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && through(listed(reading(text))) < 0.05; }));
+    /** Whether the words under it cannot be read any more, by its colour or its backdrop-filter. */
+    const hides = (e, under) => {
+        if (solid(e))
+            return true;
+        if (!smears(get(e, "backdrop-filter")) && !smears(get(e, "-webkit-backdrop-filter")))
+            return false;
+        // An element around both that is drawn on its own first keeps the filter inside. Without a background there, what the
+        // filter shows is see-through and the text stays sharp.
+        for (let i = boxes[e].parent; i > 0; i = boxes[i].parent) {
+            if (inside(under, i) && ["background", "background-color", "background-image"].some((p) => isSet(i, p) && word(i, p) !== "transparent"))
+                return true;
+            if (["filter", "backdrop-filter", "clip-path", "mask", "mix-blend-mode"].some((p) => isSet(i, p)) || opacity(i) !== 1)
+                return false;
+        }
         return true;
     };
-    /** It takes the clicks, or nothing shows through it. */
-    const blocks = (e) => {
+    const faint = (e) => { for (let i = e; i >= 0; i = boxes[i].parent)
+        if (opacity(i) < 0.5)
+            return true; return false; };
+    const takesClicks = (e) => {
         for (let i = e; i >= 0; i = boxes[i].parent) {
             const events = word(i, "pointer-events");
-            if (events === "none")
-                break;
-            if (events || i === 0)
-                return true;
-        }
-        if (!MEDIA.has(boxes[e].tag) && !opaque(get(e, "background")) && !opaque(get(e, "background-color")))
-            return false;
-        for (let i = e; i >= 0; i = boxes[i].parent) {
-            const o = number(i, "opacity");
-            if (o && (o.unit === "%" ? o.value / 100 : o.value) < 0.5)
-                return false;
+            if (events)
+                return events !== "none";
         }
         return true;
     };
-    /** The nearest writing-mode, for the logical sizes and sides. */
-    const writing = (e) => {
-        for (let i = e; i >= 0; i = boxes[i].parent) {
-            const mode = word(i, "writing-mode");
-            if (mode && !/^(?:inherit|unset|revert|revert-layer)$/.test(mode))
-                return mode;
-        }
-        return "horizontal-tb";
+    /** The box that an absolutely positioned one takes its place from. */
+    const holder = (e) => {
+        let i = boxes[e].parent;
+        while (i > 0 && !moved(i) && !/transform|translate|scale|rotate|filter|perspective/.test(get(i, "will-change") ?? "") && (position(e) === "fixed" || !positioned(i)))
+            i = boxes[i].parent;
+        return i;
     };
-    const upright = (e) => /^(?:vertical|sideways)/.test(writing(e));
-    /** The four distances of an absolutely positioned element; undefined for auto. */
-    const sides = (e) => {
-        const all = get(e, "inset")?.numbers ?? [];
-        const pair = (axis) => {
-            const both = get(e, `inset-${axis}`)?.numbers ?? [];
-            return [number(e, `inset-${axis}-start`) ?? both[0], number(e, `inset-${axis}-end`) ?? both[1] ?? both[0]];
-        };
-        const mode = writing(e);
-        let [down, across] = [pair("block"), pair("inline")];
-        // Vertical text swaps the two, and most of it starts at the right.
-        if (upright(e))
-            [down, across] = [mode === "sideways-lr" ? [across[1], across[0]] : across, mode.endsWith("-rl") ? [down[1], down[0]] : down];
-        return {
-            top: number(e, "top") ?? down[0] ?? all[0],
-            right: number(e, "right") ?? across[1] ?? all[1] ?? all[0],
-            bottom: number(e, "bottom") ?? down[1] ?? all[2] ?? all[0],
-            left: number(e, "left") ?? across[0] ?? all[3] ?? all[1] ?? all[0],
-        };
-    };
-    const near = (n) => !!n && n.value <= ({ px: 80, "%": 15 }[n.unit] ?? 5);
-    const large = (e, props, px) => props.some((p) => { const n = number(e, p); return !!n && (n.unit === "px" ? n.value >= px : /^(?:%|[dsl]?v[wh]|vmax)$/.test(n.unit) && n.value >= 60); });
-    const spans = (e) => {
-        const s = sides(e);
-        if ([...Object.values(s), ...(get(e, "transform")?.numbers ?? []), ...(get(e, "translate")?.numbers ?? [])].some((n) => n && n.unit === "%" && Math.abs(n.value) >= 60))
+    /** Whether it takes all of that box, whatever the size of it. */
+    const fills = once((e) => out(e) &&
+        BOXES.every((box) => [["width", "left", "right"], ["height", "top", "bottom"]].every(([size, start, end]) => {
+            const whole = box[size];
+            const px = (prop) => { const text = get(e, prop); return text === undefined ? null : measure(reading(text), { font: 16, width: box.width, height: 800, whole }); };
+            const [from, to] = [px(start), px(end)];
+            if (from === null && to === null)
+                return false;
+            const own = px(size) ?? (from !== null && to !== null ? whole - from - to : 0);
+            const long = Math.max(px(`min-${size}`) ?? 0, Math.min(own, px(`max-${size}`) ?? Number.POSITIVE_INFINITY));
+            const at = from ?? whole - to - long;
+            return Math.min(whole, at + long) - Math.max(0, at) >= NEARLY * whole;
+        })));
+    const stretched = (e, props) => props.every((p) => !isSet(e, p) || /^(?:100%|stretch)$/.test(get(e, p)));
+    /** The place in a grid that it was given by row and column, and whether it takes all of it. */
+    const cell = once((e) => {
+        const [area = "", row = "", column = ""] = ["grid-area", "grid-row", "grid-column"].map((p) => (get(e, p) ?? "").replace(/\s/g, ""));
+        if (!laidOut(e, /grid$/) || /auto|span/.test(area + row + column) || !(/^[a-z]|\//i.test(area) || (row && column)) || (out(e) && holder(e) !== boxAround(e)))
+            return null;
+        const free = stretched(e, ["place-self", "align-self", "justify-self", "width", "height", "max-width", "max-height"]) && !isSet(e, "aspect-ratio") && stretched(boxAround(e), ["place-items", "align-items", "justify-items"]);
+        // A picture is stretched only by its own size.
+        return { at: `${area} ${row} ${column}`, whole: out(e) ? fills(e) : free && (!MEDIA.has(boxes[e].tag) || (isSet(e, "width") && isSet(e, "height"))) };
+    });
+    /** Whether it takes all of the place that the other one is in. */
+    const spreadsOver = (e, over) => {
+        if (e <= 0)
             return false;
-        const [across, down] = upright(e) ? ["block-size", "inline-size"] : ["inline-size", "block-size"];
-        return ((near(s.left) && near(s.right)) || large(e, ["width", "min-width", across, `min-${across}`], 900)) && ((near(s.top) && near(s.bottom)) || large(e, ["height", "min-height", down, `min-${down}`], 400));
+        if (!cell(e))
+            return fills(e) && (inside(over, holder(e)) || spreadsOver(holder(e), over));
+        const beside = [...paths[over]].find((i) => i > 0 && boxAround(i) === boxAround(e) && !boxless(i));
+        return cell(e).whole && beside !== undefined && cell(beside)?.at === cell(e).at;
     };
-    /** Whether this absolutely positioned layer spreads over the box that holds the slot. */
-    const spreadsOver = (e, slot) => {
-        if (word(e, "position") !== "absolute" || !spans(e))
+    const layers = boxes.flatMap(({ slot }, e) => (e > 0 && slot === undefined && (fills(e) || cell(e)?.whole) ? [e] : []));
+    return (under, target) => [...[...paths[under]].reverse(), ...layers].filter((e) => {
+        if ((work.left -= 0.1) < 0 || e === under || boxless(e) || !above(e, under) || !shown(e))
             return false;
-        let box = boxes[e].parent;
-        while (box > 0 && !positioned(box) && !moved(box))
-            box = boxes[box].parent;
-        return inside(slot, box) || spreadsOver(box, slot);
-    };
-    /** Whether it follows the slot directly and is pulled up over it. */
-    const pulledOver = (e, slot) => {
-        const previous = boxes[e].previous;
-        if (previous < 0 || word(e, "position") === "absolute" || !(positioned(e) || ownLayer(e)))
+        // With another shape, or somewhere else, it can miss the part.
+        if (!inside(under, e) && (!spreadsOver(e, under) || [...paths[e]].some((i) => !inside(under, i) && SHAPES.some((p) => isSet(i, p)))))
             return false;
-        if (!inside(slot, previous) || lastInside[previous] !== slot)
-            return false;
-        // Under vertical text the parts of a page stand side by side.
-        const beside = boxes[e].parent >= 0 && upright(boxes[e].parent) ? writing(boxes[e].parent) : null;
-        const start = number(e, "margin-block-start") ?? number(e, "margin-block");
-        if (beside) {
-            const right = beside.endsWith("-rl");
-            const x = /^translatex?$/.test(word(e, "transform") ?? "") ? number(e, "transform") : number(e, "translate");
-            return [number(e, right ? "margin-right" : "margin-left") ?? start, positioned(e) ? number(e, right ? "right" : "left") : undefined, right && x ? { ...x, value: -x.value } : x].some(pulledUp);
-        }
-        const shift = /^translatey$/.test(word(e, "transform") ?? "") ? number(e, "transform") : word(e, "transform") === "translate" ? number(e, "transform", 1) : number(e, "translate", 1);
-        return [number(e, "margin-top") ?? start ?? number(e, "margin"), positioned(e) ? number(e, "top") : undefined, shift].some(pulledUp);
-    };
-    const cell = (e) => {
-        const at = ["grid-area", "grid-row", "grid-column"].map((p) => get(e, p)).map((v) => v && [v.words, v.numbers]);
-        return at[0] || (at[1] && at[2]) ? JSON.stringify(at) : null;
-    };
-    const sharesCell = (e, slot) => {
-        const parent = boxes[e].parent;
-        if (parent < 0 || !/grid$/.test(word(parent, "display") ?? "") || !inside(slot, parent))
-            return false;
-        let branch = slot;
-        while (boxes[branch].parent !== parent)
-            branch = boxes[branch].parent;
-        const at = cell(e);
-        return at !== null && at === cell(branch) && (MEDIA.has(boxes[e].tag) || opaque(get(e, "background")) || opaque(get(e, "background-color")));
-    };
-    const found = new Map();
-    for (let slot = 1; slot < count; slot++) {
-        const name = boxes[slot].slot;
-        if (name === undefined || !spec.protectedSlotNames.has(name))
-            continue;
-        const layer = boxes.findIndex((box, e) => e > 0 && box.slot === undefined && looks[e].size > 0 && !inside(slot, e) && !inside(e, slot) &&
-            (spreadsOver(e, slot) || pulledOver(e, slot) || sharesCell(e, slot)) && above(e, slot) && shown(e) && blocks(e));
-        if (layer > 0)
-            found.set(slot - 1, boxes[layer]);
-    }
-    return found;
+        return (takesClicks(e) && !inside(e, target)) || (hides(e, under) && !faint(e));
+    });
 }
 //# sourceMappingURL=covered.js.map
