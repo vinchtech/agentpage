@@ -51,7 +51,7 @@ const AGAIN = 700;
 /** Runs in the page. It is text, because a bundler may rename or wrap what is in a function. */
 const IN_PAGE = `
 const CONTROL = "a[href],button,input:not([type=hidden]),select,textarea,summary,iframe";
-const roots = [document, ...[...document.querySelectorAll(".ap-host")].flatMap((host) => host.shadowRoot ?? [])];
+const roots = [document, ...[...document.querySelectorAll("*")].flatMap((el) => el.shadowRoot ?? [])];
 const all = (selector) => roots.flatMap((root) => [...root.querySelectorAll(selector)]);
 const up = (el) => el.parentElement ?? el.getRootNode().host;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
