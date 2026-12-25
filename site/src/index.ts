@@ -1,5 +1,5 @@
 // The part of the site that differs per visitor or per day. Everything else is a file made by scripts/build.ts, and is
-// served without running this.
+// served without running this. The home page is such a file, and gets its sponsors here.
 
 import { canJoin, checkPage, checkSite, EXAMPLES, type Result } from "./check.ts";
 import { add, findListed, list, one, refresh, site } from "./directory.ts";
@@ -14,6 +14,7 @@ import { picture } from "./picture.ts";
 import { ranged } from "./range.ts";
 import { isWords } from "./read.ts";
 import { SITE } from "./menu.ts";
+import { sponsors, withSponsors, type Later } from "./sponsors.ts";
 
 const answer = (body: string, status = 200, type = "text/html", more: Record<string, string> = {}) =>
   new Response(body, { status, headers: { "content-type": `${type}; charset=utf-8`, ...HEADERS, "cache-control": "no-store", ...more } });
@@ -29,9 +30,19 @@ const visitor = (request: Request): string => {
   const groups = end ? [...start!, ...Array.from({ length: 8 - start!.length - end.length }, () => "0"), ...end] : start!;
   return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":");
 };
+/** The home page is a file too, but its sponsors change during the day. */
+async function home(url: URL, env: Env, later?: Later): Promise<Response> {
+  // Without what the visitor's browser still has: the file can be the same while the sponsors aren't.
+  const [file, all] = await Promise.all([env.ASSETS.fetch(url), sponsors(later)]);
+  if (!file.ok) return file;
+  const headers = new Headers(file.headers);
+  for (const name of ["etag", "last-modified", "content-length"]) headers.delete(name);
+  for (const [name, value] of Object.entries(HEADERS)) headers.set(name, value);
+  return new Response(withSponsors(await file.text(), all), { headers });
+}
 const pageOf = (url: URL) => Math.min(1000, Math.max(1, Math.trunc(Number(url.searchParams.get("page"))) || 1));
 
-export async function handle(request: Request, env: Env, open: Get = get): Promise<Response> {
+export async function handle(request: Request, env: Env, open: Get = get, later?: Later): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") || "/" : url.pathname;
   const allowed = async () => (await env.CHECKS.limit({ key: visitor(request) })).success;
@@ -50,6 +61,7 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
   }
   if (request.method !== "GET" && request.method !== "HEAD") return answer("Only GET works here.", 405, "text/plain", { allow: "GET, HEAD" });
 
+  if (url.pathname === "/") return home(url, env, later);
   if (Object.hasOwn(films, path)) return ranged(request, await env.ASSETS.fetch(new Request(url, { method: request.method })), films[path as keyof typeof films]);
   if (path === "/check" || path === "/check.md") {
     const input = url.searchParams.get("address") ?? "";
@@ -123,6 +135,6 @@ export async function handle(request: Request, env: Env, open: Get = get): Promi
 }
 
 export default {
-  fetch: (request, env) => handle(request, env),
+  fetch: (request, env, context) => handle(request, env, get, context),
   scheduled: (_event, env) => refresh({ db: env.DB, get, pictures: env.PICTURES, picture: (url) => picture(env.BROWSER, url) }),
 } satisfies ExportedHandler<Env>;

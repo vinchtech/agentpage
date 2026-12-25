@@ -51,6 +51,11 @@ input, button, textarea { font: inherit; color: inherit; border-radius: 0; }
 .foot ul { flex: 1 1 180px; list-style: none; padding: 0; font-size: 16px; }
 .foot li a { display: inline-block; padding: 8px 0; }
 
+/* The last line of the home page. It has the six columns of the menu at the top, and the gap puts the fourth under the links above it. */
+.sponsors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 60px; padding: 14px var(--x) 20px; border-top: var(--line); font-size: 16px; line-height: 1.3; }
+.sponsors ul { display: contents; list-style: none; }
+.sponsors :is(p, a) { display: inline-block; padding: 6px 0; overflow-wrap: anywhere; }
+
 /* Pages to read */
 .title { padding: 40px var(--x) 44px; }
 .read { display: flex; border-top: var(--line); }
@@ -290,6 +295,7 @@ video { aspect-ratio: 16 / 9; background: #000; }
   .cell { flex: 1; }
   .cell + .cell { border-left: var(--line); }
   .tabs { grid-template-columns: repeat(3, 1fr); }
+  .sponsors { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; }
   .places { grid-template-columns: 1fr 1fr; }
   .places > li:nth-child(3) { border-left: 0; }
   .places > li:nth-child(n + 3) { border-top: var(--line); }
@@ -297,6 +303,7 @@ video { aspect-ratio: 16 / 9; background: #000; }
 @media (max-width: 480px) {
   .bar > .cell { flex: 1 0 auto; justify-content: center; padding: 12px 6px; font-size: 15px; letter-spacing: -.01em; }
   .template { margin: 12px; padding: 8px; font-size: 14px; }
+  .sponsors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .read { flex-direction: column; }

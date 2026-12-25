@@ -1,5 +1,6 @@
 import { html, raw, slug, type Html } from "./html.ts";
 import { MENUS, REPO, SITE, TABS, V, type Tab } from "./menu.ts";
+import { PLACE } from "./sponsors.ts";
 
 export interface Page {
   title: string;
@@ -57,7 +58,7 @@ ${page.body}
 <div class="say"><p class="h4">This is a draft. Say what’s wrong with it.</p><p>Version 0.1, 23 December 2026. Version 1.0 needs two independent sites and two independent implementations that pass the tests.</p></div>
 <ul><li><a href="/community">Report a problem</a></li><li><a href="/standard/versions">Changes per version</a></li><li><a href="/privacy">Privacy</a></li></ul>
 <ul><li><a href="/llms.txt">llms.txt</a></li>${page.markdown && html`<li><a href="${page.markdown}">This page as Markdown</a></li>`}<li><a href="https://www.npmjs.com/package/pagebyagent">pagebyagent on npm</a></li></ul>
-</footer>
+</footer>${page.path === "/" && raw(PLACE)}
 </body>
 </html>
 `.value

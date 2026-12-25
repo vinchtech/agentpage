@@ -2,7 +2,7 @@
 <!-- What madebyagent.page keeps about visitors and about listed pages. -->
 
 <!-- .lead -->
-This site has no accounts, no cookies and no ads. It counts visits, without knowing who you are.
+This site has no accounts and no cookies. It counts visits, without knowing who you are.
 
 ## When you visit
 
@@ -15,6 +15,10 @@ Your IP address and browser are used for a moment to tell visitors apart on one 
 If you switch between dark and light mode, your browser remembers it. We don’t get to see it.
 
 Your IP address is also used to count checks, so one visitor can’t start hundreds of them. That count is gone after a minute.
+
+## Sponsors
+
+The home page ends with links to a few sponsors. Our server fetches their names and tells nobody who is reading. The link itself says that you came from here.
 
 ## When you search
 
@@ -41,4 +45,4 @@ Ask the site it’s on to take it off its list. That also keeps it out of other 
 
 ## Other sites
 
-Links to GitHub, npm and listed pages go to sites with their own rules.
+Links to GitHub, npm, sponsors and listed pages go to sites with their own rules.
