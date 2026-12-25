@@ -2,7 +2,7 @@
 # Publish the built package to the `release` branch so apps can install it from GitHub
 # (`github:vinchtech/agentpage#release`) without building on install.
 #
-# The branch holds only the installable files (dist, package.json without scripts, README, LICENSE).
+# The branch holds only the installable files (dist, skills, package.json without scripts, README, LICENSE).
 # Each release is a new commit on top of the last one, so commits that lockfiles point at stay reachable.
 #
 #   pnpm release              typecheck, test, build, commit to `release`, push
@@ -40,7 +40,7 @@ fi
 
 # Replace the branch contents with exactly the installable files.
 find "$WT" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-cp -R dist LICENSE README.md "$WT"/
+cp -R dist skills LICENSE README.md "$WT"/
 node -e '
   const fs = require("node:fs");
   const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));

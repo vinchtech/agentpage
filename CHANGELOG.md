@@ -2,7 +2,7 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
-## Not released yet
+## 0.11.0, 25 December 2026
 
 ### New
 
