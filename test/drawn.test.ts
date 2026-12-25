@@ -13,6 +13,7 @@ const makeSpec = (isolation: IsolationMode, slots: Record<string, SlotDef>) =>
     media: { images: { validateSrc: () => ({ ok: false }) } },
   });
 const REPORT = '<address class="et-address"><strong>Ramen</strong><a class="et-report" href="/report">Report</a></address>';
+const MARKED = REPORT.replace("<address", '<address data-ap-part="report"');
 const PAGE = '<main class="w"><h1>Ramen</h1><p>Hello there</p></main><footer><ap-slot name="report"></ap-slot></footer>';
 const SLOT = '<ap-slot name="report"></ap-slot>';
 const WHITE = "body{background:#fff}";
@@ -164,9 +165,9 @@ describe.each(["shadow-dom", "scoped-css"] as const)("what the host draws in a p
     const options = { renderFallback: () => REPORT };
     expect(await errors("a{visibility:hidden}", options, "<p>Hello there</p>", { fallback: "below" })).toEqual(["protected-slot-hidden"]);
     expect(await errors("p{color:#111}", options, "<p>Hello there</p>", { fallback: "below" })).toEqual([]);
-    expect(await errors("p{position:absolute;inset:0;background:#fff}", options, "<p>Hello there</p>", { fallback: "below" })).toEqual(["protected-slot-covered"]);
+    expect(await errors("p{position:absolute;inset:0;z-index:2;background:#fff}", options, "<p>Hello there</p>", { fallback: "below" })).toEqual(["protected-slot-covered"]);
     // Drawn outside the page.
-    expect(await errors("p{position:absolute;inset:0;background:#fff}", { renderFallback: () => "" }, "<p>Hello there</p>", { fallback: "below" })).toEqual([]);
+    expect(await errors("p{position:absolute;inset:0;z-index:2;background:#fff}", { renderFallback: () => "" }, "<p>Hello there</p>", { fallback: "below" })).toEqual([]);
   });
 
   it("finds a protected part inside a repeating slot", async () => {
@@ -187,22 +188,22 @@ describe.each(["shadow-dom", "scoped-css"] as const)("what the host draws in a p
     const slot = { protectedClasses: undefined, styleHooks: [hook] };
     for (const css of [".et-report{display:none}", ".et-report{color:#fff}", ".et-report{position:absolute;left:-9999px}"]) expect(await errors(css, { resolveSlots: undefined }, PAGE, slot), css).toEqual(["protected-slot-hidden"]);
     // A layer under it is fine once the part is lifted by that class.
-    expect(await errors("main{position:absolute;inset:0;background:red}footer .et-report{position:relative;z-index:1}", { resolveSlots: undefined }, PAGE, slot)).toEqual([]);
+    expect(await errors("main{position:absolute;inset:0;z-index:2;background:red}footer .et-report{z-index:3}", { resolveSlots: undefined }, PAGE, slot)).toEqual([]);
   });
 
   it("keeps a hidden part of a stored page where a visitor can open it, unless it has another place", async () => {
     const html = `<details open name="a"><summary>A</summary><p>x</p></details><details open name="a"><summary>B</summary><ap-slot name="report"></ap-slot></details>`;
     const served = (fallback: "none" | "below") => renderPage(makeSpec(isolation, { report: { protected: true, fallback } }), { html, css: "" }, { resolveSlots: () => ({ report: REPORT }), renderFallback: () => REPORT });
     expect(await errors("", {}, html)).toEqual(["protected-slot-hidden"]);
-    expect((await served("none")).html).toContain(`<summary>B</summary>${REPORT}</details>`);
-    expect((await served("below")).html).toMatch(new RegExp(`<summary>B</summary></details>.*${REPORT}`, "s"));
+    expect((await served("none")).html).toContain(`<summary>B</summary>${MARKED}</details>`);
+    expect((await served("below")).html).toMatch(new RegExp(`<summary>B</summary></details>.*${MARKED}`, "s"));
   });
 
   it("still renders a stored page, and draws it once", async () => {
     let times = 0;
     const page = await run("a{visibility:hidden}", { skipCardinalityChecks: true, resolveSlots: () => { times++; return { report: REPORT }; } });
     expect(page.errors).toEqual([]);
-    expect(page.bodyHtml).toContain(`<footer>${REPORT}</footer>`);
+    expect(page.bodyHtml).toContain(`<footer>${MARKED}</footer>`);
     expect(times).toBe(1);
   });
 });
@@ -232,11 +233,8 @@ describe("vertical text", () => {
   });
 
   it.each([
-    [".v{writing-mode:vertical-rl}.o{position:absolute;inset-inline:0;width:100%;background:red}"],
-    [".v{writing-mode:vertical-rl}.o{position:absolute;inset:0 auto auto 0;inline-size:100%;block-size:100%;background:red}"],
-    [".v{writing-mode:vertical-rl}.o{position:relative;margin-right:-300px;background:red}"],
-    [".v{writing-mode:vertical-lr}.o{position:relative;margin-block-start:-300px;background:red}"],
-    [".o{position:relative;margin-block-start:-300px;background:red}"],
+    [".v{writing-mode:vertical-rl}.o{position:absolute;inset-inline:0;inset-block:0;z-index:2;background:red}"],
+    [".v{writing-mode:vertical-rl}.o{position:absolute;inset:0 auto auto 0;inline-size:100%;block-size:100%;z-index:2;background:red}"],
   ])("still finds a layer over the part: %s", async (css) => {
     expect(await check(`<h1>Hi</h1><div class="v">${PAY}<div class="o"></div></div>`, css)).toEqual(["protected-slot-covered"]);
   });

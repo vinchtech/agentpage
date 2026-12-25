@@ -105,7 +105,7 @@ describe("renderPage", () => {
     expect(res.html).toContain('<style data-ap-theme>:host{--bg:#000}</style>');
     expect(res.html).not.toContain("--evil");
     expect(res.html).toContain('<style data-ap-fonts>@font-face{font-family:"Inter"}</style>');
-    expect(res.html).toContain('<div class="ap-slot-live v" data-slot-live="true"><button hx-post="/vote">12</button></div>');
+    expect(res.html).toContain('<div data-ap-part="vote" class="ap-slot-live v" data-slot-live="true"><button hx-post="/vote">12</button></div>');
     expect(res.html).toContain('<svg data-icon="lucide:star"></svg>');
     expect(res.html).toContain('data-theme="dark"');
     expect(res.html).toContain('lang="en"');

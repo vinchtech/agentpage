@@ -28,7 +28,7 @@ import { addressForRule, isUnsafeScheme, isWeb, judgeMedia, readAddress } from "
 import { isOverBytes, sanitizeInlineStyle, sanitizeSvgValue } from "./css.js";
 import { linkMismatch, withoutTrickCharacters } from "./deceptive.js";
 import { checkStructure } from "./structure.js";
-import type { OutlineElement } from "./hidden.js";
+import { PART, type OutlineElement } from "./hidden.js";
 import { addedElement, adder, isOverCopied, settle, tagsAndComments } from "./parsed.js";
 import { parseVideoUrl, type VideoEmbed } from "./video.js";
 
@@ -53,6 +53,8 @@ export interface SlotUse {
   template?: DesignPart[];
   /** For a template slot: its own behaviour attributes, checked and escaped (` data-b-carousel="loop"`), to write on the host's list element. */
   behaviours?: string;
+  /** The page may not hide it (`SlotDef.protected`). */
+  protected?: true;
   line: number;
   column: number;
 }
@@ -120,8 +122,6 @@ export interface SanitizeHtmlResult {
   toc: TocEntry[];
   /** The page's elements in order, for the check on hidden text and parts. @internal */
   outline: OutlineElement[];
-  /** How long the text outside any element is on one line, in em. @internal */
-  looseText: number;
   /** Links to a place that nothing in the HTML has; a slot may still draw it. Empty with `skipCardinalityChecks`. */
   missingAnchors: { id: string; line: number; column: number }[];
 }
@@ -496,7 +496,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       searchText: "",
       toc: [],
       outline: [],
-      looseText: 0,
       missingAnchors: [],
     };
   }
@@ -530,7 +529,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   let openTemplate: { use: SlotUse; outer: DesignPart[] } | null = null;
 
   const outline: OutlineElement[] = [];
-  let looseText = 0;
   /** Children written so far have this as their last sibling; -1 is the page's root. */
   const lastChild = new Map<number, number>();
   const openElement = (): number => {
@@ -694,16 +692,18 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     }
 
     const { line, column } = locAt(pos);
+    const isPart = spec.protectedSlotNames.has(slotName);
     const slotUse: SlotUse = {
       name: slotName,
       ...(id ? { id } : {}),
       ...(classes ? { classes } : {}),
       attrs: validatedAttrs,
       ...(innerText ? { innerText: transformText(innerText) } : {}),
+      ...(isPart ? { protected: true as const } : {}),
       line,
       column,
     };
-    addToOutline(pos, { tag: spec.slots[slotName]?.tag?.toLowerCase() ?? spec.slotTag, id, classes: classes?.split(" ") ?? [], slot: slotName });
+    addToOutline(pos, { tag: spec.slots[slotName]?.tag?.toLowerCase() ?? spec.slotTag, id, classes: classes?.split(" ") ?? [], slot: slotName, ...(isPart ? { attributes: new Map([[PART, slotName]]) } : {}) });
     flush();
     parts.push({ kind: "slot", slot: slotUse });
     if (!openTemplate) slotCounts.set(slotName, (slotCounts.get(slotName) ?? 0) + 1);
@@ -1160,7 +1160,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           const long = (shown.length + (shown.match(/[\u1100-\u11ff\u2e80-\ud7af\uf900-\ufaff\uff00-\uffef]/g)?.length ?? 0)) / 2;
           const el = outline[openElement()];
           if (el) [el.text, el.textLength] = [true, (el.textLength ?? 0) + long];
-          else looseText += long;
         }
         const pre = stack.find((e) => e.tag === "pre" && e.el !== undefined);
         if (pre) {
@@ -1752,7 +1751,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     searchText: text.slice(0, spec.html.maxText),
     toc,
     outline,
-    looseText,
     // A link that the host's own rule answers is the host's to know.
     missingAnchors: spec.links.resolve ? missingAnchors.filter((_, i) => unanswered.has(missingAt[i]!)) : missingAnchors,
   };

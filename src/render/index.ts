@@ -30,7 +30,7 @@ import { findDrawn, pageOutline } from "../sanitize/drawn.js";
 import { isOnePiece, onePiece, ownPiece } from "../sanitize/parsed.js";
 import { findPartRules } from "../sanitize/shown.js";
 import { findFaded } from "../sanitize/faded.js";
-import { findHidden, mergeOutlines } from "../sanitize/hidden.js";
+import { findHidden, mergeOutlines, PART } from "../sanitize/hidden.js";
 import { findHardToRead, findHardToReadInSlots } from "../sanitize/legibility.js";
 import { sceneCss } from "../scene/styles.js";
 import { parseDisclosure, type Disclosure } from "../standard/index.js";
@@ -39,6 +39,7 @@ import { isFontAllowed, resolveSlotCardinality, type PageSpec, type SlotFallback
 import type { PageHead } from "../edits/index.js";
 import type { VideoEmbed } from "../sanitize/index.js";
 import { cleanHead } from "./head.js";
+import { liftCss, markClasses, markPart } from "./parts.js";
 
 export { HEAD_LIMITS, renderHead, type RenderHeadOptions } from "./head.js";
 export { contentSecurityPolicy, type PolicyAdditions } from "./policy.js";
@@ -230,7 +231,7 @@ export function renderTemplate(template: readonly DesignPart[], options: RenderT
     template
       .map((p) => {
         if (p.kind === "icon") return options.renderIcon?.(p.icon) ?? "";
-        if (p.kind === "slot") return options.renderSlot(p.slot);
+        if (p.kind === "slot") return p.slot.protected ? markPart(options.renderSlot(p.slot), p.slot.name) : options.renderSlot(p.slot);
         return options.itemHref === undefined ? p.html : fillItemHref(p.html, options.itemHref);
       })
       .join(""),
@@ -309,6 +310,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const resolved: SlotResolutionMap =
     h.slots.length > 0 && options.resolveSlots ? await options.resolveSlots(h.slots, ctx, { renderIcon }) : new Map();
 
+  const marked = (name: string, html: string): string => (spec.protectedSlotNames.has(name) ? markPart(html, name) : markClasses(html, spec.protectedSlotClasses));
   const framed = (use: SlotUse, html: string): string => {
     if (spec.slots[use.name]?.interactive !== "htmx") return html;
     const cls = use.classes ? `ap-slot-live ${use.classes}` : "ap-slot-live";
@@ -316,7 +318,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   };
   const slotHtml = h.slots.map((use, i) => {
     const drawn = lookupSlotHtml(resolved, use, i);
-    return drawn === undefined ? undefined : framed(use, drawn);
+    return drawn === undefined ? undefined : marked(use.name, framed(use, drawn));
   });
 
   const placedSlots = new Set(h.slots.map((use) => use.name));
@@ -328,7 +330,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
   }
   // Nothing for one that the host draws outside the page.
   const outside = (side: OmittedFallbackSlot["fallback"]) =>
-    omittedFallbackSlots.filter((s) => s.fallback === side).map(({ name }) => ({ name, html: options.renderFallback?.(name, ctx) ?? "" })).filter((s) => s.html.trim());
+    omittedFallbackSlots.filter((s) => s.fallback === side).map(({ name }) => ({ name, html: marked(name, options.renderFallback?.(name, ctx) ?? "") })).filter((s) => s.html.trim());
   const [above, below] = [outside("above"), outside("below")];
 
   let slotCursor = 0;
@@ -338,9 +340,10 @@ export async function renderPage<TContext = Record<string, unknown>>(
     return slotHtml[slotCursor++] ?? framed(part.slot, "");
   });
 
+  const lift = liftCss(spec.isolation === "scoped-css" ? scopeClass : undefined);
   if (options.skipCardinalityChecks === false) {
     const common = { ...shared.outline, rules: shared.outline.rules.map((r) => ({ ...r, origin: "shared" as const })) };
-    const css = mergeOutlines(common, c.outline);
+    const css = mergeOutlines(hostOutline(lift, spec.isolation), common, c.outline);
     const tagsAround = (el: number): string[] => (el < 0 ? [] : [...tagsAround(h.outline[el]!.parent), h.outline[el]!.tag]);
     const inTemplate = (el: number): boolean => el >= 0 && (h.outline[el]!.slot !== undefined || inTemplate(h.outline[el]!.parent));
     const places = h.outline.filter((el) => el.slot !== undefined && !inTemplate(el.parent));
@@ -360,12 +363,14 @@ export async function renderPage<TContext = Record<string, unknown>>(
     const page = outlineWith("slots");
     const hidden = findHidden(page, css, scopeClass, spec.isolation, inlineOutline);
     const theme = serializeThemeVars(input.themeVars);
-    const host = hostOutline(`${options.baseCss ?? ""}\n${spec.isolation === "shadow-dom" ? ":host" : `.${scopeClass}`}{${theme}}`, spec.isolation);
-    const covered = findCovered(page, css, spec, scopeClass, inlineOutline, host, h.looseText).map(({ code = "protected-slot-covered", layer, when, line, column }) => {
+    const host = hostOutline(`${lift}${options.baseCss ?? ""}\n${spec.isolation === "shadow-dom" ? ":host" : `.${scopeClass}`}{${theme}}`, spec.isolation);
+    // The parts as the host draws them, or their placeholders when it does not draw them here.
+    const drawn = outlineWith("parts");
+    const all = mergeOutlines(host, common, c.outline);
+    for (const { code = "protected-slot-covered", layer, when, line, column } of findCovered(drawn, all, spec, scopeClass, inlineOutline)) {
       const params = { layer, where: when ? ` ${when}` : "" };
-      return createIssue(code, line, column, enMessage(code, params), params);
-    });
-    h.errors.push(...formatIssues(covered.filter((c) => c.code !== "protected-slot-cut-off"), options.formatter));
+      h.errors.push(...formatIssues([createIssue(code, line, column, enMessage(code, params), params)], options.formatter));
+    }
     const known: { line: number; column: number; cssLine: number | undefined }[] = [];
     const refuse = (list: Issue[], code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions", line: number, column: number, reason: string) =>
       list.push(...formatIssues([createIssue(code, line, column, enMessage(code, { reason }), { reason })], options.formatter));
@@ -377,19 +382,13 @@ export async function renderPage<TContext = Record<string, unknown>>(
       refuse(c.errors, "protected-slot-hidden", line, 1, reason);
       known.push({ line: -1, column: 1, cssLine: line });
     }
-    // The parts as the host draws them, or their placeholders when it does not draw them here.
-    const drawn = outlineWith("parts");
     const gone = known.map(({ line, column }) => ({ line, column }));
     for (const { code, reason, line, column, cssLine } of findDrawn(drawn, host, [common, c.outline], spec, scopeClass, inlineOutline)) {
       if (code !== "protected-slot-hidden" || !known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine))) refuse(h.errors, code, line, column, reason);
       if (code === "protected-slot-hidden") gone.push({ line, column });
     }
-    // One message for one mistake. A part that a rule of the page hides may be this one: its place is not known (-1).
-    const told = (c: Issue) => gone.some((k) => k.line < 0 || (k.line === c.line && k.column === c.column));
-    h.errors.push(...formatIssues(covered.filter((c) => c.code === "protected-slot-cut-off" && !told(c)), options.formatter));
     h.warnings.push(...formatIssues(hidden.slice(0, MAX_HIDDEN_WARNINGS).map(({ reason, line, column }) => createIssue("text-hidden", line, column, enMessage("text-hidden", { reason }), { reason })), options.formatter));
-    // The host's own base styles count too: they may already keep images within the page.
-    const all = mergeOutlines(host, common, c.outline);
+    // The host's own base styles count here too: they may already keep images within the page.
     const unseen = (list: readonly { element: number }[]) => new Set(list.map((f) => f.element));
     const reading = findHardToRead(page, all, spec, scopeClass, inlineOutline, { theme: input.theme, hidden: unseen(hidden) });
     const filled = outlineWith("all");
@@ -439,9 +438,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
     : "";
   const fontCss = options.fontFaceCss && usedFonts.length > 0 ? options.fontFaceCss(usedFonts) : "";
   const sceneRules = h.scenes.length > 0 ? sceneCss(spec.behaviourPrefix) : "";
-  const fullCss = [options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
-
   const bodyHtml = onePiece([...above.map((s) => s.html), ...pieces, ...below.map((s) => s.html)].join(""));
+  const partRules = bodyHtml.includes(` ${PART}="`) ? lift : "";
+  const fullCss = [partRules, options.baseCss ?? "", sceneRules, themeRule, fontCss, shared.css, c.css].filter(Boolean).join("\n");
   // In a shadow root the browser does not find `#part` itself; the runtime, in the core bundle, does.
   const usedBundles: PageBundle[] =
     spec.isolation === "shadow-dom" && !h.usedBundles.includes("core") && hasPageLinks(bodyHtml) ? ["core", ...h.usedBundles] : h.usedBundles;
@@ -455,6 +454,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
 
   let html: string;
   if (spec.isolation === "shadow-dom") {
+    const partStyleTag = partRules ? `<style data-ap-parts>${partRules}</style>` : "";
     const baseStyleTag = options.baseCss ? `<style data-ap-base>${escStyleText(options.baseCss)}</style>` : "";
     const sceneStyleTag = sceneRules ? `<style data-ap-scene>${sceneRules}</style>` : "";
     const themeStyleTag = themeRule ? `<style data-ap-theme>${escStyleText(themeRule)}</style>` : "";
@@ -466,7 +466,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     html =
       fontStyleTag +
       `<div class="ap-host" data-agentpage="true"${prefixAttr}${bundlesAttr} style="all:initial;display:block;contain:paint;isolation:isolate;position:relative;z-index:0">` +
-      `<template shadowrootmode="open">${baseStyleTag}${sceneStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
+      `<template shadowrootmode="open">${partStyleTag}${baseStyleTag}${sceneStyleTag}${themeStyleTag}${sharedStyleTag}${customStyleTag}${rootDiv}</template>` +
       `</div>`;
   } else {
     html = rootDiv;

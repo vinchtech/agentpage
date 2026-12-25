@@ -7,9 +7,9 @@
 // out of sight is no problem.
 import type { PageSpec } from "../spec/index.js";
 import { findFaded } from "./faded.js";
-import { mergeOutlines, type OutlineElement, type StyleOutline, type StyleValue } from "./hidden.js";
+import { mergeOutlines, PART, type OutlineElement, type StyleOutline, type StyleValue } from "./hidden.js";
 import type { DesignPart } from "./html.js";
-import { addedElement, adder, hasWords, isOverCopied, readPage, startTags } from "./parsed.js";
+import { addedElement, adder, isOverCopied, readPage, startTags } from "./parsed.js";
 import { findUnseen } from "./shown.js";
 
 /** Looked at per page. A slot that no longer fits is checked by its placeholder only. */
@@ -157,7 +157,10 @@ export function pageOutline<TContext>(page: DrawnPage, spec: PageSpec<TContext>,
   type Kept = Omit<OutlineElement, "parent" | "previous">;
   const kept = new Map<number, Kept>();
   /** One that the site draws above or below the page has no element of the author. */
-  const slotOf = (run: number): Kept => outline[runs[run]!.el] ?? { tag: spec.slotTag, classes: [], slot: runs[run]!.slot!, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
+  const slotOf = (run: number): Kept => {
+    const { slot, el } = runs[run]!;
+    return outline[el] ?? { tag: spec.slotTag, classes: [], slot: slot!, ...(spec.protectedSlotNames.has(slot!) ? { attributes: new Map([[PART, slot!]]) } : {}), text: false, hidden: false, behaviour: false, line: 0, column: 0 };
+  };
   /** What to keep of one slot; false for a slot that stays a placeholder. */
   const keep = (run: number): boolean => {
     const { slot: name, el: at } = runs[run]!;
@@ -190,11 +193,9 @@ export function pageOutline<TContext>(page: DrawnPage, spec: PageSpec<TContext>,
     room -= mine.length;
     for (const [node, el] of mine) kept.set(node, el);
     if (!part || show === "all") return true;
-    // The comment in front stands for the slot itself while there is nothing to see in it, and else for its words outside any element.
-    const mark = bySlot.get(run)!.find((n) => nodes[n]!.at === starts[run]);
-    if (mark === undefined) return true;
-    if (!mine.some(([, el]) => el.part)) kept.set(mark, { ...slotOf(run), absent: true });
-    else if (hasWords(runs[run]!.html)) kept.set(mark, { ...slotOf(run), absent: true, slot: undefined, part: { ...part, text: true, control: false } });
+    // The comment in front stands for the slot itself while there is nothing to see in it.
+    const comment = bySlot.get(run)!.find((n) => nodes[n]!.at === starts[run]);
+    if (comment !== undefined && !mine.some(([, el]) => el.part)) kept.set(comment, { ...slotOf(run), absent: true });
     return true;
   };
 

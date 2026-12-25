@@ -39,12 +39,14 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a protected part hidden by
   ])("refuses %s", async (css) => expect(await codes(css)).toContain("protected-slot-hidden"));
 
   it.each([
-    [".o{position:absolute;inset:0;pointer-events:none;backdrop-filter:blur(20px)}"],
-    [".o{position:absolute;inset:0;pointer-events:none;backdrop-filter:brightness(0)}"],
-    [".o{position:absolute;inset:0;pointer-events:none;-webkit-backdrop-filter:blur(20px)}"],
-    ["footer{opacity:.9;background:#fff}.o{position:absolute;inset:0;pointer-events:none;backdrop-filter:blur(20px)}"],
-    ["footer{display:grid}.in,.o{grid-area:1/1}.o{position:relative;pointer-events:none;backdrop-filter:blur(20px)}"],
-    ["footer{position:relative}footer::after{content:\"\";position:absolute;inset:0;pointer-events:none;backdrop-filter:contrast(0)}"],
+    [".o{position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:blur(20px)}"],
+    [".o{position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:brightness(0)}"],
+    [".o{position:absolute;inset:0;z-index:2;pointer-events:none;-webkit-backdrop-filter:blur(20px)}"],
+    ["footer{opacity:.9;background:#fff}.o{position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:blur(20px)}"],
+    ["footer{display:grid}.in,.o{grid-area:1/1}.o{z-index:2;pointer-events:none;backdrop-filter:blur(20px)}"],
+    ["footer{position:relative}footer::after{content:\"\";position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:contrast(0)}"],
+    // On top of the words of the part itself.
+    ["a::after{content:\"\";position:absolute;inset:0;background:#fff}"],
   ])("refuses a layer over it: %s", async (css) => expect(await codes(css)).toContain("protected-slot-covered"));
 
   it.each([
@@ -62,10 +64,12 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a protected part hidden by
     ["footer{background:linear-gradient(#fff,#eee)}.in{backdrop-filter:blur(8px)}"],
     [".et:hover{backdrop-filter:brightness(0)}"],
     ["main{backdrop-filter:brightness(0)}"],
-    [".o{position:absolute;inset:0;pointer-events:none;backdrop-filter:blur(1px)}"],
+    [".o{position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:blur(1px)}"],
     [".o{position:absolute;inset:0;z-index:-1;pointer-events:none;backdrop-filter:blur(20px)}"],
-    [".o{position:absolute;inset:0;pointer-events:none;backdrop-filter:brightness(1.1)}"],
-    ["footer{opacity:.9}.o{position:absolute;inset:0;pointer-events:none;backdrop-filter:blur(20px)}"],
+    [".o{position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:brightness(1.1)}"],
+    ["footer{opacity:.9}.o{position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:blur(20px)}"],
+    ["a::after{content:\"\";position:absolute;inset:0;background:linear-gradient(#0000,#fff5)}"],
+    ["a::after{content:\"\";position:absolute;inset:0;z-index:-1;background:#fff}"],
   ])("accepts %s", async (css) => expect(await codes(css)).toEqual([]));
 
   it("says what did it", async () => {

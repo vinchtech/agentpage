@@ -73,8 +73,6 @@ interface Cut {
   height: number | null;
   /** Visitors can scroll to what sticks out on the right or at the bottom. */
   rolls: readonly [x: boolean, y: boolean];
-  /** Of the page itself, which the site can give a height. */
-  page?: boolean;
 }
 
 /** What an element passes on to what is in it. */
@@ -293,20 +291,16 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
   /** Per element its place among the ones next to it, from 0. */
   const seats: number[] = [];
   elements.forEach((el, e) => { if (el.parent >= 0) seats[e] = inside[el.parent]!.push(e) - 1; });
-  return { elements, sheets, inside, seats, frames: css.frames, work: { done: 0 } };
+  return { elements, sheets, seats, frames: css.frames, work: { done: 0 } };
 }
 type Page = ReturnType<typeof page>;
 
 /** Works out the frames of a page's elements, with only the declarations that `counts` lets through. An element with less opacity than `faintest` is gone. */
 function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => boolean, faintest = FAINT) {
-  const { elements, inside: within, seats } = p;
+  const { elements, seats } = p;
   const memo = new Map<string, Frame>();
   const own: (readonly (Sheet & { id: string })[])[] = [];
   const sheetsOf = (e: number) => (own[e] ??= p.sheets(e).always.filter((s) => counts(s, elements[e]!)).map((s) => ({ ...s, id: idOf(s.when) })));
-  /** Has nothing in it that gives it a height: everything there is placed on its own. */
-  const hollows: boolean[] = [];
-  const hollow = (e: number): boolean =>
-    (hollows[e] ??= !elements[e]!.text && within[e]!.length > 0 && within[e]!.every((i) => p.sheets(i).always.some((s) => s.when === true && s.declarations.get("position")?.words[0] === "absolute")));
   /** Elements that look the same go by the first of them. */
   const same = new Map<string, number>();
   const first: number[] = [];
@@ -315,7 +309,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const { tag, style = "", text, attributes, parent, previous, byHost } = elements[e]!;
     const up = parent < 0 ? -1 : alike(parent);
     const inGrid = parent >= 0 && sheetsOf(parent).some((s) => /grid/i.test(s.declarations.get("display")?.text ?? ""));
-    const key = [up, tag, attributes?.get("dir"), style, text, byHost, previous < 0, inGrid && seats[e], parent >= 0 && hollow(parent), ...sheetsOf(e).map((s) => `${s.n}:${s.id}`)].join(" ");
+    const key = [up, tag, attributes?.get("dir"), style, text, byHost, previous < 0, inGrid && seats[e], ...sheetsOf(e).map((s) => `${s.n}:${s.id}`)].join(" ");
     if (!same.has(key)) same.set(key, e);
     return (first[e] = same.get(key)!);
   };
@@ -514,11 +508,10 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       if (width < SOME_WIDTH) lost(by("width", "max-width", "flex-basis", "left", "right") ?? around.by("grid-template-columns") ?? by("overflow-x"));
       if (height !== null && height < SOME_HEIGHT) lost(by("height", "max-height", "flex-basis", "aspect-ratio", "container-type", "top", "bottom") ?? around.by("grid-template-rows", "grid-auto-rows", "height") ?? by("overflow-y"));
       const rolls = (w: string) => /^(?:auto|scroll)$/.test(w);
-      edge.push({ left: [-bl, -bl], top: [-bt, -bt], ...within, rolls: [rolls(clipX), rolls(clipY)], page: e === 0 });
+      edge.push({ left: [-bl, -bl], top: [-bt, -bt], ...within, rolls: [rolls(clipX), rolls(clipY)] });
       sunk = null;
     } else if (height !== null && height < SOME_HEIGHT) sunk ??= by("height", "max-height");
     if (mb <= -100) sunk ??= by("margin-bottom");
-    if (out && holder.height === null && holder.cuts.some((cut, i) => i > 0 && !cut.page) && hollow(elements[e]!.parent)) sunk ??= by("position");
 
     const indent = get("text-indent") === undefined ? around.indent : { n: length("text-indent", width) ?? 0, by: by("text-indent") };
     const layout = /grid/.test(display) ? "grid" : /flex|-webkit-(?:inline-)?box/.test(display) ? (/^column/.test(word("flex-direction")) ? "column" : "row") : "";
@@ -767,8 +760,10 @@ export function findPartRules<TContext>(css: StyleOutline, spec: PageSpec<TConte
   const always = new Map<string, Sheet[]>();
   const empty = page([el], css, spec, scopeClass, () => new Map(), new Set([0, 1]));
   const sheet = (rule: StyleRule): Sheet => ({ n: 0, rule, declarations: rule.declarations, when: true, weight: 0 });
+  // Every part is lifted, which gives it a position.
+  const lift = css.rules.filter((r) => r.origin === "host").map(sheet);
   const look = (sheets: readonly Sheet[], only?: StyleRule) => {
-    const p = { ...empty, sheets: (e: number) => ({ always: e === 0 ? [] : [...sheets], starts: [] }) };
+    const p = { ...empty, sheets: (e: number) => ({ always: e === 0 ? [] : [...lift, ...sheets], starts: [] }) };
     for (const width of [1280, 360]) {
       const s: Situation = new Map([["width", width]]);
       const { start, step } = framer(p, () => true);

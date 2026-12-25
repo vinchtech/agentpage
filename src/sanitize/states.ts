@@ -9,8 +9,8 @@ import { outside, partMatches, type Ask, type OutlineElement, type SelectorPart,
 /** States that last only while the visitor does something. Browsers let :visited change colours only. */
 const PASSING = /^(?:hover|active|focus|focus-visible|focus-within|visited)$/;
 const CONTROL = /^(?:button|input|select|textarea|fieldset|option|optgroup)$/;
-/** Attributes that say how something is now, and not what it is. */
-const CHANGING = /^(?:disabled|open|hidden|checked|aria-.+|data-.+)$/;
+/** Attributes that say how something is now, and not what it is, such as the mark on a protected part. */
+const CHANGING = /^(?:disabled|open|hidden|checked|aria-.+|data-(?!ap-part$).+)$/;
 /** How an attribute that is not there is written as an answer. */
 const ABSENT = "(none)";
 /** A condition of more questions than this becomes a single one of its own. */

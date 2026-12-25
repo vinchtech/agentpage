@@ -46,6 +46,9 @@ export interface OutlineElement {
   column: number;
 }
 
+/** Marks the outermost elements of every protected part, with the name of its slot. An author cannot write it. */
+export const PART = "data-ap-part";
+
 export interface DrawnPart {
   slot: string;
   /** Which placement of the slot. */

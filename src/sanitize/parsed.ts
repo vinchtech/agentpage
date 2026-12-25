@@ -162,6 +162,9 @@ export function readPage(html: string, inShadowRoot: boolean): PageNode[] {
   return nodesOf(template!.content.childNodes[0] as Tree.Element).map((n) => ({ ...n, at: n.at === undefined ? undefined : n.at - root.length }));
 }
 
+/** The elements in what a host draws, which can be a part of a table. */
+export const readPiece = (html: string): PageNode[] => nodesOf(parse(html, placeOf(html)));
+
 /**
  * HTML that can go in a page as one closed piece: nothing in it ends an element around it, and what comes after it stays in
  * its place. HTML that already is one comes back as it was; any other is nested the way a browser does it. For a host that
