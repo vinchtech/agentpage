@@ -55,6 +55,8 @@ export interface DesignGuideOptions<TContext = Record<string, unknown>> {
   can?: { listPages?: boolean; listImages?: boolean; goBack?: boolean };
   /** Document the surgical edits workflow (default true; set false when the host's tools take no edits). */
   includeEdits?: boolean;
+  /** Set false when the host saves pages without `checkPage()`, so with `sanitizeHtml()` and `sanitizeCss()` alone. What only that check finds is advice then, and not a promise. */
+  checkPage?: boolean;
   /** Extra host-specific sections merged into the JSON guide. */
   extra?: Readonly<Record<string, unknown>>;
 }
@@ -420,9 +422,17 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     "No on* event handlers, no hx-* attributes and no javascript: or data: URLs.",
     `ids: a letter, then letters, digits, - and _, at most 128 characters; the host may reserve some. Classes: the same, at most 64 characters.`,
     `Give every <img> an alt that says what it shows, or alt="" when it is only decoration.`,
-    "Text that visitors cannot see but software can read gives a warning: the hidden attribute, or CSS without size, off the screen or not displayed, when nothing on the page brings it back. Text for screen readers goes in alt or aria-label.",
-    `A link or button whose text has a contrast under 2 with its background is refused, in dark mode and every theme too, and so is one that this site draws in a slot. ${spec.isolation === "shadow-dom" ? `A rule such as .${spec.rootClass} a { color: inherit } outweighs .button { color: #fff }: write a { … } for links in general.` : "Give a button its colour with a selector that weighs more than your rules for links."}`,
-    "These give a warning too, because they make a page hard to use: text with a contrast under 4.5 (3 for large text) or smaller than 11px, a focus outline that is taken away without another focus style, anything wider than a phone that does not scroll, links and buttons without a name, skipped heading levels, links to # or to an id that is not there, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
+    ...(options.checkPage === false
+      ? [
+          "Write no text that visitors cannot see but software can read. Text for screen readers goes in alt or aria-label.",
+          "Nobody checks this here, so look yourself: text needs a contrast of at least 4.5 with its background (3 for large text), in dark mode and every theme too, and at least 11px. Keep a focus style, and let nothing but what scrolls get wider than a phone.",
+          "These give a warning, because they make a page hard to use: links and buttons without a name, skipped heading levels, links to #, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
+        ]
+      : [
+          "Text that visitors cannot see but software can read gives a warning: the hidden attribute, or CSS without size, off the screen or not displayed, when nothing on the page brings it back. Text for screen readers goes in alt or aria-label.",
+          `A link or button whose text has a contrast under 2 with its background is refused, in dark mode and every theme too, and so is one that this site draws in a slot. ${spec.isolation === "shadow-dom" ? `A rule such as .${spec.rootClass} a { color: inherit } outweighs .button { color: #fff }: write a { … } for links in general.` : "Give a button its colour with a selector that weighs more than your rules for links."}`,
+          "These give a warning too, because they make a page hard to use: text with a contrast under 4.5 (3 for large text) or smaller than 11px, a focus outline that is taken away without another focus style, anything wider than a phone that does not scroll, links and buttons without a name, skipped heading levels, links to # or to an id that is not there, ids used twice, tags that are not closed, and placeholder text. Fix them before publishing.",
+        ]),
     `Write end tags for slots and icons. A behaviour's value is at most 300 characters, without < > \\ \` { }.${Number.isFinite(spec.html.maxBehaviours) ? ` At most ${spec.html.maxBehaviours} behaviours per page.` : ""}`,
     `Icons: <${spec.iconTag} name="set:icon"></${spec.iconTag}> renders an inline SVG icon; size is a number of pixels (20) or a length (1.5em).`,
     ...(spec.scenes ? [`3D: <${spec.sceneTag}> runs three.js code; see scenes. Its code counts towards the maximum size.`] : []),

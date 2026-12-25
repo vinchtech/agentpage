@@ -45,6 +45,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **Your own behaviours** can say in `holds` which values are words or an address, and in `replaces` where they put something in the place of what the page wrote. The same checks then apply as for the built-in ones.
 - **Pages made to be slow are not.** 300 KB of tags that never close took up to 50 seconds, and now a third of a second. Small pages with many variables, screen sizes or layers took up to a minute, and now a few seconds at most.
 - The design guide writes your own prefix in the text about behaviours, and leaves out players for files that you don't take.
+- `buildDesignGuide()` takes `checkPage: false`, for apps that only use `sanitizeHtml()` and `sanitizeCss()`. What those two don't find, such as text that can't be read, is then written as advice.
 
 ### Fixed
 

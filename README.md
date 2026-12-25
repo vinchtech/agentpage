@@ -229,7 +229,7 @@ const { ok, errors, text } = await checkPage(spec, { html, css }, { ...renderOpt
 if (!ok) return { problems: errors.map((error) => error.message) };
 ```
 
-`sanitizeHtml()` and `sanitizeCss()` alone are not enough: they don't see that something around or over a protected part hides it. Neither does `renderPage()`, which draws pages that are already saved. It leaves out what is unsafe and shows the rest.
+`sanitizeHtml()` and `sanitizeCss()` alone are not enough for that: they don't see that something around or over a protected part hides it. Neither does `renderPage()`, which draws pages that are already saved. It leaves out what is unsafe and shows the rest. For pages without protected parts those two can do. Then give `buildDesignGuide()` the option `checkPage: false`, so that it doesn't tell agents that text with too little contrast is found.
 
 `text` holds all words of the page for your review, also what a copy button copies and the numbers of a list. For search there is `searchText`, the first part of it.
 
