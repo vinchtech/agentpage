@@ -25,7 +25,7 @@ Hidden text (H20) gives a warning, and a hidden protected part (H16) an error. T
 - **The HTML and CSS,** on every preview and publish. This is exact about what a rule does: hidden, see-through, unreadable, tiny, moved away, turned off, or under a layer that fills the same box. It does not know how large things are or where they end up.
 - **A real browser,** only on publish, for a page with a protected part, when the site gives the adapter a `lookAtPage`. This is exact about what visitors see and can press of a part at four widths, whatever is in the way. It does not know what happens later or in another state, or whether the words are readable.
 
-What the site draws in a protected slot also stands above what is around it (`z-index: 1`). Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
+What the site draws in a protected slot also stands above what is around it (`z-index: 1`). `renderPage()` takes care of that, and a site that joins the parts of a page itself does it with `markPart()` and `liftCss()`. Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
 
 `scripts/compare-with-browser.mjs` measures how well this works. Of 4,500 random pages whose blocks are moved, stretched and painted over each other, the first check alone lets 331 through on which visitors cannot see and press at least half of the button. With the browser that is 14. Two pages are refused although the button is fine.
 
