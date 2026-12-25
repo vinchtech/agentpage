@@ -505,7 +505,7 @@ What changed is in the [changelog](https://github.com/vinchtech/agentpage/blob/m
 After committing a change on `main` with a new version in `package.json` and its changes in `CHANGELOG.md`:
 
 1. Run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch.
-2. Run `gh workflow run publish.yml`. GitHub tests and builds it again, and puts the package on npm. npm trusts that job, so it needs no sign-in.
+2. Run `gh workflow run publish.yml`. GitHub tests and builds it again, and hands the package to npm. It goes live once the owner approves it with 2FA, under Staged Packages on npmjs.com.
 3. In each app that uses it, run `npm update pagebyagent` (or `pnpm update pagebyagent`), check it, and commit the lockfile.
 
 ## Development

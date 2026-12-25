@@ -1,9 +1,11 @@
 name: Publish to npm
 
 # Starts only by hand, after a release: `gh workflow run publish.yml`. A push never publishes.
+# It hands the package to npm, and npm holds it until the owner approves it with 2FA (npmjs.com,
+# Staged Packages). So write access to this repo is not enough to put a version live.
 # npm trusts this workflow by the name of this file (npmjs.com, pagebyagent, Settings, Trusted
-# Publisher), so there is no token to keep and nobody has to sign in. A new file name needs a new
-# entry there.
+# Publisher), so there is no token to keep. A new file name needs a new entry there. Leave
+# `npm publish` unticked in it: that would skip the approval.
 on:
   workflow_dispatch:
 
@@ -44,7 +46,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # May publish, so only npm itself runs here, on the finished package.
+  # May hand a package to npm, so only npm itself runs here, on the finished package.
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -61,4 +63,4 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package
-      - run: npm publish ./pagebyagent-*.tgz --ignore-scripts
+      - run: npm stage publish ./pagebyagent-*.tgz --ignore-scripts
