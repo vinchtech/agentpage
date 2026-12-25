@@ -23,6 +23,8 @@ It gives you a third option: free-form design inside a contract you define.
 
 ## Quick start
 
+> **Working on a site's code with an agent?** Pages of customers and listings never go in the code, also not as a seed or a fallback. They go through the site's MCP server into its database. See [the skill for whoever builds the site](#a-skill-for-whoever-builds-the-site).
+
 A complete site with one profile page that an agent can design. It needs Node 22.13 or newer.
 
 ```bash
@@ -204,6 +206,26 @@ It compares the HTML and CSS, not fonts or your own fields. Two publishes in the
 ### Going back to an earlier version
 
 Give the adapter `listVersions` and `getVersion`, as above, and people can say "put it back as it was last week". Their agent lists the versions with `get_design`, previews the one they mean with `from_version`, and publishes that preview. Older versions go through today's checks again, and the version they replace is kept too.
+
+### Pages that nobody has claimed yet
+
+A directory often has listings before their makers arrive. `resolveContext` lets only the maker in, so nobody can make a page for those, also not you. Give the adapter a `siteOwner`, and you can, with the same tools and the same checks:
+
+```js
+siteOwner: {
+  // The account you sign in with yourself. Without the setting nobody is the site's owner.
+  isOwner: (user) => !!process.env.SITE_OWNER && user === process.env.SITE_OWNER,
+  // The page's context as long as nobody has claimed it, and otherwise null. Here an unclaimed page has no owner, so let that column be empty.
+  unclaimed: (name) => (findPage(name).owner === null ? { name } : null),
+},
+```
+
+- **It ends by itself.** Once someone claims the page, `unclaimed` gives `null`, and only they can change it. It is asked for every call, and once more right before a page goes live. If a claim and a publish can cross in the same instant, check the claim again in the database when you save.
+- **It adds a right, and takes none away.** It is only asked when `resolveContext` says `forbidden`. So let that be its answer for a page that exists and isn't theirs, `unauthenticated` for someone who isn't signed in, and `not_found` for a page that doesn't exist.
+- **You can tell these pages apart.** `savePreview`, `saveLive`, `verifyChallenge` and `beforePublish` get `bySiteOwner: true`. Store it with the page, for example to say "made by us" on it. The agent sees `acting_as: "site_owner"`.
+- **Your list is yours to fill.** Let `listPages` also give the unclaimed pages when the site's owner asks.
+
+Taking down the page of someone who did claim it is moderation. That is not part of this: do it on your own admin side.
 
 ### Finding pages and images
 
@@ -442,6 +464,12 @@ Few chat apps read skills from MCP servers yet ([current list](https://modelcont
 
 If you use `createDesignMcpTools()`, call `buildDesignSkill(tools, { site, noun })`.
 
+### A skill for whoever builds the site
+
+An agent that can edit your site's code easily puts a customer's page in the code, where that customer can't change it. The skill [`agent-pages-owner`](https://github.com/vinchtech/agentpage/blob/main/skills/agent-pages-owner/SKILL.md) stops that: pages of customers and listings go through your MCP server into your database, also the ones you have made yourself. It also says what to do when the tools don't allow it yet, and how to move pages that are already in the code.
+
+It comes with the package. For Claude Code, copy the folder `node_modules/pagebyagent/skills/agent-pages-owner` to `.claude/skills/` in your repository.
+
 ### Icons
 
 Run `pagebyagent copy-assets --icons=lucide --icon-names=icon-names.json`, then:
@@ -505,7 +533,7 @@ What changed is in the [changelog](https://github.com/vinchtech/agentpage/blob/m
 After committing a change on `main` with a new version in `package.json` and its changes in `CHANGELOG.md`:
 
 1. Run `pnpm release`. It typechecks, tests, builds and pushes the result to the `release` branch.
-2. Run `npm publish`. It tests and builds again, and puts the package on npm.
+2. Run `gh workflow run publish.yml`. GitHub tests and builds it again, and hands the package to npm. It goes live once the owner approves it with 2FA, under Staged Packages on npmjs.com.
 3. In each app that uses it, run `npm update pagebyagent` (or `pnpm update pagebyagent`), check it, and commit the lockfile.
 
 ## Development

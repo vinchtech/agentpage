@@ -10,7 +10,7 @@ import { DEFAULT_BEHAVIOUR_PREFIX } from "../behaviours/manifest.js";
 import { VIDEO_PLAYER_ORIGINS, escAttr, escText } from "../sanitize/index.js";
 import { escStyleText } from "../sanitize/css.js";
 import { renderPage } from "../render/index.js";
-import { pageInput } from "./tools.js";
+import { pageInput, resolveAccess } from "./tools.js";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
 export const DEFAULT_VIEW_TOOL_NAME = "render_design_view";
@@ -99,7 +99,7 @@ export function createDesignViewTool(spec, adapter, options = {}) {
                 return { status: "invalid", errors: { _: parsed.error.issues[0]?.message ?? "Invalid input" } };
             const input = parsed.data;
             const target = input[targetField];
-            const res = await adapter.resolveContext(target, caller, "get");
+            const res = await resolveAccess(adapter, target, caller, "get");
             if (!res.ok)
                 return { status: res.status, ...(res.message ? { message: res.message } : {}) };
             const ctx = res.context;

@@ -96,6 +96,21 @@ export interface HookInfo {
     /** True when the draft is an unedited stored preview being promoted. */
     unedited: boolean;
     previewId?: string;
+    /** Set when the site's owner makes a page that nobody has claimed (`siteOwner`). Store it, so you can tell these pages apart. */
+    bySiteOwner?: true;
+}
+/** Lets whoever runs the site make pages for listings that nobody has claimed yet, with the same tools and checks as everyone. */
+export interface SiteOwner<TContext, TCaller> {
+    /**
+     * Whether this caller runs the site: compare the account they signed in with to one from your settings. A setting that
+     * is missing has to give `false`. Only `true` counts.
+     */
+    isOwner(caller: TCaller): Promise<boolean> | boolean;
+    /**
+     * The page's context when nobody has claimed it, and otherwise `null`. Look it up every time: it is asked for every call,
+     * and once more right before a page goes live.
+     */
+    unclaimed(target: string, operation: DesignOperation): Promise<TContext | null> | TContext | null;
 }
 export interface SaveMeta extends HookInfo {
     verified: boolean;
@@ -110,6 +125,11 @@ export interface SaveMeta extends HookInfo {
 export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields> {
     /** Authenticate the caller and load the target's context (used for slots, links and media rules). */
     resolveContext(target: string, caller: TCaller, operation: DesignOperation): Promise<ResolveContextResult<TContext>> | ResolveContextResult<TContext>;
+    /**
+     * Asked only when `resolveContext` says `forbidden`, so that has to be its answer for a page that exists and isn't the
+     * caller's. The right ends by itself when `unclaimed` no longer gives a context.
+     */
+    siteOwner?: SiteOwner<TContext, TCaller>;
     getLive(target: string, ctx: TContext): Promise<StoredLiveDesign<TFields> | null> | StoredLiveDesign<TFields> | null;
     saveLive(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{
         url: string;
@@ -145,7 +165,7 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
     listVersions?(target: string, ctx: TContext): Promise<readonly DesignVersion[]> | readonly DesignVersion[];
     /** One of those versions as it was stored, or null when this page has no such version. */
     getVersion?(target: string, versionId: string, ctx: TContext): Promise<DesignDraft<TFields> | null> | DesignDraft<TFields> | null;
-    /** The pages this caller may edit, and no others. */
+    /** The pages this caller may edit, and no others. For the site's owner that includes the pages nobody has claimed. */
     listPages?(caller: TCaller, query: ListQuery): Promise<{
         pages: readonly DesignPageEntry[];
         nextCursor?: string;
@@ -173,6 +193,10 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
      */
     renderInput?(ctx: TContext): Pick<RenderPageInput, "sharedCss" | "themeVars" | "theme" | "lang">;
 }
+/** Who may do this: whoever `resolveContext` lets in, or the site's owner on a page that nobody has claimed. */
+export declare function resolveAccess<TContext, TCaller, TFields extends DesignFields>(adapter: DesignHostAdapter<TContext, TCaller, TFields>, target: string, caller: TCaller, operation: DesignOperation): Promise<ResolveContextResult<TContext> & {
+    bySiteOwner?: true;
+}>;
 /** A design as the site draws it: for the check and for the preview in the chat. */
 export declare function pageInput<TContext, TCaller, TFields extends DesignFields>(adapter: DesignHostAdapter<TContext, TCaller, TFields>, { html, css, fonts, head, disclosure }: DesignDraft<TFields>, ctx: TContext): RenderPageInput;
 export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>> {

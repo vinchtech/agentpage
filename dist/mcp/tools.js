@@ -13,6 +13,19 @@ import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown } from "./guide.js";
 import { resolveToolNames } from "./names.js";
 import { addToLineage, buildsOn, designRevision } from "./revision.js";
+/** Who may do this: whoever `resolveContext` lets in, or the site's owner on a page that nobody has claimed. */
+export async function resolveAccess(adapter, target, caller, operation) {
+    const own = await adapter.resolveContext(target, caller, operation);
+    if (own.ok || own.status !== "forbidden" || !adapter.siteOwner)
+        return own;
+    if ((await adapter.siteOwner.isOwner(caller)) !== true)
+        return own;
+    const context = await adapter.siteOwner.unclaimed(target, operation);
+    if (context === null || context === undefined) {
+        return { ok: false, status: "forbidden", message: "Someone has claimed this page, so only they can change it. The site's owner can no longer do that." };
+    }
+    return { ok: true, context, bySiteOwner: true };
+}
 /** A design as the site draws it: for the check and for the preview in the chat. */
 export function pageInput(adapter, { html, css, fonts, head, disclosure }, ctx) {
     return { ...adapter.renderInput?.(ctx), html, css, ...(fonts ? { fonts } : {}), ...(head ? { head } : {}), ...(disclosure ? { disclosure } : {}) };
@@ -150,10 +163,10 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
         confirm: z.literal(true).describe("Must be true: removes the live design."),
     });
     async function context(target, caller, op) {
-        const res = await adapter.resolveContext(target, caller, op);
+        const res = await resolveAccess(adapter, target, caller, op);
         if (!res.ok)
             return { ok: false, out: fail(res.status, res.message) };
-        return { ok: true, ctx: res.context };
+        return { ok: true, ctx: res.context, by: res.bySiteOwner ? { bySiteOwner: true } : {}, as: res.bySiteOwner ? { acting_as: "site_owner" } : {} };
     }
     async function validate(written, ctx) {
         const fields = written.fields === undefined ? undefined : options.fieldsSchema?.safeParse(written.fields);
@@ -442,12 +455,13 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             const live = await adapter.getLive(target, c.ctx);
             const versions = input.include_versions === true ? { versions: (await adapter.listVersions(target, c.ctx)).slice(0, MAX_VERSIONS).map((v) => ({ version_id: v.id, ...(v.updatedAt ? { updated_at: v.updatedAt } : {}), ...(v.note ? { note: v.note } : {}) })) } : {};
             if (!live)
-                return { status: "ok", kind: "live", live: false, revision: await designRevision(null), ...versions };
+                return { status: "ok", kind: "live", live: false, ...c.as, revision: await designRevision(null), ...versions };
             return {
                 status: "ok",
                 kind: "live",
                 live: true,
                 url: live.url,
+                ...c.as,
                 revision: await designRevision(live.draft),
                 ...(live.updatedAt ? { updated_at: live.updatedAt } : {}),
                 ...describe(live.draft),
@@ -479,7 +493,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             const v = await validate(r.draft, c.ctx);
             if (!v.ok)
                 return invalidDesign(v);
-            const info = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}) };
+            const info = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}), ...c.by };
             const ch = await challenge(input, c.ctx, info, r.preview);
             if (ch.out)
                 return ch.out;
@@ -489,6 +503,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
                 status: "ok",
                 preview_id: saved.id,
                 preview_url: saved.url,
+                ...c.as,
                 ...(saved.expiresAt ? { expires_at: saved.expiresAt } : {}),
                 next: `Show preview_url to the person. To publish: ${names.publish} with from_preview: "${saved.id}". To change: ${names.preview} with from_preview: "${saved.id}" + edits.`,
                 ...summary(v.rendered, r),
@@ -528,7 +543,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             if (!v.ok)
                 return invalidDesign(v);
             const previewId = r.preview?.id ?? (typeof input.preview_id === "string" ? input.preview_id : undefined);
-            const info = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}) };
+            const info = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}), ...c.by };
             const ch = await challenge(input, c.ctx, info, r.preview);
             if (ch.out)
                 return ch.out;
@@ -544,6 +559,12 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             const late = adapter.lookAtPage || adapter.beforePublish ? await newer() : null;
             if (late)
                 return late;
+            // Someone may have claimed the page in the meantime. Then it is theirs.
+            if (c.by.bySiteOwner) {
+                const still = await context(target, caller, "publish");
+                if (!still.ok)
+                    return still.out;
+            }
             const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, {
                 ...info,
                 verified: ch.verified,
@@ -559,6 +580,7 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             return {
                 status: "ok",
                 url: saved.url,
+                ...c.as,
                 source: r.source,
                 ...(previewId ? { preview_id: previewId } : {}),
                 ...summary(v.rendered, r),
