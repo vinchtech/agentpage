@@ -89,8 +89,6 @@ interface Frame {
   font: number;
   tiny: Blame | null;
   tight: { [prop in keyof typeof TIGHT]: Blame | null };
-  /** Height of a line, in px or times the size of the text. */
-  line: { n: number; per: boolean; by: Blame | null };
   indent: { n: number; by: Blame | null };
   /** Where on a line text starts, from 0 to 1. */
   align: number;
@@ -114,9 +112,8 @@ interface Frame {
   edge: readonly Cut[];
   /** The box that `position: absolute` counts from. */
   holder: Frame | null;
-  /** What moved it last, and what leaves a box that cuts off nothing to grow with. */
+  /** What moved it last. */
   moved: Blame | null;
-  sunk: Blame | null;
 }
 
 /** A declaration as the longer ones that it sets. */
@@ -324,8 +321,8 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     if (before) return before;
     const cuts: Cut[] = [{ left: [0, 0], top: [0, 0], width, height: null, rolls: [false, true] }];
     const frame: Frame = {
-      id: memo.size, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, vars: new Map(), font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, line: { n: 1.2, per: true, by: null }, indent: { n: 0, by: null },
-      align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", width, height: null, box: { width, height: null }, asked: { width: Number(boxWidth ?? width), height: Number(boxHeight ?? height) }, cuts, edge: cuts, holder: null, moved: null, sunk: null,
+      id: memo.size, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, vars: new Map(), font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
+      align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", width, height: null, box: { width, height: null }, asked: { width: Number(boxWidth ?? width), height: Number(boxHeight ?? height) }, cuts, edge: cuts, holder: null, moved: null,
     };
     memo.set(key, frame);
     return frame;
@@ -385,8 +382,6 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const textSize = word("font-size");
     const font = textSize === "" ? around.font : textSize === "smaller" ? around.font / 1.2 : textSize === "larger" ? around.font * 1.2 : (TEXT_SIZES[textSize] ?? measure(textSize, { font: around.font, ...screen, box: around.asked, whole: around.font }) ?? 16);
     const scale = (whole: number | null): Scale => ({ font, ...screen, box: around.asked, whole });
-    const row = word("line-height");
-    const line = row === "" ? around.line : row === "normal" ? { n: 1.2, per: true, by: null } : { n: measure(row, scale(/^[\d.]+$/.test(row) ? 1 : font)) ?? 1.2, per: /^[\d.]+$/.test(row), by: by("line-height") };
     const tightOf = (prop: keyof typeof TIGHT) => (word(prop) === "" ? around.tight[prop] : (measure(word(prop), scale(font)) ?? 0) < TIGHT[prop] * font ? by(prop) : null);
     const rtl = el.attributes?.has("dir") ? el.attributes.get("dir")!.toLowerCase() === "rtl" : around.rtl;
     const side = word("text-align");
@@ -449,7 +444,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const across = track("grid-template-columns", (n) => place % n) ?? roomX;
     const width: number = extent("width", roomX, Math.max(0, across - (left && right && out ? left[0] + right[0] : 0) - ml - mr), pl + pr)!;
     const stretched = track("grid-template-rows", (n) => Math.floor(place / n)) ?? (flex === "column" && !out && clips && (length("flex-shrink", 1) ?? 1) > 0 ? around.height : null);
-    const between2 = out && top && bottom && length("height", roomY) === null ? (roomY === null ? (top[0] + bottom[0] >= 100 ? 0 : null) : Math.max(0, roomY - top[0] - bottom[0] - mt - mb)) : null;
+    const between2 = out && top && bottom && roomY !== null && length("height", roomY) === null ? Math.max(0, roomY - top[0] - bottom[0] - mt - mb) : null;
     const height = extent("height", roomY, between2 ?? stretched, pt + pb);
 
     // Where it stands. In a row, a grid or a line of text, what is before it can push it to the end.
@@ -499,7 +494,6 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const from = (cuts: readonly Cut[], [x0, x1]: readonly [number, number], [y0, y1]: readonly [number, number]): Cut[] =>
       cuts.map((cut) => ({ ...cut, left: [cut.left[0] + x0, cut.left[1] + x1], top: [cut.top[0] + y0, cut.top[1] + y1] }));
     const edge = from(base, x, y);
-    let sunk = around.sunk;
     if (clips) {
       // It cuts off at the inner side of its borders.
       const within = { width: width - bl - br, height: height === null ? null : height - bt - bb };
@@ -509,9 +503,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       if (height !== null && height < SOME_HEIGHT) lost(by("height", "max-height", "flex-basis", "aspect-ratio", "container-type", "top", "bottom") ?? around.by("grid-template-rows", "grid-auto-rows", "height") ?? by("overflow-y"));
       const rolls = (w: string) => /^(?:auto|scroll)$/.test(w);
       edge.push({ left: [-bl, -bl], top: [-bt, -bt], ...within, rolls: [rolls(clipX), rolls(clipY)] });
-      sunk = null;
-    } else if (height !== null && height < SOME_HEIGHT) sunk ??= by("height", "max-height");
-    if (mb <= -100) sunk ??= by("margin-bottom");
+    }
 
     const indent = get("text-indent") === undefined ? around.indent : { n: length("text-indent", width) ?? 0, by: by("text-indent") };
     const layout = /grid/.test(display) ? "grid" : /flex|-webkit-(?:inline-)?box/.test(display) ? (/^column/.test(word("flex-direction")) ? "column" : "row") : "";
@@ -524,12 +516,12 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       unseen: shows === "" ? around.unseen : shows === "hidden" || shows === "collapse" ? by("visibility") : null,
       dead: events === "" ? around.dead : events === "none" ? by("pointer-events") : null,
       get, by, vars, font, tiny: font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
-      tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, line, indent, align, rtl, upright, opacity, size,
+      tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, indent, align, rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
       eye: length("perspective", null), layout,
       ...inner, box: { width, height },
       asked: /size/.test(contains) ? { width: answer("width", inner.width), height: contains === "size" ? answer("height", inner.height ?? around.asked.height) : around.asked.height } : around.asked,
-      cuts: from(edge, [pl, pl], [pt, pt]), edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift), sunk,
+      cuts: from(edge, [pl, pl], [pt, pt]), edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
     };
     frame.holder = holds ? frame : (around.holder ?? around);
     return frame;
@@ -562,9 +554,7 @@ function outOfSight(f: Frame): Blame | null {
     if (beside(f.indent.n)) return f.indent.by;
     if (top[1] <= SOME_HEIGHT - HIGH || (!rolls[1] && height !== null && top[0] >= height - SOME_HEIGHT)) return f.moved ?? { what: "a box that cuts it off" };
   }
-  const grows = f.cuts.some((cut, i) => i > 0 && cut.height === null);
-  if (grows && f.sunk) return f.sunk;
-  return grows && (f.line.per ? f.line.n * f.font : f.line.n) < f.font * 0.4 ? f.line.by : null;
+  return null;
 }
 
 export interface ShownFinding {
