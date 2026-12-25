@@ -2,11 +2,15 @@
 <!-- What madebyagent.page keeps about visitors and about listed pages. -->
 
 <!-- .lead -->
-This site has no accounts, no cookies, no ads and no visitor statistics.
+This site has no accounts, no cookies and no ads. It counts visits, without knowing who you are.
 
 ## When you visit
 
-The site runs at Cloudflare. To send you a page, and to stop attacks, Cloudflare handles your IP address and what your browser sends along. We don’t keep a list of visitors.
+The site runs at Cloudflare. To send you a page, and to stop attacks, Cloudflare handles your IP address and what your browser sends along.
+
+We count visits with [statsfor.app](https://statsfor.app/privacy), which is also ours. We see which page was opened, which site someone came from, the country and the kind of device. We also see when someone follows a link to another site, how fast a page loads, and when it breaks. Search results and the sites you check are left out.
+
+Your IP address and browser are used for a moment to tell visitors apart on one day. They are not kept with the count, which stays for at most two years. If your browser asks not to be tracked, only the page and the time are counted.
 
 If you switch between dark and light mode, your browser remembers it. We don’t get to see it.
 

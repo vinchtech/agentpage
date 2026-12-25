@@ -36,6 +36,7 @@ ${page.hidden ? html`<meta name="robots" content="noindex">` : html`<link rel="c
 <link rel="stylesheet" href="/style.css">
 ${page.markdown && html`<link rel="alternate" type="text/markdown" href="${page.markdown}">`}
 <script src="/site.js" defer></script>
+${!page.hidden && html`<script src="/_a/t.js" defer></script>`}
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>

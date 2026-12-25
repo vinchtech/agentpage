@@ -325,7 +325,8 @@ writeFileSync(`${root}src/generated/search.json`, JSON.stringify(entries));
 // ---------- Every menu item and every link must lead somewhere
 
 const made = new Set(readdirSync(out, { recursive: true, encoding: "utf8" }).map((f) => `/${f}`));
-const live = [/^\/directory/, /^\/check/, /^\/search/, /^\/standard$/];
+// The Worker answers these, and statsfor.app's route on this site answers /_a/.
+const live = [/^\/directory/, /^\/check/, /^\/search/, /^\/standard$/, /^\/_a\//];
 const exists = (path: string) => path === "/" || made.has(`${path}.html`) || (made.has(path) && /\.\w+$/.test(path)) || live.some((l) => l.test(path));
 for (const [name, path] of [...TABS, ...Object.values(MENUS).flatMap((groups) => groups!.flatMap(([, items]) => items))]) if (!exists(path)) throw new Error(`The menu item “${name}” leads nowhere: ${path}`);
 const ids = new Map<string, Set<string>>();
