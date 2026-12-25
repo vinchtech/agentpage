@@ -4,6 +4,11 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ## Unreleased
 
+### New
+
+- **A real browser can have the last word.** The check reads HTML and CSS, and does not know how large anything is, so a wide picture with a `z-index` can still end up on your button. Give the adapter a `lookAtPage`, and publishing also asks a browser of yours, such as Cloudflare Browser Run or Playwright. `pagebyagent/look` has what you need: `openAt()` opens a page that is not live yet, and `lookAtParts()` looks at it. On two phones, a tablet and a desktop, visitors have to see at least half of every protected part and be able to press it. If not, the page goes back to the agent with the widths and what is in the way (`protected-slot-unseen`). When the browser doesn't answer, the page goes live and `saveLive` gets `looked: false`, so that you can look again later. [How to connect one](https://github.com/vinchtech/agentpage#a-last-look-in-a-real-browser).
+- **Protected parts stand above the page.** What you draw in a protected slot gets `position: relative` and `z-index: 1`, so a block that a page moves ends up behind your button instead of on it. Your own CSS wins from that. See "When you update".
+
 ### Stricter
 
 - **A link or button that cannot be read is refused:** `contrast-unreadable`, for text with a contrast below 2 with its background. Until now it only gave a warning. Where a screen size changes the colours it still does.
@@ -11,8 +16,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **Nor with a `backdrop-filter`.** It is refused when it leaves the text of a protected part unreadable, such as `brightness(0)` behind dark text, and so is a layer over the part that blurs or darkens it away. A blur behind readable text is fine. A thin see-through background no longer hides that the text has the colour of what is under it.
 - **A protected part has to show in every state, on every screen and in every browser.** A page could hide it on phones, until a hover or for one attribute, as long as some other rule showed it again, also a rule that never applies. A part that stands in two places, one for each screen size, is still fine. When too much depends on states and screen sizes to tell, the page is refused with `protected-slot-conditions`.
 - **More ways to hide it are found:** in capitals, through `var()` or `calc()`, before a value that browsers skip (`display: none; display: bogus`), turned on its side, faded in two steps, clipped to a far corner, cut to a line, moved by a percentage, pushed out by a wide border, or with its letters squeezed into each other. CSS escapes in values are refused, except in text. The [standard](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) lists what the check can't see.
-- **In a shadow root, a protected part can't stand past the end of the page** (`protected-slot-cut-off`), such as one with `position: absolute` that comes last. The page is cut off there, so nobody saw it. It is only refused when that is certain.
-- **What lies over a protected part is judged by what it paints,** with its padding, border, shadow, outline and scale, and also when it is an earlier block, a later one or a picture. A part that the page leaves out, and that you draw above or below it, can't be covered either.
+- **A layer over a protected part is found by the order in which a browser paints,** also when it is an earlier block, a `::before`, or a section that is put behind the page with the part in it. A part that the page leaves out, and that you draw above or below it, can't be covered either.
 - **What your site has around the page counts as unknown.** `nav ~ div` and `:host > div` can find the page itself, and could hide, cover or fade a protected part without a message. The part now has to show with and without them. `* + * { margin-top: 1rem }` is still fine.
 - **Your own styles excuse only what they do themselves.** With `button:disabled { opacity: .4 }` in `baseCss`, a page with `button { opacity: 0 }` passed.
 - **The checks read the page as a browser nests it,** with what you draw in the slots: also lists and tables without end tags, or blocks in a `<p>`. A protected part in an `<svg>`, an `<rp>` or a second open `<details>` of a group is refused, because browsers never show it. `html-copied` refuses a page with so many open text tags that browsers would make it many times larger.
@@ -27,6 +31,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ### Better
 
+- **Fewer good pages are refused.** The check no longer guesses how high something is or where a block ends up. A layer over a protected part is only refused when that is certain: it is lifted above the part, and fills the box or the grid cell that they share. Everything else is for the browser.
 - **Contrast in your slots.** What `resolveSlots` and `renderFallback` draw is measured too, such as a count inside a button. Only what the page's CSS makes worse is reported, not what your own styles already do.
 - **Contrast in themes.** `[data-theme="dark"]` and `[data-theme="light"]` on the page's root are measured, also in a `:not()`. Pages can use them when `css.attributeSelectorNames` allows it.
 - **Contrast with `color-scheme`.** Such a page was skipped. Now only the browser's own colours are left out, and with `light` those count too.
@@ -67,10 +72,16 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 - `pagebyagent/admin` and `pagebyagent/admin/check` are gone: this package is only about pages. The [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md) stays here, and `pagebyagent` 0.9.0 is the last version with that code.
 - Pass the colours of what you draw in `baseCss`, or a page may get a message about a part that has its own background.
-- With `shadow-dom`, the check takes a page to end where its content ends. If your site makes it higher, put that in `baseCss`, such as `.ap-page { min-height: 60vh }`.
+- **Protected parts have the attribute `data-ap-part`,** on the outermost elements that you draw, and the first rule in a page's CSS lifts them: `@layer ap-part { :where([data-ap-part]) { position: relative; z-index: 1 } }`. Pages that you store as HTML get it when they are drawn again. What to look at:
+  - Your own CSS wins, also when it is in a layer. With `scoped-css` and your CSS before the page's, name this layer first: `@layer ap-part, theme, base, components, utilities;`.
+  - What you place inside a part with `position: absolute` now goes by the part, such as a link that `::after` stretches over a whole card. Give the part `position: static` to keep it as it was.
+  - A menu that opens from one part can end up under a later part. Give its part a higher `z-index`.
+  - In pages that you already have, a sticky header or an open menu needs a `z-index` of 2 or more to stay in front of your part. With `scoped-css` that also goes for those of your own site.
+  - Words that you draw without an element get a `<span>`. A `<dialog>` and an element with `popover` are left alone.
+  - Does a script of yours replace that outermost element? Give the new one the attribute too.
 - Pages with a `mix-blend-mode` or `backdrop-filter` around a protected part are looked at more closely, also `-webkit-backdrop-filter`, for older versions of Safari. An element with `isolation: isolate` around it keeps blending inside, as in the browser, but not a filter.
 - The weight of `body a` also changes on live pages. A page that needed it to win from a class shows the class's colour now.
-- If you translate the messages yourself: `contrast-unreadable` is new, and `contrast-low` has a `because`. Also new are `protected-slot-conditions`, `protected-slot-cut-off`, `protected-slot-replaced`, `slot-misplaced`, `behaviour-value-address`, `counter-value` and `html-copied`. A bad `fill`, `stroke`, `clip-path` or `mask` in SVG gives `attr-invalid-value` instead of `attr-not-allowed`.
+- If you translate the messages yourself: `contrast-unreadable` is new, and `contrast-low` has a `because`. Also new are `protected-slot-unseen`, `protected-slot-conditions`, `protected-slot-replaced`, `slot-misplaced`, `behaviour-value-address`, `counter-value` and `html-copied`. A bad `fill`, `stroke`, `clip-path` or `mask` in SVG gives `attr-invalid-value` instead of `attr-not-allowed`.
 - **Live pages keep rendering.** Whether a protected part shows is only checked on preview and publish. What is left out of live pages at once: addresses in behaviours that your rules refuse, a behaviour that would replace a protected slot, `image-set()` with a `var()`, values with a CSS escape, and counters above 100 or in letters (`counter(x, upper-alpha)`). A protected slot in an `<svg>`, an `<rp>` or a second open `<details>` goes to its place above or below the page, and stays when it has none.
 - Rules in a media query with `<` start to work on live pages.
 - A page that was not one closed piece is written out as a browser nests it, so without a `<td>` or `<tr>` that is in no table. Other pages keep the HTML they had.

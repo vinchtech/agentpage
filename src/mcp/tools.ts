@@ -132,8 +132,8 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   /** Reverse CAPTCHA / agent verification. Skipped when promoting an unedited, verified preview. */
   verifyChallenge?(input: ChallengeInput, ctx: TContext, info: HookInfo): Promise<ChallengeResult> | ChallengeResult;
   /**
-   * Opens the page in a browser of your own right before it goes live, and gives back what `lookAtParts` from `pagebyagent/look`
-   * says. Only for a page with protected parts. When it fails, or takes longer than 30 seconds, the page goes live all the
+   * Opens the page in a browser of your own right before it goes live (`openAt` from `pagebyagent/look`), and gives back what
+   * `lookAtParts` says. Only for a page with protected parts. When it fails, or takes longer than 30 seconds, the page goes live all the
    * same, with `looked: false` in the `meta` of `saveLive`.
    */
   lookAtPage?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext): Promise<readonly UnseenPart[]>;

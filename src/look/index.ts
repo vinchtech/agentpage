@@ -271,11 +271,43 @@ const base64 = (picture: Uint8Array | string): string => {
   return btoa(text);
 };
 
+interface PageRequest {
+  isNavigationRequest(): boolean;
+  frame(): unknown;
+}
+type Answer = { contentType: string; body: string };
+
+/** What `openAt` needs of a browser's page: first what Playwright has, then what Puppeteer has. */
+export type OpeningPage = { goto(address: string, options: { waitUntil: "domcontentloaded" }): Promise<unknown>; mainFrame(): unknown } & (
+  | { route(addresses: string, handler: (route: { request(): PageRequest; fulfill(answer: Answer): Promise<unknown>; continue(): Promise<unknown> }) => unknown): Promise<unknown> }
+  | {
+      setRequestInterception(on: boolean): Promise<unknown>;
+      on(event: "request", handler: (request: PageRequest & { respond(answer: Answer): Promise<unknown>; continue(): Promise<unknown> }) => void): unknown;
+    }
+);
+
+/**
+ * Opens this HTML at the address where visitors will find it, before it is there. What it loads, such as styles, fonts and
+ * images, comes from your site.
+ */
+export async function openAt(page: OpeningPage, address: string, html: string): Promise<void> {
+  // Not what an embedded video or scene asks for.
+  const isPage = (request: PageRequest) => request.isNavigationRequest() && request.frame() === page.mainFrame();
+  const answer = { contentType: "text/html; charset=utf-8", body: html };
+  if ("route" in page) await page.route("**", (route) => (isPage(route.request()) ? route.fulfill(answer) : route.continue()));
+  else {
+    await page.setRequestInterception(true);
+    page.on("request", (request) => void (isPage(request) ? request.respond(answer) : request.continue()));
+  }
+  await page.goto(address, { waitUntil: "domcontentloaded" });
+}
+
 type Clip = { x: number; y: number; width: number; height: number; scrollX: number; scrollY: number };
 
 /**
  * Names the protected parts on this page that visitors cannot see or press. `page` shows the design as visitors get it: drawn
- * by your site, with its CSS and scripts. It changes the page while it looks, so close it afterwards.
+ * by your site, with its CSS and scripts (`openAt`). It changes the page while it looks, so close it afterwards. It stops with
+ * an error when there is nothing to look at.
  */
 export async function lookAtParts(page: BrowserPage, { widths = LOOK_WIDTHS, height = 800, timeout = 15_000, rootClass = "ap-page" }: LookOptions = {}): Promise<UnseenPart[]> {
   let late: ReturnType<typeof setTimeout> | undefined;
@@ -308,6 +340,7 @@ export async function lookAtParts(page: BrowserPage, { widths = LOOK_WIDTHS, hei
     for (const width of widths) {
       await inTime(Promise.resolve(page.setViewport ? page.setViewport({ width, height }) : page.setViewportSize?.({ width, height })));
       const { parts, spots } = await ask<{ parts: string[]; spots: number[] }>("ready()");
+      if (parts.length === 0) throw new Error("There is no protected part on this page. Is it the page as visitors get it, drawn by this version?");
       const nth = (n: number) => parts.slice(0, n).filter((name) => name === parts[n]).length;
       const here = new Set<number>();
       const report = (i: number, why: string) => {

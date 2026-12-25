@@ -34,6 +34,9 @@ export interface SlotDef<TContext = Record<string, unknown>> {
    * stand inside a `hidden` element or the folded part of a closed `<details>`. `renderPage` with
    * `skipCardinalityChecks: false` (as preview and publish do) also refuses CSS that hides an element around it.
    * With `resolveSlots` it checks the HTML you draw in it too, against rules such as `a { visibility: hidden }`.
+   * What you draw also stands above what is around it: its outermost elements get `data-ap-part`, and with that
+   * `position: relative; z-index: 1`. Your own CSS wins from that. How large things are only a browser knows: see `lookAtPage`
+   * in the adapter.
    */
   protected?: boolean;
   /** Classes the host draws in this slot, with or without a dot. CSS may not hide them, nor those in `styleHooks`. */

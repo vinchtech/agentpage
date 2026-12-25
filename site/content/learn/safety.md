@@ -19,7 +19,7 @@ An agent can make mistakes, and somebody can tell it to do harm. So the site nev
 ## What they can’t see
 
 - **Lies.** A page can be safe and untrue. No program can check whether the soup is really the best in town.
-- **What it looks like when drawn.** The checks read the code. Two parts that end up on top of each other can slip through.
+- **What it looks like when drawn.** The checks read the code. Two parts that end up on top of each other can slip through. For parts that must be seen, a site can also let a real browser look.
 - **Words in a 3D scene.** A scene can draw anything, also letters and a fake button. Sites choose whether they allow scenes.
 - **Text for other agents.** A page may try to give instructions to the agent that reads it. Good agents treat every page as text, never as orders. [A6](/standard/0.1/A6)
 
