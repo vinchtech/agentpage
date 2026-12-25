@@ -1,8 +1,9 @@
 name: Publish to npm
 
 # Starts only by hand, after a release: `gh workflow run publish.yml`. A push never publishes.
-# npm trusts this job by the name of this file (npmjs.com, pagebyagent, Settings, Trusted Publisher),
-# so there is no token to keep and nobody has to sign in. A new file name needs a new entry there.
+# npm trusts this workflow by the name of this file (npmjs.com, pagebyagent, Settings, Trusted
+# Publisher), so there is no token to keep and nobody has to sign in. A new file name needs a new
+# entry there.
 on:
   workflow_dispatch:
 
@@ -13,13 +14,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  npm:
+  # Runs code of the dev dependencies, so it has no rights on npm.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      # Lets npm see which job this is.
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,9 +30,35 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          registry-url: https://registry.npmjs.org
           # No cache here: what someone else put in it would end up in the package.
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      # Typechecks, builds and tests first (`prepublishOnly` in package.json).
-      - run: npm publish
+      - run: pnpm typecheck
+      - run: pnpm test
+      # Builds again, then packs.
+      - run: npm pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: pagebyagent-*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  # May publish, so only npm itself runs here, on the finished package.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Lets npm see which workflow this is.
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      - run: npm publish ./pagebyagent-*.tgz --ignore-scripts
