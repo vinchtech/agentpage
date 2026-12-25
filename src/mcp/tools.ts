@@ -7,7 +7,9 @@
 import { z } from "zod";
 import { applyDesignEdits, mergeHead, PageHeadEditSchema, DesignEditsSchema, type DesignDraft, type DesignEdits } from "../edits/index.js";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter } from "../i18n/index.js";
+import type { UnseenPart } from "../look/index.js";
 import { checkPage, type PageCheck, type RenderPageInput, type RenderPageOptions, type RenderPageResult } from "../render/index.js";
+import { PART } from "../sanitize/hidden.js";
 import type { PageSpec } from "../spec/index.js";
 import { DISCLOSURE_VALUES, type Disclosure } from "../standard/index.js";
 import { buildDesignGuide, designGuideToMarkdown, type DesignGuideOptions } from "./guide.js";
@@ -106,6 +108,8 @@ export interface SaveMeta extends HookInfo {
   verified: boolean;
   /** Which versions this draft builds on. Store it with a preview and give it back from `getPreview`. */
   basedOn?: string;
+  /** Whether `lookAtPage` answered. `false`: no browser has looked at this page yet, so do that later. Left out when there was nothing to look at. */
+  looked?: boolean;
 }
 
 /** Callbacks each host implements; everything else is shared. */
@@ -127,6 +131,12 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   markPreviewPublished?(previewId: string, liveUrl: string, ctx: TContext): Promise<void> | void;
   /** Reverse CAPTCHA / agent verification. Skipped when promoting an unedited, verified preview. */
   verifyChallenge?(input: ChallengeInput, ctx: TContext, info: HookInfo): Promise<ChallengeResult> | ChallengeResult;
+  /**
+   * Opens the page in a browser of your own right before it goes live, and gives back what `lookAtParts` from `pagebyagent/look`
+   * says. Only for a page with protected parts. When it fails, or takes longer than 30 seconds, the page goes live all the
+   * same, with `looked: false` in the `meta` of `saveLive`.
+   */
+  lookAtPage?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext): Promise<readonly UnseenPart[]>;
   /** Moderation / AI design review before going live. */
   beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
   /** Validate host-specific `fields`; return field-path -> message errors. */
@@ -251,6 +261,8 @@ const DESTRUCTIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: tru
 
 /** Enough to find a page as it was; an agent has to read the whole list. */
 const MAX_VERSIONS = 50;
+/** Starting a browser included. */
+const LOOK_TIME = 30_000;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 function zodErrors(error: z.ZodError, field?: string): Record<string, string> {
@@ -410,6 +422,23 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       ...(cssErrors.length ? { css_errors: cssErrors } : {}),
       ...(warnings.length ? { warnings } : {}),
     });
+  }
+
+  /** Asks the host's browser whether visitors see the protected parts. */
+  async function look(v: ValidationOutcome<TFields>, ctx: TContext): Promise<{ looked?: boolean; out?: DesignToolResult }> {
+    const { lookAtPage } = adapter;
+    if (!lookAtPage || !v.rendered.html.includes(` ${PART}="`)) return {};
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const unseen = await Promise.race([
+      new Promise<null>((done) => { late = setTimeout(() => done(null), LOOK_TIME); }),
+      (async () => lookAtPage.call(adapter, v.draft, v.rendered, ctx))().catch(() => null),
+    ]).finally(() => clearTimeout(late));
+    if (!unseen?.length) return { looked: unseen !== null };
+    const htmlErrors = unseen.slice(0, 10).map(({ slot, at, widths, why }) => {
+      const params = { name: at > 0 ? `${slot} #${at + 1}` : slot, widths: widths.join(", "), why };
+      return createIssue("protected-slot-unseen", 0, 0, enMessage("protected-slot-unseen", params), params);
+    });
+    return { looked: true, out: invalidDesign({ ...v, rendered: { ...v.rendered, htmlErrors: formatIssues(htmlErrors, fmt) } }) };
   }
 
   function summary(r: RenderPageResult, resolved: Extract<Resolved, { ok: true }>): Record<string, unknown> {
@@ -692,7 +721,8 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     title: `Publish ${noun} design`,
     description:
       `Publish a ${noun} design live. Preferred: from_preview with the preview_id from ${names.preview} (no need to resend HTML; the open preview tab moves to the live page). ` +
-      "Also accepts full html + css, or from_live with edits.",
+      "Also accepts full html + css, or from_live with edits." +
+      (adapter.lookAtPage ? " A browser opens the page first, on a phone's width and a desktop's: when visitors cannot see or press a protected slot there, you get that as an error." : ""),
     annotations: { ...WRITE, title: `Publish ${noun} design` },
     inputSchema: publishInput,
     ...meta("publish"),
@@ -717,14 +747,21 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const info: HookInfo = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}) };
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
+      const { looked, out: unseen } = await look(v, c.ctx);
+      if (unseen) return unseen;
       if (adapter.beforePublish) {
         const mod = await adapter.beforePublish(v.draft, v.rendered, c.ctx, info);
         if (!mod.ok) return { status: "blocked", reason: mod.reason, ...(mod.issues ? { issues: mod.issues } : {}) };
-        // A review can take a while.
-        const late = await newer();
-        if (late) return late;
       }
-      const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, { ...info, verified: ch.verified, ...(r.basedOn ? { basedOn: r.basedOn } : {}) });
+      // A browser and a review can take a while.
+      const late = looked !== undefined || adapter.beforePublish ? await newer() : null;
+      if (late) return late;
+      const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, {
+        ...info,
+        verified: ch.verified,
+        ...(r.basedOn ? { basedOn: r.basedOn } : {}),
+        ...(looked === undefined ? {} : { looked }),
+      });
       if (previewId && adapter.markPreviewPublished) {
         // Only redirect previews of this target.
         const prv = r.preview ?? (await adapter.getPreview(previewId, c.ctx));

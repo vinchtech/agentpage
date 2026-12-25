@@ -44,6 +44,10 @@
       "types": "./dist/render/index.d.ts",
       "import": "./dist/render/index.js"
     },
+    "./look": {
+      "types": "./dist/look/index.d.ts",
+      "import": "./dist/look/index.js"
+    },
     "./edits": {
       "types": "./dist/edits/index.d.ts",
       "import": "./dist/edits/index.js"

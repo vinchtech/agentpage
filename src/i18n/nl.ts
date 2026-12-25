@@ -164,6 +164,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "protected-slot-hidden": "Een beschermd slot mag niet verborgen worden ({reason}).",
   "protected-slot-replaced": "{attr} zou op de plaats van een beschermd slot komen. Zet het slot buiten dat element.",
   "protected-slot-covered": "{layer} ligt over een beschermd slot. Een slot heeft zelf z-index: 1: laat dat zo, en geef de laag een lagere of maak hem kleiner. Staat het slot in een blok dat als één geheel getekend wordt (opacity, transform, filter, position: sticky of een z-index), til dan dat blok op. Een doorzichtige versiering mag erboven blijven met pointer-events: none.",
+  "protected-slot-unseen": "In een browser van {widths} pixels breed kunnen bezoekers het beschermde slot \"{name}\" niet zien of niet aanklikken: {why}. Bekijk de pagina op die breedte. Verplaats of verklein wat over het slot ligt, of geef dat een z-index van 0, en houd het slot binnen de blokken eromheen.",
   "protected-slot-disabled": "Interactie op een beschermd slot mag niet worden uitgeschakeld.",
   "protected-slot-conditions": "Of het beschermde slot altijd te zien is, hangt van te veel dingen tegelijk af. Gebruik minder regels met @media, @supports, attributen en toestanden en minder waarden per variabele op het slot en wat eromheen staat, en minder verschoven of gestapelde blokken op de pagina.",
   "protected-slot-var": "var() is niet toegestaan in \"{prop}\" op een beschermd slot.",

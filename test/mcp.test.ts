@@ -349,6 +349,55 @@ describe("createDesignMcpTools", () => {
     expect(live.size).toBe(0);
   });
 
+  describe("with a browser that looks at the page", () => {
+    const drawn = { renderOptions: () => ({ resolveSlots: () => ({ vote: "<button>Vote</button>" }) }) };
+    const start = (lookAtPage: DesignHostAdapter<Ctx, Caller>["lookAtPage"], overrides: Partial<DesignHostAdapter<Ctx, Caller>> = drawn) => {
+      const { adapter, live } = memoryAdapter({ ...overrides, lookAtPage });
+      const saveLive = vi.spyOn(adapter, "saveLive");
+      const tools = createDesignMcpTools(spec, adapter);
+      const run = (key: string) => byKey(tools, key).run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner);
+      return { run, live, looked: () => saveLive.mock.calls[0]![4].looked };
+    };
+
+    it("refuses to publish a page on which visitors do not see a protected slot", async () => {
+      const look = vi.fn(async () => [{ slot: "vote", at: 1, widths: [320, 440], why: '<img class="wide"> lies over it' }]);
+      const { run, live } = start(look);
+      expect(await run("preview")).toMatchObject({ status: "ok" });
+      expect(look).not.toHaveBeenCalled();
+      const res = await run("publish");
+      expect(res).toMatchObject({ status: "invalid", html_errors: [{ code: "protected-slot-unseen", params: { name: "vote #2", widths: "320, 440" } }] });
+      expect((res.html_errors as { message: string }[])[0]!.message).toContain('<img class="wide"> lies over it');
+      expect(live.size).toBe(0);
+    });
+
+    it("publishes when the browser finds nothing, and when it does not answer", async () => {
+      const seen = start(async () => []);
+      expect(await seen.run("publish")).toMatchObject({ status: "ok" });
+      expect(seen.looked()).toBe(true);
+      const broken = start(async () => { throw new Error("no browser left"); });
+      expect(await broken.run("publish")).toMatchObject({ status: "ok" });
+      expect(broken.looked()).toBe(false);
+      vi.useFakeTimers();
+      try {
+        const silent = start(() => new Promise(() => {}));
+        const res = silent.run("publish");
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(await res).toMatchObject({ status: "ok" });
+        expect(silent.looked()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not open a page without protected parts", async () => {
+      const look = vi.fn(async () => []);
+      const { run, looked } = start(look, {});
+      expect(await run("publish")).toMatchObject({ status: "ok" });
+      expect(look).not.toHaveBeenCalled();
+      expect(looked()).toBeUndefined();
+    });
+  });
+
   it("enforces verifyChallenge on new content and skips it only for unedited verified previews", async () => {
     const verifyChallenge = vi.fn((input: { token?: string; answer?: string }) =>
       input.token === "t" && input.answer === "ok" ? ({ ok: true } as const) : ({ ok: false, code: "missing", message: "Solve the challenge." } as const),
