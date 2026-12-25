@@ -102,6 +102,22 @@ export interface HookInfo {
   /** True when the draft is an unedited stored preview being promoted. */
   unedited: boolean;
   previewId?: string;
+  /** Set when the site's owner makes a page that nobody has claimed (`siteOwner`). Store it, so you can tell these pages apart. */
+  bySiteOwner?: true;
+}
+
+/** Lets whoever runs the site make pages for listings that nobody has claimed yet, with the same tools and checks as everyone. */
+export interface SiteOwner<TContext, TCaller> {
+  /**
+   * Whether this caller runs the site: compare the account they signed in with to one from your settings. A setting that
+   * is missing has to give `false`. Only `true` counts.
+   */
+  isOwner(caller: TCaller): Promise<boolean> | boolean;
+  /**
+   * The page's context when nobody has claimed it, and otherwise `null`. Look it up every time: it is asked for every call,
+   * and once more right before a page goes live.
+   */
+  unclaimed(target: string, operation: DesignOperation): Promise<TContext | null> | TContext | null;
 }
 
 export interface SaveMeta extends HookInfo {
@@ -118,6 +134,11 @@ export interface SaveMeta extends HookInfo {
 export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields> {
   /** Authenticate the caller and load the target's context (used for slots, links and media rules). */
   resolveContext(target: string, caller: TCaller, operation: DesignOperation): Promise<ResolveContextResult<TContext>> | ResolveContextResult<TContext>;
+  /**
+   * Asked only when `resolveContext` says `forbidden`, so that has to be its answer for a page that exists and isn't the
+   * caller's. The right ends by itself when `unclaimed` no longer gives a context.
+   */
+  siteOwner?: SiteOwner<TContext, TCaller>;
   getLive(target: string, ctx: TContext): Promise<StoredLiveDesign<TFields> | null> | StoredLiveDesign<TFields> | null;
   saveLive(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{ url: string }> | { url: string };
   removeLive?(target: string, ctx: TContext): Promise<boolean | void> | boolean | void;
@@ -147,7 +168,7 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   listVersions?(target: string, ctx: TContext): Promise<readonly DesignVersion[]> | readonly DesignVersion[];
   /** One of those versions as it was stored, or null when this page has no such version. */
   getVersion?(target: string, versionId: string, ctx: TContext): Promise<DesignDraft<TFields> | null> | DesignDraft<TFields> | null;
-  /** The pages this caller may edit, and no others. */
+  /** The pages this caller may edit, and no others. For the site's owner that includes the pages nobody has claimed. */
   listPages?(
     caller: TCaller,
     query: ListQuery,
@@ -165,6 +186,23 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
    * and its language. Without it, the check and the preview in the chat see another page than your visitors.
    */
   renderInput?(ctx: TContext): Pick<RenderPageInput, "sharedCss" | "themeVars" | "theme" | "lang">;
+}
+
+/** Who may do this: whoever `resolveContext` lets in, or the site's owner on a page that nobody has claimed. */
+export async function resolveAccess<TContext, TCaller, TFields extends DesignFields>(
+  adapter: DesignHostAdapter<TContext, TCaller, TFields>,
+  target: string,
+  caller: TCaller,
+  operation: DesignOperation,
+): Promise<ResolveContextResult<TContext> & { bySiteOwner?: true }> {
+  const own = await adapter.resolveContext(target, caller, operation);
+  if (own.ok || own.status !== "forbidden" || !adapter.siteOwner) return own;
+  if ((await adapter.siteOwner.isOwner(caller)) !== true) return own;
+  const context = await adapter.siteOwner.unclaimed(target, operation);
+  if (context === null || context === undefined) {
+    return { ok: false, status: "forbidden", message: "Someone has claimed this page, so only they can change it. The site's owner can no longer do that." };
+  }
+  return { ok: true, context, bySiteOwner: true };
 }
 
 /** A design as the site draws it: for the check and for the preview in the chat. */
@@ -398,10 +436,10 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
     confirm: z.literal(true).describe("Must be true: removes the live design."),
   });
 
-  async function context(target: string, caller: TCaller, op: DesignOperation): Promise<{ ok: true; ctx: TContext } | { ok: false; out: DesignToolResult }> {
-    const res = await adapter.resolveContext(target, caller, op);
+  async function context(target: string, caller: TCaller, op: DesignOperation): Promise<{ ok: true; ctx: TContext; by: { bySiteOwner?: true }; as: { acting_as?: "site_owner" } } | { ok: false; out: DesignToolResult }> {
+    const res = await resolveAccess(adapter, target, caller, op);
     if (!res.ok) return { ok: false, out: fail(res.status, res.message) };
-    return { ok: true, ctx: res.context };
+    return { ok: true, ctx: res.context, by: res.bySiteOwner ? { bySiteOwner: true } : {}, as: res.bySiteOwner ? { acting_as: "site_owner" } : {} };
   }
 
   async function validate(written: DesignDraft<TFields>, ctx: TContext): Promise<ValidationOutcome<TFields>> {
@@ -673,12 +711,13 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       }
       const live = await adapter.getLive(target, c.ctx);
       const versions = input.include_versions === true ? { versions: (await adapter.listVersions!(target, c.ctx)).slice(0, MAX_VERSIONS).map((v) => ({ version_id: v.id, ...(v.updatedAt ? { updated_at: v.updatedAt } : {}), ...(v.note ? { note: v.note } : {}) })) } : {};
-      if (!live) return { status: "ok", kind: "live", live: false, revision: await designRevision(null), ...versions };
+      if (!live) return { status: "ok", kind: "live", live: false, ...c.as, revision: await designRevision(null), ...versions };
       return {
         status: "ok",
         kind: "live",
         live: true,
         url: live.url,
+        ...c.as,
         revision: await designRevision(live.draft),
         ...(live.updatedAt ? { updated_at: live.updatedAt } : {}),
         ...describe(live.draft),
@@ -708,7 +747,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       if (!r.ok) return r.out;
       const v = await validate(r.draft, c.ctx);
       if (!v.ok) return invalidDesign(v);
-      const info: HookInfo = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}) };
+      const info: HookInfo = { operation: "preview", source: r.source, unedited: r.unedited, ...(r.preview ? { previewId: r.preview.id } : {}), ...c.by };
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
       const basedOn = r.basedOn ?? (r.source === "full" || r.source === "from_version" ? await designRevision((await adapter.getLive(target, c.ctx))?.draft) : undefined);
@@ -717,6 +756,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         status: "ok",
         preview_id: saved.id,
         preview_url: saved.url,
+        ...c.as,
         ...(saved.expiresAt ? { expires_at: saved.expiresAt } : {}),
         next: `Show preview_url to the person. To publish: ${names.publish} with from_preview: "${saved.id}". To change: ${names.preview} with from_preview: "${saved.id}" + edits.`,
         ...summary(v.rendered, r),
@@ -753,7 +793,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       const v = await validate(r.draft, c.ctx);
       if (!v.ok) return invalidDesign(v);
       const previewId = r.preview?.id ?? (typeof input.preview_id === "string" ? input.preview_id : undefined);
-      const info: HookInfo = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}) };
+      const info: HookInfo = { operation: "publish", source: r.source, unedited: r.unedited, ...(previewId ? { previewId } : {}), ...c.by };
       const ch = await challenge(input, c.ctx, info, r.preview);
       if (ch.out) return ch.out;
       const { out: unseen, ...looked } = await look(v, c.ctx);
@@ -765,6 +805,11 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       // A browser and a review can take a while.
       const late = adapter.lookAtPage || adapter.beforePublish ? await newer() : null;
       if (late) return late;
+      // Someone may have claimed the page in the meantime. Then it is theirs.
+      if (c.by.bySiteOwner) {
+        const still = await context(target, caller, "publish");
+        if (!still.ok) return still.out;
+      }
       const saved = await adapter.saveLive(target, v.draft, v.rendered, c.ctx, {
         ...info,
         verified: ch.verified,
@@ -779,6 +824,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       return {
         status: "ok",
         url: saved.url,
+        ...c.as,
         source: r.source,
         ...(previewId ? { preview_id: previewId } : {}),
         ...summary(v.rendered, r),

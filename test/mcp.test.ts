@@ -790,3 +790,107 @@ describe("MCP App viewer", () => {
     expect(await view.run({ target: "w1" }, { user: "intruder" })).toMatchObject({ status: "forbidden" });
   });
 });
+
+describe("the site's owner", () => {
+  /** Bob made "his"; nobody has claimed "free" yet. */
+  function directory(overrides: Partial<DesignHostAdapter<Ctx, Caller>> = {}) {
+    const claims = new Map([["his", "bob"]]);
+    const asked: string[] = [];
+    const metas: unknown[] = [];
+    const base = memoryAdapter();
+    const adapter: DesignHostAdapter<Ctx, Caller> = {
+      ...base.adapter,
+      resolveContext(target, caller) {
+        if (!caller.user) return { ok: false, status: "unauthenticated" };
+        if (target === "missing") return { ok: false, status: "not_found" };
+        return claims.get(target) === caller.user ? { ok: true, context: { target, voteMin: 1 } } : { ok: false, status: "forbidden" };
+      },
+      siteOwner: {
+        isOwner: (caller) => caller.user === "site",
+        unclaimed(target) {
+          asked.push(target);
+          return claims.has(target) ? null : { target, voteMin: 1 };
+        },
+      },
+      saveLive(target, draft, rendered, ctx, meta) {
+        metas.push(meta);
+        return base.adapter.saveLive(target, draft, rendered, ctx, meta);
+      },
+      ...overrides,
+    };
+    const app = createDesignMcpApp(spec, adapter, { viewer: { uri: "ui://t/v.html" } });
+    const call = (key: DesignMcpTool["key"], user: string, target: string, input: Record<string, unknown> = {}) =>
+      app.tools.find((t) => t.key === key)!.run({ target, ...input }, { user });
+    return { ...base, claims, asked, metas, call };
+  }
+  const good = { html: GOOD_HTML, css: GOOD_CSS };
+
+  it("makes, changes and removes a page nobody has claimed, and says who did it", async () => {
+    const { call, metas, live } = directory();
+    const preview = await call("preview", "site", "free", good);
+    expect(preview).toMatchObject({ status: "ok", acting_as: "site_owner" });
+    expect(await call("view", "site", "free", { preview_id: preview.preview_id })).toMatchObject({ status: "ok", kind: "preview" });
+    expect(await call("publish", "site", "free", { from_preview: preview.preview_id })).toMatchObject({ status: "ok", acting_as: "site_owner" });
+    expect(metas).toEqual([expect.objectContaining({ bySiteOwner: true })]);
+    expect(await call("get", "site", "free")).toMatchObject({ live: true, acting_as: "site_owner" });
+    expect(await call("remove", "site", "free", { confirm: true })).toMatchObject({ status: "ok" });
+    expect(live.has("free")).toBe(false);
+  });
+
+  it("gives the same page checks as everyone gets", async () => {
+    const { call, live } = directory();
+    expect(await call("publish", "site", "free", { html: `${GOOD_HTML}<script>1</script>`, css: "" })).toMatchObject({ status: "invalid" });
+    expect(live.size).toBe(0);
+  });
+
+  it("can do nothing with a claimed page, by any tool", async () => {
+    const { call, live } = directory();
+    await call("publish", "bob", "his", good);
+    const inputs = { guide: {}, get: { include_source: true }, preview: good, publish: good, remove: { confirm: true }, view: {} };
+    for (const [key, input] of Object.entries(inputs)) {
+      const out = await call(key as DesignMcpTool["key"], "site", "his", input);
+      expect(out, key).toEqual({ status: "forbidden", message: expect.stringContaining("claimed") });
+    }
+    expect(live.has("his")).toBe(true);
+  });
+
+  it("loses the page when someone claims it, who can then change and remove it", async () => {
+    const { call, claims, metas } = directory();
+    const { preview_id } = await call("preview", "site", "free", good);
+    await call("publish", "site", "free", good);
+    claims.set("free", "ann");
+    expect(await call("publish", "site", "free", { from_preview: preview_id })).toMatchObject({ status: "forbidden" });
+    const changed = await call("publish", "ann", "free", { from_live: true, edits: { html: [{ target: "Fast.", replacement: "Mine." }] } });
+    expect(changed).toMatchObject({ status: "ok" });
+    expect(changed).not.toHaveProperty("acting_as");
+    expect(metas.at(-1)).not.toHaveProperty("bySiteOwner");
+    expect(await call("remove", "ann", "free", { confirm: true })).toMatchObject({ status: "ok" });
+  });
+
+  it("doesn't publish when the page is claimed during the review", async () => {
+    const seen: unknown[] = [];
+    const site = directory({
+      beforePublish(_draft, _rendered, _ctx, info) {
+        seen.push(info.bySiteOwner);
+        site.claims.set("free", "ann");
+        return { ok: true };
+      },
+    });
+    expect(await site.call("publish", "site", "free", good)).toMatchObject({ status: "forbidden" });
+    expect(seen).toEqual([true]);
+    expect(site.live.size).toBe(0);
+  });
+
+  it("changes nothing for anyone else, or without the setting", async () => {
+    const { call, asked } = directory();
+    expect(await call("publish", "eve", "free", good)).toEqual({ status: "forbidden" });
+    expect(await call("publish", "", "free", good)).toEqual({ status: "unauthenticated" });
+    expect(await call("publish", "site", "missing", good)).toEqual({ status: "not_found" });
+    expect(await call("publish", "bob", "his", good)).toMatchObject({ status: "ok" });
+    expect(asked).toEqual([]);
+    expect(await directory({ siteOwner: undefined }).call("publish", "site", "free", good)).toEqual({ status: "forbidden" });
+    // A mistake such as returning the account instead of comparing it lets nobody in.
+    const loose = directory({ siteOwner: { isOwner: (caller) => caller.user as unknown as boolean, unclaimed: (target) => ({ target, voteMin: 1 }) } });
+    expect(await loose.call("publish", "eve", "free", good)).toEqual({ status: "forbidden" });
+  });
+});

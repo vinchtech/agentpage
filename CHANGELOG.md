@@ -6,6 +6,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ### New
 
+- **You can make pages for listings that nobody has claimed yet.** Give the adapter a `siteOwner`: `isOwner(caller)` says whether this is you, and `unclaimed(target)` gives the page's context as long as nobody has claimed it. Your agent then uses the same tools and checks as everyone, and the right ends when someone claims the page. The hooks and `saveLive` get `bySiteOwner: true`. Without `siteOwner` nothing changes. [How it works](https://github.com/vinchtech/agentpage#pages-that-nobody-has-claimed-yet).
 - **A skill for the agent that builds your site:** `skills/agent-pages-owner`, in the package. It keeps pages of customers and listings out of the code: they go through your MCP server into your database. It also says how to move pages that are already in the code.
 
 ## 0.10.0, 25 December 2026

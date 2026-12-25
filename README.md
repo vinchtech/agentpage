@@ -207,6 +207,26 @@ It compares the HTML and CSS, not fonts or your own fields. Two publishes in the
 
 Give the adapter `listVersions` and `getVersion`, as above, and people can say "put it back as it was last week". Their agent lists the versions with `get_design`, previews the one they mean with `from_version`, and publishes that preview. Older versions go through today's checks again, and the version they replace is kept too.
 
+### Pages that nobody has claimed yet
+
+A directory often has listings before their makers arrive. `resolveContext` lets only the maker in, so nobody can make a page for those, also not you. Give the adapter a `siteOwner`, and you can, with the same tools and the same checks:
+
+```js
+siteOwner: {
+  // The account you sign in with yourself. Without the setting nobody is the site's owner.
+  isOwner: (user) => !!process.env.SITE_OWNER && user === process.env.SITE_OWNER,
+  // The page's context as long as nobody has claimed it, and otherwise null. Here an unclaimed page has no owner, so let that column be empty.
+  unclaimed: (name) => (findPage(name).owner === null ? { name } : null),
+},
+```
+
+- **It ends by itself.** Once someone claims the page, `unclaimed` gives `null`, and only they can change it. It is asked for every call, and once more right before a page goes live. If a claim and a publish can cross in the same instant, check the claim again in the database when you save.
+- **It adds a right, and takes none away.** It is only asked when `resolveContext` says `forbidden`. So let that be its answer for a page that exists and isn't theirs, `unauthenticated` for someone who isn't signed in, and `not_found` for a page that doesn't exist.
+- **You can tell these pages apart.** `savePreview`, `saveLive`, `verifyChallenge` and `beforePublish` get `bySiteOwner: true`. Store it with the page, for example to say "made by us" on it. The agent sees `acting_as: "site_owner"`.
+- **Your list is yours to fill.** Let `listPages` also give the unclaimed pages when the site's owner asks.
+
+Taking down the page of someone who did claim it is moderation. That is not part of this: do it on your own admin side.
+
 ### Finding pages and images
 
 Both are optional, and each adds one read-only tool:

@@ -39,8 +39,9 @@ This is where hard-coding starts. Fix the site for everyone; don't go around it.
 
 **"You may not edit this listing."** Often only the maker of a listing may edit it, so nobody can make a page for one that is unclaimed. Add that right to the site first:
 
-- In `resolveContext`, let the site owner's own signed-in account edit listings that **nobody has claimed**. Name the account in a setting, not in the code. No secret header, and no tool that skips the sign-in.
-- Save such a page in the same table, by the same `saveLive`, marked as made by the site.
+- Give the adapter a `siteOwner`, which lets the site owner's own signed-in account edit listings that **nobody has claimed**. The package's README explains it under "Pages that nobody has claimed yet". Does the installed version not have it? Update the package, or do the same in `resolveContext`.
+- Name the account in a setting, not in the code. No secret header, and no tool that skips the sign-in.
+- Save such a page in the same table, by the same `saveLive`, marked as made by the site (`bySiteOwner`).
 - When someone claims the listing, the page is theirs to change, replace or take down, and the site owner's right to edit it ends. Taking it down for breaking the rules is moderation, and stays possible.
 - Test all of it: the owner's account on an unclaimed listing, on a claimed one, and a stranger on both.
 

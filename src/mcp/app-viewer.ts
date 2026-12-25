@@ -12,7 +12,7 @@ import { escStyleText } from "../sanitize/css.js";
 import type { DesignDraft } from "../edits/index.js";
 import { renderPage, type RenderPageResult } from "../render/index.js";
 import type { PageSpec } from "../spec/index.js";
-import { pageInput, type DesignFields, type DesignHostAdapter, type DesignMcpTool, type DesignToolResult } from "./tools.js";
+import { pageInput, resolveAccess, type DesignFields, type DesignHostAdapter, type DesignMcpTool, type DesignToolResult } from "./tools.js";
 
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
@@ -157,7 +157,7 @@ export function createDesignViewTool<TContext, TCaller, TFields extends DesignFi
       if (!parsed.success) return { status: "invalid", errors: { _: parsed.error.issues[0]?.message ?? "Invalid input" } };
       const input = parsed.data as Record<string, unknown>;
       const target = input[targetField] as string;
-      const res = await adapter.resolveContext(target, caller, "get");
+      const res = await resolveAccess(adapter, target, caller, "get");
       if (!res.ok) return { status: res.status, ...(res.message ? { message: res.message } : {}) };
       const ctx = res.context;
       const draw = (draft: DesignDraft<TFields>) => renderPage(spec, pageInput(adapter, draft, ctx), { ...adapter.renderOptions?.(ctx), context: ctx });
