@@ -18,6 +18,8 @@ Give it these rules, just for the tests:
 
 ## 3. Compare
 
+`expect` says what your check must do:
+
 | `expect` | Your check must |
 | --- | --- |
 | `accept` | Give no errors |

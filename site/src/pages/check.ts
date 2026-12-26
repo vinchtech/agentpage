@@ -1,5 +1,5 @@
 import { canJoin, EXAMPLES, type Finding, type Result } from "../check.ts";
-import { button, head, label, rows } from "../components.ts";
+import { button, head, label, press, rows } from "../components.ts";
 import { html, type Html } from "../html.ts";
 import { layout, requirement } from "../layout.ts";
 import { REPO, SITE } from "../menu.ts";
@@ -14,7 +14,7 @@ const pathOf = (r: Result) => (r.kind === "site" ? `/check/${r.host}` : `/check?
 
 const row = (f: Finding) => ({ key: LABEL[f.kind], title: f.title, note: html`<a href="${requirement(f.id)}" aria-label="${f.id} in the standard">${f.id}</a>`, body: f.text });
 
-const form = (value: string, problem: string) => html`<form class="address" action="/check"><label for="address">Address</label><p id="address-hint">Your site, such as shops.example, or one page of it. We open it as any visitor would.</p>${problem && html`<p class="wrong" id="address-wrong" role="alert">${problem}</p>`}<div><input id="address" name="address" value="${value}" inputmode="url" autocapitalize="none" autocomplete="url" spellcheck="false" required maxlength="2000" aria-describedby="address-hint${problem && " address-wrong"}"${problem && html` aria-invalid="true"`}><button class="button first">Check</button></div></form>`;
+const form = (value: string, problem: string) => html`<form class="address" action="/check"><label for="address">Address</label><p id="address-hint">Your site, such as shops.example, or one page of it. We open it as any visitor would.</p>${problem && html`<p class="wrong" id="address-wrong" role="alert">${problem}</p>`}<div><input id="address" name="address" value="${value}" inputmode="url" autocapitalize="none" autocomplete="url" spellcheck="false" required maxlength="2000" aria-describedby="address-hint${problem && " address-wrong"}"${problem && html` aria-invalid="true"`}>${press("Check", true)}</div></form>`;
 const beyond = head({ title: "What we can’t see from here", text: "Whether your site refuses bad pages can only be tested where the check runs. There are 62 test pages for that, for any language.", action: button("/build/tests", "Run the tests") });
 const shell = (name: string, address: string, problem: string, middle: Html, path: string, hidden: boolean) =>
   layout({ title: name, description: "Fill in the address of a site or page, and see what it still has to do for the Agent Page Standard.", path, tab: "Check", hidden, body: html`${head({ title: "Check a site or page", size: "page" })}
@@ -29,8 +29,8 @@ export function checkResult(r: Result, status?: string): string {
   const join = canJoin(r);
   const listed = { waiting: "This site is waiting for a person to look at it.", listed: "This site is in the directory.", refused: "This site isn’t in the directory." }[status ?? ""];
   const address = r.kind === "site" ? r.host : r.address;
-  const add = !r.example && join && !status && html`<form method="post" action="/directory/add"><input type="hidden" name="site" value="${r.host}"><button class="button first">Add to the directory</button></form>`;
-  const copy = html`<a class="button" data-instead href="${pathOf(r).replace(/^\/check\?/, "/check.md?")}${r.kind === "site" && ".md"}">For your agent</a><button class="button" type="button" data-copy="#for-agent" hidden>Copy for your agent</button>`;
+  const add = !r.example && join && !status && html`<form method="post" action="/directory/add"><input type="hidden" name="site" value="${r.host}">${press("Add to the directory", true)}</form>`;
+  const copy = html`${button(`${pathOf(r).replace(/^\/check\?/, "/check.md?")}${r.kind === "site" ? ".md" : ""}`, "For your agent", false, html`data-instead`)}${press("Copy for your agent", false, html`type="button" data-copy="#for-agent" hidden`)}`;
   return shell(`${summary(r)}: ${address}`, address, "", html`<section>${head({ title: summary(r), text: r.example ? `${address} is made up. It shows what a result looks like.` : [address, listed].filter(Boolean).join(". "), action: html`${add}${copy}` })}
 ${rows(r.findings.map(row), "long")}</section>
 <pre id="for-agent" hidden>${checkText(r)}</pre>

@@ -84,6 +84,9 @@ button { cursor: pointer; }
 .head.page p { padding-top: 8px; }
 .head.home { padding: 40px var(--x) 40px; }
 .head.home h1 { font-size: clamp(48px, 7.4vw, 107px); line-height: .92; letter-spacing: -.055em; margin-left: -.05em; padding-bottom: 14px; }
+/* The title has the whole width, also above the buttons */
+.head.home > div:first-child { display: contents; }
+.head.home h1 { grid-column: 1 / -1; }
 .head.home p { font-size: clamp(18px, 1.45vw, 21px); }
 main > section { border-top: var(--line); }
 /* A part of a page without a title of its own */
@@ -110,7 +113,7 @@ main > section { border-top: var(--line); }
 .choice.fill > label { flex: 1; min-height: 52px; }
 
 /* ---------- Address: a field with its button */
-.address { max-width: 960px; display: grid; gap: 4px; }
+.address { max-width: 960px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .address label { font-size: var(--large); font-weight: 700; letter-spacing: -.015em; line-height: 1.3; }
 .address > div { display: flex; margin-top: 12px; }
 .address input { flex: 1; min-width: 0; height: 64px; border: var(--line); border-right: 0; padding: 0 18px; background: var(--code); font: 20px var(--mono); }
@@ -214,6 +217,7 @@ b.must { font-size: .86em; letter-spacing: .03em; }
 .card a:focus-visible::after { outline: 3px solid var(--ink); outline-offset: -4px; box-shadow: inset 0 0 0 5px var(--paper); }
 .card .note { font: 13px/1.5 var(--mono); }
 .card:has(.go) > div { padding-block: 26px 24px; gap: 10px; }
+.card h2 { font-size: var(--large); letter-spacing: -.015em; line-height: 1.2; }
 .card:has(.go) h3 { font-size: 28px; letter-spacing: -.03em; line-height: 1.1; }
 .card .go { margin-top: auto; padding-top: 18px; font-weight: 700; display: flex; justify-content: space-between; }
 .card .go::after { content: "→"; font-weight: 400; transition: translate .15s; }
@@ -291,13 +295,17 @@ video { max-height: 88vh; object-fit: contain; border-top: var(--line); }
 .play:hover span { background: var(--over); }
 .play:focus-visible { outline-offset: -4px; outline-color: var(--ink); }
 .said { padding-bottom: 56px; }
-.said .terms { margin-top: 16px; max-width: 60rem; }
+.said .terms { margin-top: 16px; }
 .said .terms > div { grid-template-columns: 4rem minmax(0, 1fr); }
 .said dt { font-variant-numeric: tabular-nums; }
 
 /* ---------- A page to read: menu, text, and what is on the page */
 .read { display: grid; grid-template-columns: var(--side) minmax(0, 1fr) clamp(180px, 14vw, 210px); border-top: var(--line); }
 .opens { display: none; }
+/* A page that is in no menu */
+.read:not(:has(> .menu)) { --side: 0px; }
+.read:not(:has(> .menu)) > :is(.text, .opens) { border-left: 0; }
+.read:not(:has(> .menu)) > .text, .read:not(:has(> .menu)) > .opens button { padding-left: var(--x); }
 .text { grid-column: 2; container: text / inline-size; border: solid var(--ink); border-width: 0 1px; padding: 40px clamp(20px, 4vw, 60px) 72px; }
 .text > * { max-width: 60rem; }
 .text > :is(p, ul, ol):not([class]) { max-width: 42em; }
@@ -380,12 +388,15 @@ main:has(#show-must:checked) section:not(:has(.row.must)), main:has(#show-should
   .cells.four { --count: 2; }
 }
 @media (max-width: 1080px) {
-  .read { grid-template-columns: var(--side) minmax(0, 1fr); }
+  /* A long menu makes the text higher, not the bar above it */
+  .read { grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .text { border-right: 0; }
   .opens { display: flex; grid-column: 2; border: solid var(--ink); border-width: 0 0 1px 1px; }
+  /* Without JavaScript a list can't close when you choose something on the page itself, so it stands above the text. */
+  :root:not([data-theme]) .onpage { --x: clamp(20px, 4vw, 60px); display: block; grid-column: 2; grid-row: 1; padding: 28px 0 18px; border: solid var(--ink); border-width: 0 0 1px 1px; }
+  :root:not([data-theme]) [popovertarget="onpage"] { display: none; }
   .opens button { flex: 1; min-height: 48px; padding: 0 clamp(20px, 4vw, 60px); border: 0; background: none; text-align: left; font-size: var(--small); font-weight: 700; }
   .opens button::after { content: "+"; float: right; font-weight: 400; font-size: 20px; line-height: 1.1; }
-  .opens button + button { border-left: var(--line); }
   .opens button:focus-visible { outline-offset: -5px; }
   .head.home { grid-template-columns: minmax(0, 1fr); }
   .menu { grid-row: 1 / span 2; }
@@ -402,7 +413,7 @@ main:has(#show-must:checked) section:not(:has(.row.must)), main:has(#show-should
   .bar { flex-wrap: wrap; height: auto; }
   .bar > * { min-height: 52px; }
   .bar > .site { flex: 1 1 auto; }
-  .bar > .theme { order: 1; padding: 0 20px; }
+  .bar > .theme { order: 1; min-width: 0; padding: 0 clamp(12px, 5vw, 20px); }
   .bar > .search { order: 2; flex: 1 0 100%; height: 52px; border-width: 1px 0 0; }
   .search input { padding: 0 var(--x); }
   .search kbd, .bar > .extra { display: none !important; }
@@ -437,12 +448,14 @@ main:has(#show-must:checked) section:not(:has(.row.must)), main:has(#show-should
   .table td[data-column]::before { content: attr(data-column); display: block; font-size: 13px; line-height: 1.4; color: var(--soft); }
   .cells:is(.two, .three) { --count: 1; }
   .cells.four:not(:has(.place)) { --count: 1; }
-  .cells:not(.edge, :has(.card)) { --count: 1; }
 
-  .read { display: block; }
+  .read { display: flex; flex-direction: column; }
+  .read > .text { order: 1; }
+  :root:not([data-theme]) .onpage { border-left: 0; }
   .text { border: 0; padding-block: 30px 56px; }
   .opens, .opens:not(:has([popovertarget="onpage"])) { display: flex; border-left: 0; }
   .opens [popovertarget="menu"] { display: block; }
+  .opens button + button { border-left: var(--line); }
   .opens button { padding: 0 var(--x); }
   .links a { padding-block: 11px; }
   .text > * + h2, .text > * + section { margin-top: 48px; }
@@ -471,4 +484,14 @@ main:has(#show-must:checked) section:not(:has(.row.must)), main:has(#show-should
   .play span { gap: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-@media (forced-colors: active) { .label.solid, [aria-current], .choice > :has(:checked) { forced-color-adjust: none; } }
+/* High contrast: a solid block takes the colours the visitor chose */
+@media (forced-colors: active) {
+  .label.solid, .tabs [aria-current], .choice > :is(:has(:checked), [aria-current]), .button.first, .code mark, .play i, .checklist .done::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+  .play i::before { background: Canvas; }
+  .checklist .done::after { forced-color-adjust: none; border-color: Canvas; }
+  .links [aria-current] { border-left: 5px solid CanvasText; }
+}
+@media (max-width: 480px) {
+  /* Side by side, and one address may need two lines */
+  .template p:not(.book) { min-height: 3em; }
+}

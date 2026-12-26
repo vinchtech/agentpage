@@ -7,7 +7,10 @@ type Text = Html | string;
 
 // ---------- Actions
 
-export const button = (href: string, text: string, first = false): Html => html`<a class="button${first && " first"}" href="${href}">${text}</a>`;
+/** `more` is for other attributes, such as html`rel="nofollow"`. */
+export const button = (href: string, text: string, first = false, more?: Html): Html => html`<a class="button${first && " first"}" href="${href}"${more && html` ${more}`}>${text}</a>`;
+/** The same for a form or a script, instead of a link. */
+export const press = (text: string, first = false, more?: Html): Html => html`<button class="button${first && " first"}"${more && html` ${more}`}>${text}</button>`;
 
 /** One choice out of a few, on the page itself. The CSS of the page looks at which one is checked. */
 export const radios = (legend: string, name: string, options: readonly (readonly [id: string, text: string])[], fill = false): Html =>
@@ -78,6 +81,9 @@ export const terms = (items: readonly (readonly [name: Text, meaning: Text])[], 
 export const columns = (items: readonly (readonly [title: Text, text: Text])[]): Html =>
   html`<ul class="columns">${items.map(([title, text]) => html`<li><b>${title}</b><div>${text}</div></li>`)}</ul>`;
 
+/** The rule a page is about. */
+export const callout = (text: Html): Html => html`<div class="callout">${text}</div>`;
+
 // ---------- Things to open
 
 /** Boxes that share their lines, two to four next to each other. */
@@ -93,9 +99,13 @@ export interface Card {
   text?: string;
   /** Where the link goes, when the title doesn't say it. */
   go?: string;
+  /** "h2" right under the title of the page. */
+  level?: "h2" | "h3";
 }
-export const card = (c: Card): Html =>
-  html`<article class="card">${c.picture !== undefined && picture(c.picture)}<div><h3><a href="${c.href}">${c.title}</a></h3>${c.note && html`<p class="note">${c.note}</p>`}${c.text && html`<p>${c.text}</p>`}${c.go && html`<p class="go">${c.go}</p>`}</div></article>`;
+export const card = (c: Card): Html => {
+  const h = raw(c.level ?? "h3");
+  return html`<article class="card">${c.picture !== undefined && picture(c.picture)}<div><${h}><a href="${c.href}">${c.title}</a></${h}>${c.note && html`<p class="note">${c.note}</p>`}${c.text && html`<p>${c.text}</p>`}${c.go && html`<p class="go">${c.go}</p>`}</div></article>`;
+};
 
 /** The top of a page, as a picture. */
 export interface Picture {
@@ -147,3 +157,7 @@ export function code(text: string, { language = "", name, sample = false, wrong 
   const pre = html`<pre tabindex="0" role="group" aria-label="${title || "Code"}"><code>${raw(inner)}</code></pre>`;
   return html`<figure class="code${sample && " sample"}${command && " command"}">${command ? html`${pre}${copy}` : html`${(title || copy) && html`<figcaption><span>${title}</span>${copy}</figcaption>`}${pre}`}</figure>`;
 }
+
+/** A test page inside `cells`: its name, what a site must do with it, and its code. */
+export const testCase = (id: string, title: string, verdict: Html, samples: readonly Html[]): Html =>
+  html`<article class="case" id="${id}"><header><h3>${title}</h3>${verdict}</header>${samples}</article>`;

@@ -8,7 +8,7 @@ import { WORDS, type Words } from "../read.ts";
 const said = (words: Words | null) => (words ? WORDS[words] : "Doesn’t say who wrote the words");
 const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const shot = (p: Listed, alt = "") => (p.picture_at ? { src: `/directory/pictures/${p.slug}.jpg?${p.picture_at.slice(0, 10)}`, alt } : null);
-const listed = (pages: readonly Listed[]) => cells(pages.map((p) => card({ href: `/directory/${p.slug}`, title: p.title, picture: shot(p), note: p.host, text: said(p.words) })), "three", true);
+const listed = (pages: readonly Listed[]) => cells(pages.map((p) => card({ level: "h2", href: `/directory/${p.slug}`, title: p.title, picture: shot(p), note: p.host, text: said(p.words) })), "three", true);
 const about = html`<section class="band">${columns([
   ["Listing is a choice", "A site may only list a page when its owner said yes. It is off until they turn it on."],
   ["We look again", "We check that a page still has its mark. Pages that are gone or lost it leave the directory."],
@@ -61,7 +61,7 @@ export const listedPage = (p: Listed, others: readonly Listed[]): string => {
       ["Who wrote the words", said(p.words)],
       ["Says it follows", html`<a href="${V}">Agent Page Standard ${p.version ?? ""}</a>`],
       ["Last seen with its mark", day(p.last_seen)],
-    ], true)}<p>Title and picture come from the page itself. Being here is no sign of trust.</p><div class="buttons"><a class="button first" href="${p.url}" rel="ugc nofollow">Visit the page</a><a class="button" href="${p.report}" rel="nofollow">Report it to ${p.host}</a></div></div></div>
+    ], true)}<p>Title and picture come from the page itself. Being here is no sign of trust.</p><div class="buttons">${button(p.url, "Visit the page", true, html`rel="ugc nofollow"`)}${button(p.report, `Report it to ${p.host}`, false, html`rel="nofollow"`)}</div></div></div>
 ${others.length > 0 && html`<section>${head({ title: `More from ${p.site}` })}${cells(others.map((o) => card({ href: `/directory/${o.slug}`, title: o.title, picture: shot(o) })), "four", true)}</section>`}`,
   });
 };

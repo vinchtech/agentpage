@@ -45,7 +45,7 @@ The agent reads your reason and fixes the page with it, so write it as an instru
 
 ## Limits
 
-Every page has limits, also when you set none. The ones people ask about:
+Every page has limits, also when you set none. These are the ones people ask about, as they are until you set your own:
 
 | What | Unless you change it |
 | --- | --- |

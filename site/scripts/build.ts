@@ -8,7 +8,7 @@ import { CAPTIONS as DIRECTORY_CAPTIONS } from "../../film/directory/timeline.js
 import { SOURCE } from "../../film/pages.js";
 import { CAPTIONS as FORMS_CAPTIONS } from "../../film/timeline.js";
 import { FILMS, player } from "../src/films.ts";
-import { button, card, cells, code, head, label, pager, radios, rows, terms, type Row } from "../src/components.ts";
+import { button, callout, card, cells, code, head, label, pager, radios, rows, terms, testCase, type Row } from "../src/components.ts";
 import { html, raw, type Html } from "../src/html.ts";
 import { h2, layout, reading, requirement as at } from "../src/layout.ts";
 import { MENUS, SITE, TABS, V, type Tab } from "../src/menu.ts";
@@ -110,7 +110,7 @@ page("/examples", layout({
   path: "/examples",
   tab: "Learn",
   body: html`${head({ title: "Examples", text: "Sixteen places that don’t exist, with pages that do. An agent designed them for our films, and every one passed the check of pagebyagent. They aren’t in the directory.", action: button("/learn", "What is an agent page?"), size: "page" })}
-${cells(examples.map((e) => card({ href: `/examples/${e.slug}`, title: e.name, picture: { src: `/examples/${e.slug}.jpg`, alt: e.alt } })), "four", true)}`,
+${cells(examples.map((e) => card({ level: "h2", href: `/examples/${e.slug}`, title: e.name, picture: { src: `/examples/${e.slug}.jpg`, alt: e.alt } })), "four", true)}`,
 }));
 entries.push({ path: "/examples", title: "Examples", where: "Learn", description: "Sixteen made-up places with real agent pages.", text: examples.map((e) => `${e.name} ${e.alt}`).join(" ") });
 for (const e of examples) write(`/examples/${e.slug}.html`, examplePage(e));
@@ -214,7 +214,7 @@ const short = (text: string) => (text.length > 700 ? `${text.slice(0, 160)} … 
 const VERDICT = { accept: "line", refuse: "solid", report: "solid" } as const;
 const sample = (text: string, language: string) => code(short(text), { language, sample: true });
 const testCards = (r: Requirement) =>
-  cells(r.tests.map((c) => html`<article class="case" id="${c.id}"><header><h3>${readable(c.id)}</h3>${label(EXPECT[c.expect], VERDICT[c.expect])}</header>${sample(c.html, "html")}${c.css && sample(c.css, "css")}</article>`), "two").value;
+  cells(r.tests.map((c) => testCase(c.id, readable(c.id), label(EXPECT[c.expect], VERDICT[c.expect]), [sample(c.html, "html"), ...(c.css ? [sample(c.css, "css")] : [])])), "two").value;
 const placeholder = "`{{contact}}` is where the site puts its protected part.";
 
 standard.requirements.forEach((r, i) => {
@@ -228,7 +228,7 @@ standard.requirements.forEach((r, i) => {
   const check = by ? `${who} Not the agent that did the work. [Which model that is, and what to ask](/build/tests#let-an-agent-check-the-rest).\n\n${by.text}` : "";
   const step = (to?: Requirement) => to && { href: at(to.id), text: `${to.id}. ${to.title.replace(/[`*]/g, "")}` };
   const body = [
-    `<div class="callout">${strict(numbers(toHtml(r.text), r.id))}</div>`,
+    callout(raw(strict(numbers(toHtml(r.text), r.id)))).value,
     h2("What it means"), toHtml(notes.get(r.id)!),
     h2("Tests"), toHtml(r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none),
     r.tests.length ? testCards(r) : "",

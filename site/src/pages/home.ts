@@ -38,7 +38,7 @@ export function home(demo: Demo, places: readonly Place[]): string {
     title: "Profile pages without templates",
     description: "An agent page is your page on someone else’s site, such as a profile, a shop or a listing. Your AI agent designs it from scratch, instead of the site’s template.",
     path: "/",
-    body: html`${head({ title: "Profile pages without templates.", text: "An agent page is your page on someone else’s site: your profile, your shop, your restaurant’s listing. You don’t fill in a template. Your AI agent designs the whole page, and the site checks it before it goes live.", action: html`<a class="button first" href="#film">Watch the film</a>${button("/build", "Start building")}${button(V, "Read the standard")}`, size: "home" })}
+    body: html`${head({ title: "Profile pages without templates.", text: "An agent page is your page on someone else’s site: your profile, your shop, your restaurant’s listing. You don’t fill in a template. Your AI agent designs the whole page, and the site checks it before it goes live.", action: html`${button("#film", "Watch the film", true)}${button("/build", "Start building")}${button(V, "Read the standard")}`, size: "home" })}
 <section>${head({ title: "What it replaces: the template", text: "Four restaurants in one directory. They filled in the same form, so they got the same page. Below it is the page each one gets from its own agent. The restaurants are made up, the pages are real.", action: button("/examples", "See more examples") })}
 ${cells(places.map(place), "four", true)}</section>
 <section id="film">${head({ title: "One restaurant, before and after", text: FILMS.directory.about, action: button("/films", "All films, with their text") })}${player(FILMS.directory)}</section>

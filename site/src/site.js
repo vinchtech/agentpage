@@ -47,14 +47,23 @@ if (onpage) {
   const mark = () => {
     waiting = false;
     const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
-    const at = end ? titles.length - 1 : titles.findLastIndex((title) => title.getBoundingClientRect().top <= 120);
+    const at = end ? titles.length - 1 : titles.findLastIndex((title) => title.checkVisibility() && title.getBoundingClientRect().top <= 120);
     links.forEach((link, i) => (i === at ? link.setAttribute("aria-current", "location") : link.removeAttribute("aria-current")));
   };
   addEventListener("scroll", () => waiting || ((waiting = true), requestAnimationFrame(mark)), { passive: true });
   mark();
+  // A filter can hide whole parts of the page.
+  document.querySelector("main").addEventListener("change", () => {
+    links.forEach((link, i) => (link.parentElement.hidden = !titles[i].checkVisibility()));
+    mark();
+  });
   // Opened over the page on a narrow screen, it closes when you choose something.
   onpage.addEventListener("click", (event) => event.target.closest("a") && onpage.matches(":popover-open") && onpage.hidePopover());
 }
+
+// The keyboard never goes on behind a list that covers the page.
+for (const list of document.querySelectorAll(".links"))
+  list.addEventListener("focusout", (event) => event.relatedTarget && !list.contains(event.relatedTarget) && list.matches(":popover-open") && list.hidePopover());
 
 for (const play of document.querySelectorAll(".play"))
   play.addEventListener("click", (event) => {

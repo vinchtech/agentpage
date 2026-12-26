@@ -59,6 +59,8 @@ A good page gives a preview id and an address. Publishing takes that id, so exac
 
 ## Worth adding
 
+What each of these lets people do:
+
 | Add this | And people can |
 | --- | --- |
 | `listVersions` and `getVersion` | Say “put it back as it was last week” |

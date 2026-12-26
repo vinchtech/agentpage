@@ -18,7 +18,8 @@ const marked = new Marked({
       const [language, name] = lang?.split(" ") ?? [];
       return `${code(text, { ...(language ? { language } : {}), ...(name ? { name } : {}) })}\n`;
     },
-    // Two columns are names with what they mean. Only more than two are a table.
+    // Two columns are names with what they mean. Only more than two are a table. The names of two columns don't show, so
+    // the sentence above has to say what they are.
     table({ header, rows }: Tokens.Table) {
       const inline = (c: Tokens.TableCell) => this.parser.parseInline(c.tokens);
       if (header.length === 2) return `${terms(rows.map(([name, meaning]) => [raw(inline(name!)), raw(inline(meaning!))]))}\n`;
@@ -78,23 +79,26 @@ function parse(markdown: string): string {
 }
 
 /** The parts of a list item get their own element, so the CSS can put them in columns. */
+const put = (inner: string, tag: string, name: string): string => {
+  if (!inner.includes(`<${tag}>`)) throw new Error(`“${name}” is for a block with <${tag}>, and this has none: ${inner.slice(0, 80)}`);
+  return inner.replace(`<${tag}>`, `<${tag} class="${name}">`);
+};
 const COMPONENTS: Record<string, (inner: string) => string> = {
-  steps: (inner) => inner.replace("<ol>", '<ol class="steps">').replace(/<li><strong>(.*?)<\/strong>\s*([\s\S]*?)<\/li>/g, "<li><b>$1</b><div>$2</div></li>"),
-  columns: (inner) => inner.replace("<ul>", '<ul class="columns">').replace(/<li><strong>(.*?)<\/strong>\s*([\s\S]*?)<\/li>/g, "<li><b>$1</b><div>$2</div></li>"),
-  pictures: (inner) => inner.replace("<ul>", '<ul class="cells three">').replace(/<img /g, '<img class="picture" width="1200" height="750" loading="lazy" '),
+  steps: (inner) => put(inner, "ol", "steps").replace(/<li><strong>(.*?)<\/strong>\s*([\s\S]*?)<\/li>/g, "<li><b>$1</b><div>$2</div></li>"),
+  columns: (inner) => put(inner, "ul", "columns").replace(/<li><strong>(.*?)<\/strong>\s*([\s\S]*?)<\/li>/g, "<li><b>$1</b><div>$2</div></li>"),
+  pictures: (inner) => put(inner, "ul", "cells three").replace(/<img /g, '<img class="picture" width="1200" height="750" loading="lazy" '),
   checklist: (inner) =>
-    inner
-      .replace("<ul>", '<ul class="checklist">')
+    put(inner, "ul", "checklist")
       .replace(/<li>(?:<input( checked="")? disabled="" type="checkbox"> ?)?([\s\S]*?)(?: (<a [^>]*>[^<]*<\/a>))?<\/li>/g, (_, done?: string, text?: string, link?: string) => `<li${done ? ' class="done"' : ""}><div>${done ? "Done: " : ""}${text}</div>${link ?? ""}</li>`),
-  buttons: (inner) => inner.replace("<p>", '<p class="buttons">'),
-  lead: (inner) => inner.replace("<p>", '<p class="lead">'),
+  buttons: (inner) => put(inner, "p", "buttons"),
+  lead: (inner) => put(inner, "p", "lead"),
 };
 
 export function toHtml(markdown: string): string {
-  const parts = markdown.split(/^<!-- \.([\w-]+) -->\n+/m);
+  const parts = markdown.split(/^<!-- ?(\..*?) ?-->\n+/m);
   let out = parse(parts[0]!);
   for (let i = 1; i < parts.length; i += 2) {
-    const make = COMPONENTS[parts[i]!];
+    const make = COMPONENTS[parts[i]!.slice(1)];
     if (!make) throw new Error(`There is no component “${parts[i]}” for Markdown.`);
     // The block is everything up to the first empty line that is followed by something at the margin.
     const [block, ...rest] = parts[i + 1]!.split(/\n\n(?=\S)/);
