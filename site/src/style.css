@@ -150,6 +150,20 @@ main > section { border-top: var(--line); }
 .row.linked:hover .name a { text-decoration: underline; text-decoration-thickness: 2px; }
 .row.linked .name a:focus-visible { outline: 0; }
 .row.linked .name a:focus-visible::after { outline: 3px solid var(--ink); outline-offset: -4px; }
+/* A key of a few characters fills its column. As a block it says what the rule asks: solid for MUST, a line for SHOULD.
+   The whole block is the link. */
+.rows.big > .row { grid-template-rows: auto 1fr; align-items: start; min-height: 124px; }
+.rows.big > .row > .key { grid-row: 1 / 3; font-size: 92px; line-height: .78; letter-spacing: -.07em; white-space: nowrap; }
+.rows.big > .row:not(.linked) > .key { align-self: stretch; margin-block: -18px -20px; border: 2px solid transparent; font-size: 60px; line-height: .8; letter-spacing: -.06em; }
+.rows.big > .row:is(.must, .should) > .key { border-color: var(--ink); }
+.rows.big > .must > .key { background: var(--ink); color: var(--on-ink); }
+.rows.big > .row > .key a { display: block; height: 100%; padding: 18px 14px; }
+.rows.big > .row > .key a:hover { text-decoration: none; }
+.rows.big > .must > .key:hover { background: light-dark(#2e2e2e, #fff); }
+.rows.big > .should > .key:hover { background: var(--over); }
+.rows.big > .row > .key a:focus-visible { outline: 3px solid currentColor; outline-offset: -8px; }
+.rows.big > .row:target { background: var(--over); box-shadow: 14px 0 0 var(--over); }
+.rows.big > .row:target > .key a { background: none; color: inherit; box-shadow: none; }
 .rows.edge { border-bottom: 0; }
 .rows.edge > .row { padding-inline: var(--x); }
 .rows.edge > .linked:hover { background: var(--over); }
@@ -362,6 +376,11 @@ video { max-height: 88vh; object-fit: contain; border-top: var(--line); }
   .row > .name, .row > .body { grid-column: 1 / -1; }
   .row > .key { font-size: var(--small); }
   .row > .body { row-gap: 10px; }
+  .rows.big > .row { grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
+  .rows.big > .row > .note { text-align: right; }
+  .rows.big > .row > .key { grid-row: 1; padding-bottom: 10px; font-size: 72px; }
+  .rows.big > .row:not(.linked) > .key { justify-self: start; min-width: 104px; margin-block: -16px 8px; padding: 0; font-size: 52px; }
+  .rows.big > .row > .key a { padding: 13px 14px 11px; }
   .terms > div { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
 }
 /* Steps stand next to each other where there is room for all of them. */
@@ -491,7 +510,8 @@ main:has(#show-must:checked) section:not(:has(.row.must)), main:has(#show-should
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 /* High contrast: a solid block takes the colours the visitor chose */
 @media (forced-colors: active) {
-  .label.solid, .tabs [aria-current], .choice > :is(:has(:checked), [aria-current]), .button.first, .code mark, .play i, .checklist .done::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+  .rows.big > .row:not(.must, .should) > .key { border-color: Canvas; }
+  .rows.big > .must > .key, .label.solid, .tabs [aria-current], .choice > :is(:has(:checked), [aria-current]), .button.first, .code mark, .play i, .checklist .done::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .play i::before { background: Canvas; }
   .checklist .done::after { forced-color-adjust: none; border-color: Canvas; }
   .links [aria-current] { border-left: 5px solid CanvasText; }

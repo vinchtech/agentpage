@@ -60,14 +60,15 @@ export interface Row {
   /** Makes the whole row a link. */
   href?: string;
   id?: string;
-  /** For the filter of the page. */
+  /** `must` or `should`, and what else the filter of the page looks for. With `big`, a key with `must` is a solid block
+   *  and one with `should` an outline. */
   marks?: string;
   level?: "h2" | "h3";
 }
-/** `wide` puts the text next to the title where the page has room for it. The key is as wide as in every other list. */
-export const rows = (items: readonly Row[], { wide = false, edge = false, ordered = false } = {}): Html => {
+/** `big` is for keys of a few characters, such as H9: they fill their column. `wide` puts the text next to the title where the page has room for it. The key is as wide as in every other list. */
+export const rows = (items: readonly Row[], { big = false, wide = false, edge = false, ordered = false } = {}): Html => {
   const tag = raw(ordered ? "ol" : "ul");
-  return html`<${tag} class="rows${wide && " wide"}${edge && " edge"}">${items.map((r) => {
+  return html`<${tag} class="rows${big && " big"}${wide && " wide"}${edge && " edge"}">${items.map((r) => {
     const h = raw(r.level ?? "h3");
     return html`<li class="row${r.href && " linked"}${r.marks && ` ${r.marks}`}"${r.id && html` id="${r.id}"`}><div class="key">${r.key}</div>${r.title && html`<${h} class="name">${r.href ? html`<a href="${r.href}">${r.title}</a>` : r.title}</${h}>`}${r.note && html`<div class="note">${r.note}</div>`}${r.body && html`<div class="body">${r.body}</div>`}</li>`;
   })}</${tag}>`;

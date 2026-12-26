@@ -173,7 +173,7 @@ for (const part of standard.parts) {
   let current: { name: string; rules: Row[] } | undefined;
   const close = () => {
     if (!current) return;
-    body += html`<section>${current.name && h2(current.name)}${rows(current.rules)}</section>`.value;
+    body += html`<section>${current.name && h2(current.name)}${rows(current.rules, { big: true })}</section>`.value;
     current = undefined;
   };
   if (part.name === "host") {
@@ -254,7 +254,7 @@ const index = standard.parts.map((p) => {
 /** The overview, with the parts as a table for who reads Markdown, and as a list of links on the page. */
 const overview = (parts: string) => `${standard.overview}\n\n## All in one file\n\nThe whole standard as one Markdown file, for you or your agent: [whole.md](${V}/whole.md).`.replace("\n\n## Terms", `\n\n## The parts\n\n${parts}\n\n## Terms`);
 read(V, "Standard", "Agent Page Standard", V1, overview(`| Part | About | Requirements |\n| --- | --- | --- |\n${index.map((p) => `| [${p.name}](${p.path}) | ${p.about} | ${p.ids.join(" to ")} |`).join("\n")}`), {
-  html: sections(numbers(toHtml(overview("PARTS")))).replace("<p>PARTS</p>", () => rows(index.map((p) => ({ key: p.ids.join("–"), title: p.name, href: p.path, body: p.about }))).value),
+  html: sections(numbers(toHtml(overview("PARTS")))).replace("<p>PARTS</p>", () => rows(index.map((p) => ({ key: p.ids[0]![0]!, title: p.name, note: p.ids.join("–"), href: p.path, body: p.about })), { big: true }).value),
 });
 write(`${V}/whole.md`, forReaders(standard.whole, SITE));
 for (const [name, text] of Object.entries(standard.files)) write(`${V}/${name}`, text);

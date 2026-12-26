@@ -47,6 +47,9 @@ export const strict = (text: string): string => {
   }).join("");
 };
 
+/** What a rule asks: one MUST makes it a must. A rule without these words has no mark. */
+export const need = (text: string): string => (/\bMUST\b/.test(text) ? "must" : /\bSHOULD\b/.test(text) ? "should" : "");
+
 /** Markdown without comments. A paragraph that starts with a number, such as **R1. It says who made it.**, is a rule,
  *  together with the lists and tables right under it. Rules in a row are one list. */
 function parse(markdown: string): string {
@@ -56,7 +59,7 @@ function parse(markdown: string): string {
   let rules: Row[] = [];
   let plainOnes: Token[] = [];
   const close = () => {
-    if (rules.length) out += `${rows(rules)}\n`;
+    if (rules.length) out += `${rows(rules, { big: true })}\n`;
     if (plainOnes.length) out += html(plainOnes);
     rules = [];
     plainOnes = [];
@@ -68,7 +71,7 @@ function parse(markdown: string): string {
       if (plainOnes.length) close();
       const under: Token[] = [];
       while (["space", "list", "table"].includes(tokens[i + 1]?.type ?? "")) under.push(tokens[++i]!);
-      rules.push({ id, key: raw(`<a href="#${id}">${id}</a>`), title: title && raw(inline(title)), body: raw(strict(marked.parse(text, { async: false }) + html(under))) });
+      rules.push({ id, key: raw(`<a href="#${id}">${id}</a>`), title: title && raw(inline(title)), marks: need(token.raw + under.map((t) => t.raw).join("")), body: raw(strict(marked.parse(text, { async: false }) + html(under))) });
     } else if (token.type !== "space" || plainOnes.length) {
       if (rules.length) close();
       plainOnes.push(token);

@@ -25,7 +25,7 @@ pnpm test
 | The page before and after | `pager` |
 | Nothing found, and what to do now | `empty` |
 | A verdict or a state. Never something to press | `label` |
-| Things with a number or key, a title and a text: rules, findings, search results | `rows` |
+| Things with a number or key, a title and a text: rules, findings, search results | `rows`. With `big` for keys of a few characters, such as H9: a rule with MUST gets a solid block, one with only SHOULD an outline, and one without these words just the big key. In Markdown that goes by itself |
 | A name and what it means | `terms`. In Markdown: a table with two columns. Their names don't show, so the sentence above has to say what they are |
 | The rule a page is about | `callout` |
 | Three columns or more | In Markdown: a table |
