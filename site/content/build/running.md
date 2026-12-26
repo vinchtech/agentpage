@@ -44,9 +44,24 @@ The names are the same on every site, so an agent that can run one can run the n
 
 [The whole list](/standard/running#what-every-admin-offers) also says which ones need your yes. How an agent connects and asks is in the [Admin MCP Standard](/standard/admin).
 
+With pagebyagent you don't write them yourself. You say how your site keeps its pages, and the package does the names, the questions and the refusals:
+
+```js admin.js
+import { createAdmin, pageActions } from "pagebyagent/running";
+
+const admin = createAdmin(pageActions(site), {
+  site: "example-shops",
+  onError: reportError,
+});
+```
+
+The [readme](https://github.com/vinchtech/agentpage#running-your-site) explains what `site` has to do, and how your yes works. Keep these actions away from the server your users connect to.
+
 ## 5. Check it
 
 The standard ends with [seven checks](/standard/running#check-a-site) for your own tests. Two that are easy to get wrong: add a page again after its owner removed it, and open a claim link without pressing anything.
+
+Do you have an admin already? `missingPageActions()` from the same package says what it misses.
 
 <!-- .buttons -->
 [Read the rules](/standard/running "button first") [What is an admin agent?](/learn/admin "button")

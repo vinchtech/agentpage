@@ -2,6 +2,23 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## 0.12.0, 26 December 2026
+
+### New
+
+- **What a site with agent pages needs to be run.** The new part of the standard, [Running a Site with Agent Pages](https://github.com/vinchtech/agentpage/blob/main/standard/running.md), has 36 rules: about pages you make for somebody else, the private link with which they claim or remove it, pages of your own, taking down and putting back, reports and blocking.
+- **The admin actions for it: `pagebyagent/running`.** `pageActions(site)` gives the 19 actions the standard asks for, on top of your own database, and `createAdmin()` runs them: it checks the input, wants a reason for every change, and asks your person before what can't be undone. [How it works](https://github.com/vinchtech/agentpage#running-your-site).
+- **A check for an admin you already have.** `missingPageActions(actions, holdsPages)` says which actions are missing or ask too little.
+- **The standard comes with the package,** in `node_modules/pagebyagent/standard`, so an agent that builds your site can read it there.
+
+### Better
+
+- **The skill `agent-pages-owner` also covers running the site:** what to build, in which order, and what to test. Did you copy it into your repository? Copy it again.
+
+### When you update
+
+Nothing changes for pages, checks or tools you already have.
+
 ## 0.11.0, 25 December 2026
 
 ### New
