@@ -6,6 +6,8 @@ What an admin MCP server must do, and what an app must offer to be run by one.
 
 An admin MCP server lets the person who runs an app do that through their agent: look things up, fix them, refund, ban, delete. It is not the MCP server an app's users connect to.
 
+This says how an admin connects and asks. Which actions a site with agent pages must have is in [Running a Site with Agent Pages](running.md).
+
 One admin server can run any number of apps. An app lists its admin actions once, by this standard, and doesn't need an MCP server, a key or a connection of its own for them.
 
 ```

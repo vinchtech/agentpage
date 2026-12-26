@@ -30,7 +30,7 @@ export const MENUS: Partial<Record<Tab, readonly Group[]>> = {
   Standard: [
     ["Agent Page Standard 0.1", [["Overview", V], ["The page", `${V}/page`], ["The host", `${V}/host`], ["The agent", `${V}/agent`], ["How they talk", `${V}/talk`], ["Marks and lists", `${V}/marks`]]],
     ["With it", [["Tests", `${V}/tests`], ["Schemas", `${V}/schemas`], ["Versions", "/standard/versions"], ["How pagebyagent does", `${V}/pagebyagent`]]],
-    ["Also here", [["Admin MCP Standard", "/standard/admin"]]],
+    ["Also here", [["Running a site", "/standard/running"], ["Admin MCP Standard", "/standard/admin"]]],
   ],
   Community: [["Take part", [["How the standard changes", "/community"], ["Proposals", "/community/proposals"], ["Security", "/community/security"]]]],
 };

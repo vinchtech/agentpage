@@ -263,6 +263,7 @@ const without = (text: string) => text.replace(/^# .+\n+/, "");
 read(`${V}/pagebyagent`, "Standard", "How pagebyagent does", "What the package pagebyagent covers of the Agent Page Standard 0.1, what a site still does itself, and what the check can’t see.", without(standard.report), { html: numbers(toHtml(without(standard.report))) });
 read("/standard/versions", "Standard", "Versions", "What changed in each version of the Agent Page Standard, and what version 1.0 still needs.", standard.versions);
 read("/standard/admin", "Standard", "Admin MCP Standard", "What an admin MCP server must do, and what an app must offer, so the person who runs an app can run it through their agent.", without(standard.admin), { html: toHtml(without(standard.admin)) });
+read("/standard/running", "Standard", "Running a site with agent pages", "Which admin actions every site with agent pages must have, and how unclaimed pages, claims, house pages, reports and take-downs work.", without(standard.running), { html: toHtml(without(standard.running)) });
 
 // ---------- For machines
 

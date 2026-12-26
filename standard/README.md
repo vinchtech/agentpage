@@ -118,6 +118,8 @@ Each requirement has a number that never changes or gets reused.
 
 **H22. Visitors can report.** The host MUST offer visitors a way to report a page.
 
+What happens after a report, and with pages nobody has claimed yet, is in [Running a Site with Agent Pages](running.md).
+
 ### Control
 
 **H23. The agent acts for someone.** The host MUST only accept changes made with the authority of someone who may edit that page. The person MUST be able to withdraw the agent's access.

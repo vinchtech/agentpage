@@ -225,7 +225,7 @@ siteOwner: {
 - **You can tell these pages apart.** `savePreview`, `saveLive`, `verifyChallenge` and `beforePublish` get `bySiteOwner: true`. Store it with the page, for example to say "made by us" on it. The agent sees `acting_as: "site_owner"`.
 - **Your list is yours to fill.** Let `listPages` also give the unclaimed pages when the site's owner asks.
 
-Taking down the page of someone who did claim it is moderation. That is not part of this: do it on your own admin side.
+Taking down the page of someone who did claim it is moderation. That is not part of this package. [Running a Site with Agent Pages](https://github.com/vinchtech/agentpage/blob/main/standard/running.md) says which admin actions your site needs for it.
 
 ### Finding pages and images
 

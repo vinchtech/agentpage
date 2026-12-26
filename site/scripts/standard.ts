@@ -42,7 +42,8 @@ const links = (markdown: string): string =>
     .replace(/\]\(schema\/(manifest|result)\.schema\.json\)/g, `](${V}/schemas#$1)`)
     .replace(/\]\(agentpage\.md/g, `](${V}/pagebyagent`)
     .replace(/\]\(README\.md\)/g, `](${V})`)
-    .replace(/\]\(admin\.md\)/g, "](/standard/admin)");
+    .replace(/\]\(admin\.md\)/g, "](/standard/admin)")
+    .replace(/\]\(running\.md\)/g, "](/standard/running)");
 
 export const tests: { about: string[]; cases: Case[] } = JSON.parse(read("tests/cases.json"));
 export const files = {
@@ -54,6 +55,7 @@ const source = links(read("README.md"));
 export const whole = source;
 export const report = links(read("agentpage.md"));
 export const admin = links(read("admin.md"));
+export const running = links(read("running.md"));
 
 const chapters = source.split(/^## /m);
 const chapter = (n: number): string => {
