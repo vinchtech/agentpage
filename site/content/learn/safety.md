@@ -27,6 +27,8 @@ An agent can make mistakes, and somebody can tell it to do harm. So the site nev
 
 Every site that follows the standard has a way to report a page. Use that first: only the site can take the page down. In [the directory](/directory), each page links to the report address of its site.
 
+You don’t need an account to report, and [the site has to decide about every report](/standard/running#when-something-is-wrong). It takes down only the page, not the shop or listing behind it. The owner hears which rule it broke and can object, and the same page can’t come back as it was.
+
 Did you find a way around the checks themselves? [Report it in private](/community/security).
 
 ## What the mark means

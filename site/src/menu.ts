@@ -23,7 +23,7 @@ export const MENUS: Partial<Record<Tab, readonly Group[]>> = {
     ["Running your own app", [["What is an admin agent?", "/learn/admin"]]],
   ],
   Build: [
-    ["Start", [["Quick start", "/build"], ["Page rules", "/build/rules"], ["Tools for agents", "/build/tools"]]],
+    ["Start", [["Quick start", "/build"], ["Page rules", "/build/rules"], ["Tools for agents", "/build/tools"], ["Run your site", "/build/running"]]],
     ["More for your pages", [["Your own parts", "/build/parts"], ["Movement and media", "/build/behaviours"], ["Marks and lists", "/build/marks"]]],
     ["Without our package", [["Any language", "/build/any-language"], ["Run the tests", "/build/tests"]]],
   ],

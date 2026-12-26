@@ -59,6 +59,7 @@ A package can’t do everything. Your site follows the standard when it also doe
 - Only accept changes from someone who may edit that page. [H23](/standard/0.1/H23)
 - Keep previews private. [H24](/standard/0.1/H24)
 - Let people take their page down without an agent. [H26](/standard/0.1/H26)
+- Be able to run it: take a page down and put it back, and give the owner of a page you made a link to claim or remove it. [Run your site](/build/running)
 
 ## 4. Check it
 

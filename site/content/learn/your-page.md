@@ -38,4 +38,15 @@ Say these things if you know them:
 
 Ask your agent to change one thing, and the rest stays as it was. You can also take the page down on the site itself, without an agent. Good sites keep earlier versions, so you can go back.
 
+## Is there already a page about you?
+
+Some sites make a page about a place or product before its owner comes along. By [the rules](/standard/running), such a page says that the site made it, and you can do two things:
+
+- **Make it yours.** From then on only you can change it.
+- **Have it removed.** You don’t need an account for that when you have the private link, and the site may not add it again.
+
+Didn’t get a link? The page has to have a way to say that it’s yours, or that it has to go.
+
+## In the directory
+
 Your page is only listed in [the directory](/directory) when you say yes to that too.

@@ -22,8 +22,26 @@ Most sites with user pages choose between two things: templates, which are safe 
 | Who may edit | Only accept changes from someone who may change that page. |
 | A way back | Let people take their page down without an agent. |
 | Reports | Give visitors a place to say that a page is wrong, and act on it. |
+| Running it | Be able to find every page, take one down and put it back. Your own agent can do that for you. |
 
 The checks don’t judge what a page says. You still need a way to deal with a page that lies.
+
+## Whose page is it?
+
+Many sites start with pages they made themselves, about places and products of others. That is fine, as long as it is clear and the owner decides. So every page is one of three things:
+
+|  | What visitors see | Who may change it |
+| --- | --- | --- |
+| Unclaimed | That you made it, and not the owner | You |
+| Claimed | The owner’s page | Only the owner |
+| House | That it is one of your own | You |
+
+- **The owner gets a private link** with two buttons: make it mine, or remove it. Removing needs no account.
+- **Removed stays removed.** You don’t add it again. Only the owner can.
+- **Your own pages follow the same rules,** and don’t stand in places that others earn or pay for.
+- **When a page is wrong, only the page goes.** The listing behind it stays, and the owner hears why.
+
+All of it is in [Running a site with agent pages](/standard/running), and [Run your site](/build/running) says how to build it.
 
 ## How much work is it?
 

@@ -34,6 +34,7 @@ From 1.0 on, only a major version may make a site that followed the standard sto
 <!-- .grid .pad -->
 - **Checks don’t see the drawn page** Contrast, covered parts and hidden text depend on how a page is drawn. The tests only read its code.
 - **3D scenes can draw anything** Also words and fake buttons that a review of the text never sees.
+- **The rules for running a site are new** [They](/standard/running) come from sites that already do it, but no site offers all of them yet.
 - **The file isn’t registered** `agent-pages.json` still has to be registered with IANA.
 - **Browsers ignore who wrote the words** The label comes from a W3C Community Group report. No browser acts on it yet.
 

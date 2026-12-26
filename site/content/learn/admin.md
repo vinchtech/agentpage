@@ -4,7 +4,7 @@
 <!-- .lead -->
 An admin agent is your own AI agent, connected to the back of the apps you run. You ask what needs your attention, and tell it what to do about it.
 
-It takes the place of the admin panel: the hidden part of an app where you refund an order, remove a bad listing or answer a report. This is about running your own app. Pages that agents design are [something else](/learn).
+It takes the place of the admin panel: the hidden part of an app where you refund an order, remove a bad listing or answer a report. This is about running your own app. Pages that agents design are [something else](/learn), but if your site has them, your admin agent needs [these actions](/standard/running#what-every-admin-offers) to look after them.
 
 |  | An admin panel | An admin agent |
 | --- | --- | --- |
