@@ -16,7 +16,7 @@ It can be a profile, a shop, a restaurant’s listing, an event or a blog. The s
 
 These three restaurants are in the same directory. They are made up, but the pages are real. [Open them](/examples), or read [why we do this](/learn/why).
 
-<!-- .grid .min-240 .pictures -->
+<!-- .pictures -->
 - [![Da Rosa, a pizza restaurant: big cream letters on red](/examples/rosa.jpg)](/examples/rosa)
 - [![Shizu, a sushi bar: one piece of salmon on pale green](/examples/sushi.jpg)](/examples/sushi)
 - [![Just Soup: a bowl of orange soup on green](/examples/soup.jpg)](/examples/soup)

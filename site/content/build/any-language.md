@@ -24,7 +24,7 @@ Some rules are about what people see: contrast, parts under other parts. A real 
 
 ## Start with these
 
-<!-- .grid .pad .min-240 -->
+<!-- .columns -->
 - **[Test pages](/standard/0.1/tests)** 62 pages to accept or refuse, as one JSON file.
 - **[Schemas](/standard/0.1/schemas)** For the answers of your tools and the file for your site.
 - **[The host](/standard/0.1/host)** Everything your site must do, one rule at a time.

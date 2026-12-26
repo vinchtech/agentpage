@@ -14,4 +14,4 @@ export const FILMS: Record<"directory" | "forms", Film> = {
 
 /** The picture of a film, which plays it. Without JavaScript it opens the film. */
 export const player = (film: Film): Html =>
-  html`<a class="play" href="/films/${film.slug}.mp4"><img src="/films/${film.slug}.jpg" width="1280" height="720" loading="lazy" alt=""><span>Play the film: ${film.name}, ${film.length}</span></a>`;
+  html`<a class="play" href="/films/${film.slug}.mp4"><img src="/films/${film.slug}.jpg" width="1280" height="720" loading="lazy" alt=""><span><i></i><b>Play the film: ${film.name}</b> ${film.length}</span></a>`;

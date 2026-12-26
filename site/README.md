@@ -13,6 +13,33 @@ pnpm test
 - `src/sponsors.ts` puts the sponsors on the last line of the home page. The list is kept at cmsfor.app and moves on by itself. Without an answer, that line isn't there.
 - `src/directory.ts` looks at the listed sites and pages again, a few every hour.
 
+## The components
+
+`src/components.ts` has every component once, and `src/style.css` one chapter for each. Use one of these before you make a new one. A page never has its own HTML for something in this list.
+
+| To show | Use |
+| --- | --- |
+| The title of a page, or the start of a section | `head` |
+| A link that is an action. One per page is `first` | `button` |
+| A choice out of a few: on the page itself, or each a page of its own | `radios`, `filters` |
+| The page before and after | `pager` |
+| Nothing found, and what to do now | `empty` |
+| A verdict or a state. Never something to press | `label` |
+| Things with a number or key, a title and a text: rules, findings, search results | `rows` |
+| A name and what it means | `terms`. In Markdown: a table with two columns |
+| Three columns or more | In Markdown: a table |
+| A few short texts next to each other | `columns` |
+| Boxes next to each other: cards, pictures, tests | `cells` |
+| A link with a picture or a text, inside `cells` | `card`, `picture` |
+| Code, a command, or a small sample | `code` |
+| A film | `player` in `src/films.ts` |
+
+In Markdown, a comment above a block says what it is: `<!-- .steps -->`, `.columns`, `.pictures`, `.checklist`, `.buttons` or `.lead`. An unknown one stops the build.
+
+Three rules keep them one family. What you read is open: lines between rows, no box. What you use or open has a box. A solid block means that you are here, that it is the main action, or that something has to be done.
+
+There are no inline styles or scripts, because the site doesn't allow them. Every page also works without JavaScript.
+
 A change in the standard shows up here after the next build. Never copy its text into `content/`.
 
 ## Who gets in the directory

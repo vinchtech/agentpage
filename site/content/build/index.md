@@ -3,7 +3,6 @@
 
 Let your users’ agents design a page on your site. You need Node 22.13 or newer. Using another language? The standard and its tests [work in all of them](/build/any-language).
 
-<!-- .install -->
     npm install pagebyagent
 
 ## 1. Say what a page may contain
@@ -52,7 +51,7 @@ The [readme on GitHub](https://github.com/vinchtech/agentpage#quick-start) has a
 
 A package can’t do everything. Your site follows the standard when it also does this:
 
-<!-- .todo -->
+<!-- .checklist -->
 - Put the agent page tag in the head of every published page. [7.1](/standard/0.1/7.1)
 - Serve the file that says your site has agent pages. [7.3](/standard/0.1/7.3)
 - Give visitors a way to report a page. [H22](/standard/0.1/H22)

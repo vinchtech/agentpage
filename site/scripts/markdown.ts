@@ -1,13 +1,11 @@
 // Markdown to the site's HTML. Everything on a page is plain Markdown; one comment above a block, such as
-// <!-- .steps -->, puts the block in a <div> with that class.
+// <!-- .steps -->, says which component it is.
 
-import { Marked, type Tokens } from "marked";
-import { escape, slug } from "../src/html.ts";
+import { Marked, type Token, type Tokens } from "marked";
+import { code, rows, terms, type Row } from "../src/components.ts";
+import { escape, raw, slug } from "../src/html.ts";
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-
-export const code = (text: string, file = ""): string =>
-  `<div class="code">${file ? `<span class="file">${escape(file)}</span>` : ""}<pre tabindex="0"${file ? ` aria-label="${escape(file)}"` : ""}><code>${escape(text)}</code></pre></div>\n`;
 
 const marked = new Marked({
   renderer: {
@@ -16,11 +14,20 @@ const marked = new Marked({
       return `<h${depth} id="${slug(plain(text))}">${text}</h${depth}>\n`;
     },
     // ```js profile.js shows the name of the file.
-    code: ({ text, lang }: Tokens.Code) => code(text, lang?.split(" ")[1]),
-    table(token: Tokens.Table) {
-      const cell = (c: Tokens.TableCell, tag: string) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag}>`;
-      const rows = token.rows.map((r) => `<tr>${r.map((c) => cell(c, "td")).join("")}</tr>`).join("\n");
-      return `<div class="table" tabindex="0"><table><thead><tr>${token.header.map((c) => cell(c, c.text.trim() ? "th" : "td")).join("")}</tr></thead><tbody>\n${rows}\n</tbody></table></div>\n`;
+    code({ text, lang }: Tokens.Code) {
+      const [language, name] = lang?.split(" ") ?? [];
+      return `${code(text, { ...(language ? { language } : {}), ...(name ? { name } : {}) })}\n`;
+    },
+    // Two columns are names with what they mean. Only more than two are a table.
+    table({ header, rows }: Tokens.Table) {
+      const inline = (c: Tokens.TableCell) => this.parser.parseInline(c.tokens);
+      if (header.length === 2) return `${terms(rows.map(([name, meaning]) => [raw(inline(name!)), raw(inline(meaning!))]))}\n`;
+      // On a phone every row is a block, and each cell says which column it is from. The CSS for that takes away what a
+      // table is for a screen reader, so the roles are written out.
+      const names = header.map((c) => plain(inline(c)).trim());
+      const top = header.map((c, i) => (names[i] ? `<th scope="col" role="columnheader">${inline(c)}</th>` : `<td role="cell"></td>`)).join("");
+      const body = rows.map((r) => `<tr role="row">${r.map((c, i) => (i ? `<td role="cell"${names[i] ? ` data-column="${escape(names[i])}"` : ""}>${inline(c)}</td>` : `<th scope="row" role="rowheader">${inline(c)}</th>`)).join("")}</tr>`).join("\n");
+      return `<div class="table"><table role="table"><thead role="rowgroup"><tr role="row">${top}</tr></thead><tbody role="rowgroup">\n${body}\n</tbody></table></div>\n`;
     },
     // Attributes for a link: [Quick start](/build "button first")
     link({ href, title, tokens }: Tokens.Link) {
@@ -29,17 +36,69 @@ const marked = new Marked({
   },
 });
 
+/** MUST and the others stand out a little, so a rule can be scanned. Not inside tags and code. */
+export const strict = (text: string): string => {
+  let off = 0;
+  return text.split(/(<[^>]+>)/).map((piece) => {
+    if (/^<(code|pre)\b/.test(piece)) off++;
+    if (/^<\/(code|pre)>/.test(piece)) off--;
+    return off || piece.startsWith("<") ? piece : piece.replace(/\b(?:(?:MUST|SHOULD)(?: NOT)?|MAY)\b/g, (word) => `<b class="must">${word}</b>`);
+  }).join("");
+};
+
+/** Markdown without comments. A paragraph that starts with a number, such as **R1. It says who made it.**, is a rule,
+ *  together with the lists and tables right under it. Rules in a row are one list. */
+function parse(markdown: string): string {
+  const tokens = marked.lexer(markdown);
+  const html = (some: Token[]) => marked.parser(some);
+  let out = "";
+  let rules: Row[] = [];
+  let plainOnes: Token[] = [];
+  const close = () => {
+    if (rules.length) out += `${rows(rules, "short")}\n`;
+    if (plainOnes.length) out += html(plainOnes);
+    rules = [];
+    plainOnes = [];
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const [, id, title, text] = (token.type === "paragraph" && /^\*\*([A-Z]\d+)\. ?(.*?)\.?\*\* ([\s\S]+)$/.exec(token.raw.trim())) || [];
+    if (id && text) {
+      if (plainOnes.length) close();
+      const under: Token[] = [];
+      while (["space", "list", "table"].includes(tokens[i + 1]?.type ?? "")) under.push(tokens[++i]!);
+      rules.push({ id, key: raw(`<a href="#${id}">${id}</a>`), title: title && raw(inline(title)), body: raw(strict(marked.parse(text, { async: false }) + html(under))) });
+    } else if (token.type !== "space" || plainOnes.length) {
+      if (rules.length) close();
+      plainOnes.push(token);
+    }
+  }
+  close();
+  return out;
+}
+
+/** The parts of a list item get their own element, so the CSS can put them in columns. */
+const COMPONENTS: Record<string, (inner: string) => string> = {
+  steps: (inner) => inner.replace("<ol>", '<ol class="steps">').replace(/<li><strong>(.*?)<\/strong>\s*([\s\S]*?)<\/li>/g, "<li><b>$1</b><div>$2</div></li>"),
+  columns: (inner) => inner.replace("<ul>", '<ul class="columns">').replace(/<li><strong>(.*?)<\/strong>\s*([\s\S]*?)<\/li>/g, "<li><b>$1</b><div>$2</div></li>"),
+  pictures: (inner) => inner.replace("<ul>", '<ul class="cells three">').replace(/<img /g, '<img class="picture" width="1200" height="750" loading="lazy" '),
+  checklist: (inner) =>
+    inner
+      .replace("<ul>", '<ul class="checklist">')
+      .replace(/<li>(?:<input( checked="")? disabled="" type="checkbox"> ?)?([\s\S]*?)(?: (<a [^>]*>[^<]*<\/a>))?<\/li>/g, (_, done?: string, text?: string, link?: string) => `<li${done ? ' class="done"' : ""}><div>${done ? "Done: " : ""}${text}</div>${link ?? ""}</li>`),
+  buttons: (inner) => inner.replace("<p>", '<p class="buttons">'),
+  lead: (inner) => inner.replace("<p>", '<p class="lead">'),
+};
+
 export function toHtml(markdown: string): string {
-  const parts = markdown.split(/^<!-- ((?:\.[\w-]+ ?)+)-->\n+/m);
-  let out = marked.parse(parts[0]!, { async: false });
+  const parts = markdown.split(/^<!-- \.([\w-]+) -->\n+/m);
+  let out = parse(parts[0]!);
   for (let i = 1; i < parts.length; i += 2) {
-    const names = parts[i]!.trim().replace(/\./g, "");
+    const make = COMPONENTS[parts[i]!];
+    if (!make) throw new Error(`There is no component “${parts[i]}” for Markdown.`);
     // The block is everything up to the first empty line that is followed by something at the margin.
     const [block, ...rest] = parts[i + 1]!.split(/\n\n(?=\S)/);
-    const inner = marked.parse(block!, { async: false }).trim();
-    // A list keeps its own element: the class goes on it.
-    out += /^(grid|todo)/.test(names) && /^<ul>/.test(inner) ? inner.replace(/^<ul>/, `<ul class="${names}">`) : `<div class="${names}">${inner}</div>`;
-    out += "\n" + marked.parse(rest.join("\n\n"), { async: false });
+    out += `${make(marked.parse(block!, { async: false }).trim())}\n${parse(rest.join("\n\n"))}`;
   }
   return out;
 }
@@ -47,7 +106,7 @@ export function toHtml(markdown: string): string {
 export const inline = (markdown: string): string => marked.parseInline(markdown, { async: false });
 
 /** The text of a page, for the search. */
-export const toText = (html: string): string => plain(html.replace(/<\/(?:p|h\d|li|td|th|div|pre)>/g, " ")).replace(/\s+/g, " ").trim();
+export const toText = (html: string): string => plain(html.replace(/<figcaption>.*?<\/figcaption>|<button.*?<\/button>/g, "").replace(/<\/(?:p|h\d|li|td|th|dt|dd|div|pre)>/g, " ")).replace(/\s+/g, " ").trim();
 
 /** A page's Markdown as others get it: without our comments and link classes, and with full addresses. */
 export const forReaders = (markdown: string, site: string): string =>

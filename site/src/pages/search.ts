@@ -1,5 +1,6 @@
-import { html, raw, type Html } from "../html.ts";
-import { layout, title } from "../layout.ts";
+import { button, empty, head, rows } from "../components.ts";
+import { html } from "../html.ts";
+import { layout } from "../layout.ts";
 
 /** One page in the search, made by the build. */
 export interface Entry {
@@ -38,15 +39,17 @@ export function find(entries: readonly Entry[], query: string): Entry[] {
 
 export function searchPage(query: string, found: readonly Entry[], listed: readonly { title: string; path: string; site: string }[]): string {
   const total = found.length + listed.length;
-  const item = (name: string, path: string, where: string, text: Html | string) => html`<li><span class="where">${where}</span><a href="${path}">${name}</a><p>${text}</p></li>`;
   return layout({
     title: query ? `Search: ${query}` : "Search",
     description: "Search the Agent Page Standard and everything around it.",
     path: "/search",
     hidden: true,
     search: query,
-    body: html`${title(query ? (total ? `${total} ${total === 1 ? "page" : "pages"} for “${query}”` : `Nothing for “${query}”`) : "Search")}
-<div class="found">${total ? html`<ol>${found.map((e) => item(e.title, e.path, e.where, e.description))}${listed.map((p) => item(p.title, p.path, "Directory", p.site))}</ol>` : html`<p class="none-found">${query ? "Try fewer or other words, or the number of a requirement, such as H16." : raw("Fill in a word at the top, or the number of a requirement, such as H16.")}</p>`}</div>`,
+    body: total
+      ? html`${head({ title: `${total} ${total === 1 ? "page" : "pages"} for “${query}”`, size: "page" })}
+${rows([...found.map((e) => ({ key: e.where, title: e.title, href: e.path, body: e.description, level: "h2" as const })), ...listed.map((p) => ({ key: "Directory", title: p.title, href: p.path, body: p.site, level: "h2" as const }))], "long", { edge: true, ordered: true })}`
+      : html`${head({ title: "Search", size: "page" })}
+${query ? empty(`Nothing for “${query}”`, "Try fewer or other words, or the number of a requirement, such as H16.") : empty("What are you looking for?", "Fill in a word at the top, or the number of a requirement, such as H16.")}`,
   });
 }
 
@@ -56,6 +59,6 @@ export const notFound = (): string =>
     description: "This page doesn’t exist.",
     path: "/404",
     hidden: true,
-    body: html`${title("Nothing here")}
-<div class="found"><div class="none-found"><p>This page doesn’t exist, or not any more. Search at the top, or go to one of these.</p><p class="buttons"><a class="button first" href="/">Home</a><a class="button" href="/standard/0.1">The standard</a><a class="button" href="/directory">Directory</a></p></div></div>`,
+    body: html`${head({ title: "Nothing here", size: "page" })}
+${empty("This page doesn’t exist, or not any more.", "Search at the top, or go to one of these.", html`${button("/", "Home", true)}${button("/standard/0.1", "The standard")}${button("/directory", "Directory")}`)}`,
   });

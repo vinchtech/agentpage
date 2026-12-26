@@ -19,19 +19,19 @@ From 1.0 on, only a major version may make a site that followed the standard sto
 
 ### Two implementations
 
-<!-- .todo -->
+<!-- .checklist -->
 - [x] pagebyagent
 - [ ] Yours?
 
 ### Two independent sites
 
-<!-- .todo -->
+<!-- .checklist -->
 - [ ] Yours?
 - [ ] And one more
 
 ## Still open
 
-<!-- .grid .pad -->
+<!-- .columns -->
 - **Checks don’t see the drawn page** Contrast, covered parts and hidden text depend on how a page is drawn. The tests only read its code.
 - **3D scenes can draw anything** Also words and fake buttons that a review of the text never sees.
 - **The rules for running a site are new** [They](/standard/running) come from sites that already do it, but no site offers all of them yet.
