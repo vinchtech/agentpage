@@ -153,10 +153,12 @@ main > section { border-top: var(--line); }
 .rows.edge { border-bottom: 0; }
 .rows.edge > .row { padding-inline: var(--x); }
 .rows.edge > .linked:hover { background: var(--over); }
-/* Key, title and text next to each other */
-.rows.wide > .row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2.4fr); column-gap: 32px; padding-block: 22px 26px; }
-.rows.wide > .row > .name { font-size: 24px; line-height: 1.2; letter-spacing: -.025em; }
-.rows.wide > .row > .body { grid-column: 3; }
+/* The text next to the title, where the whole page is there for it. The key keeps its width. */
+@media (min-width: 901px) {
+  .rows.wide > .row { grid-template-columns: var(--key) minmax(0, 1fr) minmax(0, 1.2fr); padding-block: 22px 26px; }
+  .rows.wide > .row > .name { padding-right: 24px; font-size: 24px; line-height: 1.2; letter-spacing: -.025em; }
+  .rows.wide > .row > .body { grid-column: 3; }
+}
 b.must { font-size: .86em; letter-spacing: .03em; }
 
 /* Terms: a name and what it means */
@@ -449,9 +451,6 @@ main:has(#show-must:checked) section:not(:has(.row.must)), main:has(#show-should
   .head { grid-template-columns: minmax(0, 1fr); padding-block: 52px 24px; }
   .head.page { padding-block: 30px 34px; }
   .head p { font-size: 18px; }
-  .rows.wide > .row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding-block: 16px 20px; }
-  .rows.wide > .row > :is(.name, .body) { grid-column: 1 / -1; }
-  .rows.wide > .row > .name { font-size: 21px; }
   .cells:is(.two, .three) { --count: 1; }
   .cells.four:not(:has(.place)) { --count: 1; }
 

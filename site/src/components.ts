@@ -64,7 +64,7 @@ export interface Row {
   marks?: string;
   level?: "h2" | "h3";
 }
-/** `wide` puts key, title and text next to each other, over the whole width of the page. */
+/** `wide` puts the text next to the title where the page has room for it. The key is as wide as in every other list. */
 export const rows = (items: readonly Row[], { wide = false, edge = false, ordered = false } = {}): Html => {
   const tag = raw(ordered ? "ol" : "ul");
   return html`<${tag} class="rows${wide && " wide"}${edge && " edge"}">${items.map((r) => {
