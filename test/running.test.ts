@@ -34,7 +34,7 @@ function site(waits = false) {
       return { page, same: page.url, shown: page.url };
     },
     add: async (page, house) => {
-      const made = start(page.url, house ? "house" : "unclaimed");
+      const made = start(page.url, house ? "house" : "unclaimed", page.url.startsWith("bare") ? { online: "waiting", design: false } : {});
       pages.set(made.id, made);
       return made;
     },
@@ -103,6 +103,21 @@ test("adding asks first, gives a link per page, and refuses the same one twice",
   assert.equal(await status(t.run("add_page", { pages: [{ url: "a" }] })), "ask");
   assert.match(JSON.stringify(await t.yes("add_page", { pages: [{ url: "a" }, { url: "b" }] })), /claim\/a\?same.*claim\/b\?same/);
   assert.doesNotMatch(JSON.stringify(await t.yes("add_house_page", { pages: [{ url: "c" }] })), /claim/);
+});
+
+test("what has no design is not online, and has no link for its owner until it is", async () => {
+  const t = site();
+  const added = JSON.stringify(await t.yes("add_page", { pages: [{ url: "bare" }, { url: "a" }] }));
+  assert.match(added, /2 added, 1 online\. What has no design is not online/);
+  assert.match(added, /claim\/a/);
+  assert.doesNotMatch(added, /claim\/bare/);
+  assert.equal(await status(t.run("get_claim_link", { page: "bare" })), "refused");
+  assert.match(JSON.stringify(await t.yes("add_house_page", { pages: [{ url: "bare2" }] })), /1 added, 0 online/);
+  assert.doesNotMatch(JSON.stringify(await t.yes("end_house_page", { page: "bare2" })), /claim\//);
+  t.change("bare", { online: "live", design: true });
+  assert.equal(await status(t.run("get_claim_link", { page: "bare" })), "ok");
+  await t.run("take_down_page", { page: "bare", rule: "spam" });
+  assert.equal(await status(t.run("get_claim_link", { page: "bare" })), "refused");
 });
 
 test("taking down is the design when there is one, and the whole page otherwise", async () => {

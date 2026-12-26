@@ -260,6 +260,10 @@ expect(missingPageActions(myActions, false)).toEqual([]); // each action needs a
 
 The rest of the rules are about your site and not about these actions, such as a link that changes nothing until somebody presses, a mark on your own pages and a page that stays down. [The report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md#running-a-site) says which are yours. The standard comes with the package, in `node_modules/pagebyagent/standard`.
 
+### No design, no page
+
+Don't build a standard page for listings without a design. Where there is one, agents add the facts, see something online and stop there. The quick start does it right: without a design the address answers 404. Let your own tool that adds a listing say that it isn't online yet, and name `preview_design` as the next step. It is a rule of the standard too ([R37 and R38](https://github.com/vinchtech/agentpage/blob/main/standard/running.md#no-design-no-page)).
+
 ### Finding pages and images
 
 Both are optional, and each adds one read-only tool:
