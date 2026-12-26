@@ -57,7 +57,7 @@ Whether a page is online is a separate thing: `waiting` until its day or a look,
 
 **R10. A claim hands over everything.** From that moment only the owner can change the page, take it down or delete it, and the site's right to edit it ends. Two claims at the same time MUST NOT both win, and a blocked account can't claim.
 
-**R11. A new address needs new proof.** When an owner moves their page's link to another website, what they proved about the old one no longer counts.
+**R11. A new address needs new proof.** When an owner moves their page's link to another website, the site MUST ask for new proof. What they proved about the old one MUST NOT count for the new one.
 
 **R12. Rewards wait for the owner.** What a page can earn, such as a followed link, a launch or a place in a ranking, only counts for an unclaimed page when the site says so. The site MUST NOT use such a page to show how many customers or members it has.
 
@@ -79,7 +79,7 @@ Whether a page is online is a separate thing: `waiting` until its day or a look,
 
 **R19. Limits on everything that costs.** Publishing, previewing, reporting, claiming and sending messages MUST have a limit per account and per visitor, also without an account. What costs the site money MUST have a limit per day for the whole site. When that is reached, new pages wait, visitors can still read everything, and the admin hears it.
 
-**R20. No exceptions for the site's own people.** A page of somebody who runs the site gets the same tools, checks, limits and report link. What one page needs and the tools can't do is built for everybody.
+**R20. No exceptions for the site's own people.** A page of somebody who runs the site MUST get the same tools, checks, limits and report link as every other page. What one page needs and the tools can't do MUST be built for everybody, or not at all.
 
 ## When something is wrong
 
