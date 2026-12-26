@@ -46,6 +46,7 @@ export function buildDesignSkill<TCaller>(tools: readonly DesignMcpTool<TCaller>
 
   const pages = tool("pages");
   const images = tool("images");
+  const plain = tool("default");
   const goBack = "include_versions" in (tools.find((t) => t.key === "get")?.inputSchema.shape ?? {});
 
   const site = oneLine(options.site ?? "");
@@ -85,6 +86,7 @@ If \`${guide}\` and \`${preview}\` are not among your tools, ask the person to c
 7. **Show it.** Give the person \`preview_url\`, say in a sentence or two what you made, and ask whether it can go live.
 8. **Publish after a yes** with \`${publish}\` and that preview's id, so what they saw is what goes live. Then give them the link. If they already said it may go live, do that once it has no errors and you have checked it, and tell them what you assumed or left out.
 ${goBack ? `\nIf they want the ${noun} back as it was, don't rebuild it: call \`${get}\` with \`include_versions: true\`, preview the version they mean with \`from_version\`, and publish it after a yes.\n` : ""}${remove ? `\nCall \`${remove}\` only when the person asks to take the ${noun} down.\n` : ""}
+${plain ? `\nThe ${noun} gets a design. Call \`${plain}\` only when the person says themselves that they want the default ${noun} instead, never to save time or because a check failed. They press the button; you don't.\n` : ""}
 ## Make it good
 
 - Start from what the person already has: their words, colours, logo and photos. Make it look like theirs, not like a template.

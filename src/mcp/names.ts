@@ -9,6 +9,7 @@ export interface DesignToolNames {
   remove: string;
   pages: string;
   images: string;
+  default: string;
 }
 
 export const DEFAULT_TOOL_NAMES: Readonly<DesignToolNames> = {
@@ -19,6 +20,7 @@ export const DEFAULT_TOOL_NAMES: Readonly<DesignToolNames> = {
   remove: "remove_design",
   pages: "list_design_pages",
   images: "list_design_images",
+  default: "use_default_page",
 };
 
 /** Merge explicit overrides and an optional prefix (e.g. `listing_`) into the final tool names. */

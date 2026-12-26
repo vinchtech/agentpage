@@ -15,13 +15,13 @@ Keep two facts with every page: its owner, which can be nobody yet, and whether 
 
 With pagebyagent, [`siteOwner` in the adapter](https://github.com/vinchtech/agentpage#pages-that-nobody-has-claimed-yet) lets your own agent design a page until somebody claims it.
 
-## 2. No design, no page
+## 2. Put your default page behind a gate
 
-Don't build a standard page for what has no design yet. Where there is one, agents add the facts, see something online and stop there.
+You can have a default page for what has no design. When it shows by itself, agents add the facts, see something online and stop there. So let only a person choose it.
 
-- **Without a live design, the address gives a 404.** Your lists may name the thing, but not link to it.
-- **Adding isn't done until the design is live.** Let the tool that adds something say so, and name the design tool as the next step.
-- **A removed design leaves nothing behind.** No page of yours takes its place.
+- **The agent's tool gives a link, nothing more.** The person opens it, signed in, and presses the button. With pagebyagent, that is [`askForDefault` in the adapter](https://github.com/vinchtech/agentpage#a-default-page-behind-a-gate).
+- **Until a design or that press, the address gives a 404.** Your lists don't link to it.
+- **Adding isn't done until there is a page.** Let the tool that adds something say so, and name the design tool as the next step.
 
 ## 3. Give the owner a private link
 
@@ -34,7 +34,7 @@ It opens a page with two buttons: *Make it mine* and *Remove it*. Removing needs
 
 ## 4. Take down the page, not the listing
 
-Keep the page and switch it off. Its owner keeps the listing, and the address says that the page is offline. Putting it back gives exactly what was there. Refuse the same page when it is sent again, from any account.
+Keep the page and switch it off. The listing goes back to your default page, or the address says that the page is offline. Putting it back gives exactly what was there. Refuse the same page when it is sent again, from any account.
 
 Pick the broken rule from a fixed list instead of typing it. Then its owner can read it in their own language.
 

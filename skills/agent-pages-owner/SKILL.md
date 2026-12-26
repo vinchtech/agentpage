@@ -13,13 +13,15 @@ You can edit this site's code. Its customers can't. So a page you write into the
 |---|---|
 | The page spec, the slots and how they are drawn | A page's HTML, CSS, fonts, title and description |
 | The adapter, the tools, who may edit | Pictures, sound and video of one page |
+| One default page, behind the gate below | A better design for one listing |
 | Features that every page can use | Which listing uses them |
 
-**No design, no page.** Never build a default, plain or standard page for a listing without a design, not even as a start. When there is one, agents add the facts, see something online and stop there, and the site fills up with the same page. So:
+**The default page is behind a gate.** A site may have one default page for a listing without a design. When it shows by itself, agents add the facts, see something online and stop there, and the site fills up with the same page. So:
 
-- Without a live design the address gives a 404. A list may name the listing, without a link to a page.
-- Every tool that adds a listing answers that it isn't online yet, and names the design tool as the next step. Never write that a design is optional.
-- Removing a design, or taking it down, takes the page offline. Nothing takes its place.
+- Only a person chooses it, by pressing a button on the site while signed in. The agent's tool gives the link and turns nothing on: `askForDefault` in the adapter, explained in the package's README.
+- Until a design or that press, the address gives a 404, and no list links to it.
+- Every tool that adds a listing answers that it isn't online yet, and names the design tool as the next step. It never calls a design optional, and never offers the default page.
+- Making a page yourself? Make a design. Don't ask for the default page unless your person said so.
 
 ## Signs that you are about to hard-code a customer
 
@@ -27,7 +29,7 @@ Stop when you are about to:
 
 - make a folder or file per listing, such as `src/designs/<name>/page.html`, or put its pictures in `public/`;
 - write a listing's id, slug or name in an `if`, a map or a component;
-- fall back to a design from the code when the database has none, or to any page of the site's own making;
+- fall back to a design from the code when the database has none, other than the one default page that a person chose;
 - put a design in a migration, or write it with a seed script or SQL. It lands in the database, but skips the check, the preview, the earlier versions and the rules about who may edit.
 
 Calling it a seed, a starter, a sample or temporary changes nothing if visitors see it as the page of a real customer.
@@ -64,7 +66,7 @@ A site with agent pages needs more than the check. Read `node_modules/pagebyagen
 
 1. **Whose page it is:** its owner, or nobody yet, and whether it is a page of the site itself. Store both; never guess them.
 2. **The owner's private link,** with *Make it mine* and *Remove it*. Opening it changes nothing, because chat apps open links. What was removed is never added again, also not by an import.
-3. **Taking down** that keeps the page, leaves the listing with its owner, shows nothing in its place, tells the owner which rule it broke, and refuses the same page afterwards.
+3. **Taking down** that keeps the page, leaves the listing, tells the owner which rule it broke, and refuses the same page afterwards.
 4. **Reports** without an account, that wait until somebody decides.
 5. **The admin actions.** Use `pageActions()` and `createAdmin()` from `pagebyagent/running`, with a `PageSite` on the site's own database. The package's README explains it under "Running your site". An admin that is already there: put `missingPageActions()` in its tests and add what it names, with the same names.
 6. **The checks** at the end of the standard, as tests.
@@ -88,15 +90,12 @@ Never offer the admin actions on the MCP server that users connect to. And never
 
 Publishing and putting code live need your person's yes, as always.
 
-## Get rid of a default page
+## Put a default page that is already there behind the gate
 
-A site may already have one, and pages that visitors open now depend on it. Removing it takes those offline, so go in this order:
-
-1. **Count** the live listings with and without a design, and give your person both numbers.
-2. **Change the tools that add,** so nothing new arrives without a design.
-3. **Make the missing designs** through the site's tools for what is unclaimed or the site's own, and let owners of the others know. What to do with those that stay without one is your person's choice.
-4. **Then remove the default page,** with its styles, texts and settings. Orders, downloads and what people bought keep working.
-5. **Test** the 404, the lists, the sitemap, and that a removed design shows nothing.
+1. **Mark what is on it now** as chosen, in the database, so no page that visitors open today goes offline.
+2. **Add the choice:** a field per listing, the page with the button, and `askForDefault`.
+3. **Change the tools that add,** so something new isn't online until it has a design or that choice.
+4. **Test:** a new listing gives a 404, the tool changes nothing, opening the link changes nothing, the owner's press does, a stranger's is refused, and an old listing still shows.
 
 ## Leave a guard behind
 
@@ -104,7 +103,7 @@ Agents that come later may not have this skill. Put two things in the repository
 
 A line in `AGENTS.md` (or `CLAUDE.md`):
 
-> There is no default page: without a design, a listing has no page. Pages of customers and listings are never in this repository, also not as a seed or a fallback. Make and change them through the site's MCP server, which saves them in the database. If the tools can't do it, extend the tools for every page.
+> The default page only goes live when a person presses for it. No tool turns it on. Pages of customers and listings are never in this repository, also not as a seed or a fallback. Make and change them through the site's MCP server, which saves them in the database. If the tools can't do it, extend the tools for every page.
 
 And a test that fails when a page comes back. Fit the folders and names to the repository:
 

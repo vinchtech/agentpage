@@ -43,7 +43,7 @@ const links = (markdown: string): string =>
     .replace(/\]\(agentpage\.md/g, `](${V}/pagebyagent`)
     .replace(/\]\(README\.md\)/g, `](${V})`)
     .replace(/\]\(admin\.md\)/g, "](/standard/admin)")
-    .replace(/\]\(running\.md\)/g, "](/standard/running)");
+    .replace(/\]\(running\.md(#[\w-]+)?\)/g, "](/standard/running$1)");
 
 export const tests: { about: string[]; cases: Case[] } = JSON.parse(read("tests/cases.json"));
 export const files = {

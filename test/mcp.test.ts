@@ -202,6 +202,23 @@ describe("createDesignMcpTools", () => {
     expect(noRemove.some((t) => t.key === "remove")).toBe(false);
   });
 
+  it("gives a link for the default page, puts nothing live, and only for who may edit it", async () => {
+    const asked: string[] = [];
+    const { adapter, live } = memoryAdapter({ askForDefault: (target, said) => (asked.push(`${target}: ${said}`), { url: `https://example.com/default/${target}` }) });
+    expect(createDesignMcpTools(spec, memoryAdapter().adapter).some((t) => t.key === "default")).toBe(false);
+    const tool = byKey(createDesignMcpTools(spec, adapter), "default");
+    const said = "Just give me the standard page";
+    expect(await tool.run({ target: "w1" }, owner)).toMatchObject({ status: "invalid" });
+    expect(await tool.run({ target: "w1", person_said: said }, { user: "stranger" })).toMatchObject({ status: "forbidden" });
+    expect(asked).toEqual([]);
+    expect(await tool.run({ target: "w1", person_said: said }, owner)).toMatchObject({ status: "ok", live: false, press_url: "https://example.com/default/w1" });
+    expect(asked).toEqual([`w1: ${said}`]);
+    expect(live.size).toBe(0);
+    live.set("w1", { draft: { html: GOOD_HTML, css: "" }, url: "https://example.com/p/w1" });
+    expect(await tool.run({ target: "w1", person_said: said }, owner)).toMatchObject({ status: "blocked" });
+    expect(asked).toHaveLength(1);
+  });
+
   it("runs the full preview -> edit -> publish -> live edit lifecycle", async () => {
     const challenges: string[] = [];
     const { adapter, live, published } = memoryAdapter({

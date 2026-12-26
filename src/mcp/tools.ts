@@ -18,7 +18,7 @@ import { addToLineage, buildsOn, designRevision } from "./revision.js";
 
 export type DesignFields = Record<string, unknown>;
 /** `images` only when the adapter has `listImages`. */
-export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove" | "images";
+export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove" | "images" | "default";
 
 /** Where a draft came from, so hooks can tell a straight promotion from new content. */
 export type DraftSource = "full" | "from_preview" | "from_live" | "from_version";
@@ -142,6 +142,12 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
   getLive(target: string, ctx: TContext): Promise<StoredLiveDesign<TFields> | null> | StoredLiveDesign<TFields> | null;
   saveLive(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{ url: string }> | { url: string };
   removeLive?(target: string, ctx: TContext): Promise<boolean | void> | boolean | void;
+  /**
+   * For a site with a default page. Adds a tool that only gives a link: the default page goes live when the person opens it,
+   * signed in, and presses the button there. Never turn it on here, or an agent can choose it by itself. Opening the link
+   * changes nothing. `personSaid` is what the agent says they asked for: show it on that page.
+   */
+  askForDefault?(target: string, personSaid: string, ctx: TContext, info: { bySiteOwner?: true }): Promise<{ url: string; expiresAt?: string }> | { url: string; expiresAt?: string };
   getPreview(previewId: string, ctx: TContext): Promise<StoredPreviewDesign<TFields> | null> | StoredPreviewDesign<TFields> | null;
   savePreview(
     target: string,
@@ -852,6 +858,41 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         const res = await removeLive(target, c.ctx);
         if (res === false) return fail("not_found", `This ${noun} has no live design.`);
         return { status: "ok", removed: true };
+      },
+    });
+  }
+
+  if (adapter.askForDefault) {
+    const askForDefault = adapter.askForDefault.bind(adapter);
+    const input = z.object({
+      [targetField]: targetArg,
+      person_said: z.string().trim().min(10).max(500).describe("The person's own words in which they chose the default page over a design of their own. Never fill this in for them."),
+    });
+    tools.push({
+      key: "default",
+      name: names.default,
+      title: `Ask for the default ${noun}`,
+      description: `Only when the person said themselves that they want the site's default ${noun} and no design of their own. Not because it is quicker, a design failed its check, or something is missing: then use ${names.preview}, or ask. It puts nothing live. It gives a link where the person has to press the button themselves.`,
+      annotations: { ...WRITE, title: `Ask for the default ${noun}` },
+      inputSchema: input,
+      ...meta("default"),
+      async run(raw, caller) {
+        const p = parse(input, raw);
+        if (!p.ok) return p.out;
+        const data = p.data as Record<string, unknown>;
+        const target = data[targetField] as string;
+        const c = await context(target, caller, "default");
+        if (!c.ok) return c.out;
+        if (await adapter.getLive(target, c.ctx)) return fail("blocked", `This ${noun} has a design that is live. The default is only for a ${noun} without one.`);
+        const { url, expiresAt } = await askForDefault(target, data.person_said as string, c.ctx, c.by);
+        return {
+          status: "ok",
+          live: false,
+          press_url: url,
+          ...(expiresAt ? { expires_at: expiresAt } : {}),
+          ...c.as,
+          next: `Nothing is live yet. Give the person this link: only they can press the button. Never open or press it for them. A design of their own is still possible with ${names.preview}.`,
+        };
       },
     });
   }

@@ -30,6 +30,8 @@ describe("design skill", () => {
 
     const removable = buildDesignSkill(createDesignMcpTools(spec, { ...adapter, removeLive: () => true }), { site });
     expect(removable.markdown).toContain("`remove_design`");
+    expect(removable.markdown).not.toContain("use_default_page");
+    expect(buildDesignSkill(createDesignMcpTools(spec, { ...adapter, askForDefault: () => ({ url: "https://a.example/d" }) }), { site }).markdown).toContain("`use_default_page`");
   });
 
   it("refuses what the format does not allow", () => {

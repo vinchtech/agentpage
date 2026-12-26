@@ -165,6 +165,7 @@ A host MAY offer more. These have default names too:
 | Earlier versions (H26) | `get_design` and `preview_design` | page, then a version id | the list of versions, then a preview of one |
 | List pages | `list_design_pages` | words to look for (optional) | the pages this person may edit, and no others |
 | List images | `list_design_images` | page | the images it may use, with the address to write |
+| Default page | `use_default_page` | page, and the person's own words | a link where the person presses; nothing goes live ([R37](running.md#the-default-page)) |
 
 A host MAY use other names; the guide then uses those names too.
 

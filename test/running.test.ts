@@ -108,7 +108,7 @@ test("adding asks first, gives a link per page, and refuses the same one twice",
 test("what has no design is not online, and has no link for its owner until it is", async () => {
   const t = site();
   const added = JSON.stringify(await t.yes("add_page", { pages: [{ url: "bare" }, { url: "a" }] }));
-  assert.match(added, /2 added, 1 online\. What has no design is not online/);
+  assert.match(added, /2 added, 1 online\. What has no design is not online: make each design now/);
   assert.match(added, /claim\/a/);
   assert.doesNotMatch(added, /claim\/bare/);
   assert.equal(await status(t.run("get_claim_link", { page: "bare" })), "refused");
@@ -116,8 +116,6 @@ test("what has no design is not online, and has no link for its owner until it i
   assert.doesNotMatch(JSON.stringify(await t.yes("end_house_page", { page: "bare2" })), /claim\//);
   t.change("bare", { online: "live", design: true });
   assert.equal(await status(t.run("get_claim_link", { page: "bare" })), "ok");
-  await t.run("take_down_page", { page: "bare", rule: "spam" });
-  assert.equal(await status(t.run("get_claim_link", { page: "bare" })), "refused");
 });
 
 test("taking down is the design when there is one, and the whole page otherwise", async () => {

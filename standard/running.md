@@ -18,7 +18,7 @@ The site stores two facts about every page, and never guesses them from somethin
 | `claimed` | An account | Only that owner |
 | `house` | The site's own account, and marked as a house page | The site |
 
-Whether a page is online is a separate thing: `waiting` until its design, its day or a look, `live`, `off` by its owner, or `taken_down` by the site.
+Whether a page is online is a separate thing: `waiting` until it has a design or its owner chose the default page, until its day, or until a look, `live`, `off` by its owner, or `taken_down` by the site.
 
 | From | To | How |
 | --- | --- | --- |
@@ -30,15 +30,18 @@ Whether a page is online is a separate thing: `waiting` until its design, its da
 | `claimed` | `house` | `make_house_page`, and then the owner's own yes |
 | `house` | `unclaimed` | `end_house_page`, which gives a new claim link |
 
-## No design, no page
+## The default page
 
-**R37. There is no standard page.** A site MUST NOT show a page of its own making, such as a template or a plain layout, in the place of an agent page. As long as a listing, shop or person has no live design, its address MUST say that nothing is there and stay out of search engines and the sitemap. This holds for a new one, and for one whose design was removed or taken down.
+A site can have a default page for something without a design. When an agent can end up there without choosing, it adds the facts, sees something online and stops, and the whole site gets the same page. So it is behind a gate.
 
-- A list MAY still name the thing, with what the site knows about it, but MUST NOT link to a page that isn't there.
-- What belongs to somebody stays theirs: their account, their data, their orders, and what they bought.
-- A page that is private to its owner, such as the one where they manage a listing, is no agent page. Neither is a text version of a live page for machines.
+**R37. Only a person chooses the default page.** It MUST NOT go live because a design is missing, failed its check or was removed by an agent. Only a take-down by the site is different (R21). It goes live for one page when a person who may edit that page chooses it on the site, by a press that an agent can't make. For an unclaimed or house page, that person is whoever runs the site.
 
-**R38. Adding isn't done until the design is live.** The answer of every tool that adds something MUST say that it isn't online yet, and name the tool that makes its design. It MUST NOT call the design optional, extra or something for later.
+- An agent's tool for this MUST only give a link to that press, and MUST change nothing itself. Opening the link changes nothing either.
+- The tool MUST say that it is only for when the person asked for the default page, and the press MUST say that a design of their own is possible.
+- Without a design or that choice, the address MUST say that nothing is there, and stay out of lists that link to it, search engines and the sitemap. The owner can still manage it.
+- Pages that were on the default page before a site had this gate MAY stay.
+
+**R38. Adding isn't done until there is a page.** The answer of every tool that adds something MUST say that it isn't online yet, and name the tool that makes its design as the next step. It MUST NOT call the design optional, or offer the default page as the next step.
 
 ## Pages the site makes for somebody else
 
@@ -93,7 +96,7 @@ Whether a page is online is a separate thing: `waiting` until its design, its da
 
 ## When something is wrong
 
-**R21. Take down the page, not the rest.** Taking down an agent page MUST leave the listing, shop or account behind it as it is, and nothing takes the page's place: the address says that the page is offline (R37). It is back when a changed version passes every check, or when the site puts it back.
+**R21. Take down the page, not the rest.** Taking down an agent page MUST leave the listing, shop or account behind it as it is, on the site's default page. Where there is none, the address says that the page is offline.
 
 **R22. Ask before you take down.** For a mistake that the owner can fix, the site SHOULD ask for that first, or hide the page until they changed it.
 
@@ -128,7 +131,7 @@ Whether a page is online is a separate thing: `waiting` until its design, its da
 | `read_reports` | read | Reports, open or decided, with what they are about |
 | `close_report` | change | Decides that what was reported can stay, or asks the owner to fix it |
 | `reopen_report` | change | Puts a report back in the list |
-| `add_page` | risky | Adds one or more unclaimed pages. Each goes live with its design, and then has a claim link and a message |
+| `add_page` | risky | Adds one or more unclaimed pages. Each goes live with its design (R37), and then has a claim link and a message |
 | `get_claim_link` | change | The claim link of an unclaimed page again. With `replace`, the old one stops working |
 | `add_house_page` | risky | Adds a page of the site's own, which goes live with its design |
 | `make_house_page` | risky | Makes an existing page a house page, in one step. On a claimed page, asks its owner |
@@ -162,11 +165,11 @@ Do this in the app's own tests, against test data.
 1. Compare the list of actions with R32: every name is there, with at least that kind.
 2. Add a page. Open its claim link as a chat app would: nothing changes. Claim it, then try the link again, and try to edit the page as the site. Both are refused.
 3. Add a page and remove it through the link, signed out. Add the same one again: refused.
-4. Take a claimed page down. Its owner still has the listing, and visitors read at its address that the page is offline, not a page of the site's making. Publish the same page as its owner, and from another account: both refused. Put it back: it is the same version, to the letter.
+4. Take a claimed page down. Its listing is still there. Publish the same page as its owner, and from another account: both refused. Put it back: it is the same version, to the letter.
 5. Block an owner. Publish with an agent they connected before: refused.
 6. Make an unclaimed page a house page: it is marked, on the page and in the lists. Do it to a claimed page: nothing changes before the owner's yes.
 7. Take every address in the site's list of agent pages, and find each one with `find_pages`.
-8. Add something without a design, with every tool that adds. The answer names the design tool, the address gives a 404, and no list or sitemap links to it. Publish a design: it is there. Remove the design: it is gone again.
+8. Add something without a design, with every tool that adds. The answer names the design tool, and the address gives a 404. Ask for the default page as an agent, and open the link without pressing: still a 404. Press it as the owner: it is there. Try the press as somebody else, or without signing in: refused.
 
 ## What this doesn't promise
 
@@ -178,5 +181,5 @@ Do this in the app's own tests, against test data.
 
 | Version | Date | Changes |
 | --- | --- | --- |
-| 0.2 | 26 December 2026 | No design, no page: R37 and R38 are new, and R5 and R21 follow them. Before, a site could show its own plain layout |
+| 0.2 | 26 December 2026 | The default page is behind a gate: R37 and R38 are new, and R5 follows them |
 | 0.1 | 26 December 2026 | First draft |

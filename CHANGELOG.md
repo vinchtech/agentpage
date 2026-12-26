@@ -6,17 +6,17 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ### New
 
-- **No design, no page.** The standard no longer lets a site show its own plain layout for something without a design ([R37 and R38](https://github.com/vinchtech/agentpage/blob/main/standard/running.md#no-design-no-page)). With one there, agents stopped before they made a page.
+- **A gate for your default page.** Agents often stopped at a site's default page instead of making one. Give the adapter `askForDefault`, and they get `use_default_page`: it needs the person's own words, puts nothing live, and gives a link where only the person can press. [How it works](https://github.com/vinchtech/agentpage#a-default-page-behind-a-gate). The standard asks for it in [R37 and R38](https://github.com/vinchtech/agentpage/blob/main/standard/running.md#the-default-page).
 
 ### Better
 
-- **The admin actions say what is still missing.** `add_page` and `add_house_page` tell how many are online, and to make the design of the others now. A link for the owner comes once the design is live.
-- **The skill `agent-pages-owner` never has an agent build a default page,** and says how to remove one you have. Did you copy it into your repository? Copy it again.
+- **The admin actions say what is still missing.** `add_page` and `add_house_page` tell how many are online, and to make the design of the others now. A link for the owner comes once the page is online.
+- **The skill `agent-pages-owner` puts a default page behind the gate,** also one you already have. Did you copy it into your repository? Copy it again.
 
 ### When you update
 
-- `add` in your `PageSite` gives `online: "waiting"` for a page without a design, and `get_claim_link` refuses such a page.
-- `takeDown` with `design` takes the address offline. Did it show your plain layout? Remove that.
+- Without `askForDefault` your users' tools stay the same.
+- `add` in your `PageSite` gives `online: "waiting"` for a page without a design.
 
 ## 0.12.0, 26 December 2026
 
