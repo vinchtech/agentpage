@@ -23,7 +23,7 @@ const marked = new Marked({
     table({ header, rows }: Tokens.Table) {
       const inline = (c: Tokens.TableCell) => this.parser.parseInline(c.tokens);
       if (header.length === 2) return `${terms(rows.map(([name, meaning]) => [raw(inline(name!)), raw(inline(meaning!))]))}\n`;
-      // On a phone every row is a block, and each cell says which column it is from. The CSS for that takes away what a
+      // In a narrow place every row is a block, and each cell says which column it is from. The CSS for that takes away what a
       // table is for a screen reader, so the roles are written out.
       const names = header.map((c) => plain(inline(c)).trim());
       const top = header.map((c, i) => (names[i] ? `<th scope="col" role="columnheader">${inline(c)}</th>` : `<td role="cell"></td>`)).join("");
@@ -56,7 +56,7 @@ function parse(markdown: string): string {
   let rules: Row[] = [];
   let plainOnes: Token[] = [];
   const close = () => {
-    if (rules.length) out += `${rows(rules, "short")}\n`;
+    if (rules.length) out += `${rows(rules)}\n`;
     if (plainOnes.length) out += html(plainOnes);
     rules = [];
     plainOnes = [];

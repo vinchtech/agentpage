@@ -64,10 +64,10 @@ export interface Row {
   marks?: string;
   level?: "h2" | "h3";
 }
-/** `short` keys are numbers, `long` ones are words, and `wide` puts key, title and text next to each other. */
-export const rows = (items: readonly Row[], kind: "short" | "long" | "wide", { edge = false, ordered = false } = {}): Html => {
+/** `wide` puts key, title and text next to each other, over the whole width of the page. */
+export const rows = (items: readonly Row[], { wide = false, edge = false, ordered = false } = {}): Html => {
   const tag = raw(ordered ? "ol" : "ul");
-  return html`<${tag} class="rows ${kind}${edge && " edge"}">${items.map((r) => {
+  return html`<${tag} class="rows${wide && " wide"}${edge && " edge"}">${items.map((r) => {
     const h = raw(r.level ?? "h3");
     return html`<li class="row${r.href && " linked"}${r.marks && ` ${r.marks}`}"${r.id && html` id="${r.id}"`}><div class="key">${r.key}</div>${r.title && html`<${h} class="name">${r.href ? html`<a href="${r.href}">${r.title}</a>` : r.title}</${h}>`}${r.note && html`<div class="note">${r.note}</div>`}${r.body && html`<div class="body">${r.body}</div>`}</li>`;
   })}</${tag}>`;

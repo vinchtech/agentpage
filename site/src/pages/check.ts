@@ -32,7 +32,7 @@ export function checkResult(r: Result, status?: string): string {
   const add = !r.example && join && !status && html`<form method="post" action="/directory/add"><input type="hidden" name="site" value="${r.host}">${press("Add to the directory", true)}</form>`;
   const copy = html`${button(`${pathOf(r).replace(/^\/check\?/, "/check.md?")}${r.kind === "site" ? ".md" : ""}`, "For your agent", false, html`data-instead`)}${press("Copy for your agent", false, html`type="button" data-copy="#for-agent" hidden`)}`;
   return shell(`${summary(r)}: ${address}`, address, "", html`<section>${head({ title: summary(r), text: r.example ? `${address} is made up. It shows what a result looks like.` : [address, listed].filter(Boolean).join(". "), action: html`${add}${copy}` })}
-${rows(r.findings.map(row), "long")}</section>
+${rows(r.findings.map(row))}</section>
 <pre id="for-agent" hidden>${checkText(r)}</pre>
 ${r.kind === "page" && html`<div class="buttons">${button(`/check/${r.host}`, `Check all of ${r.host}`)}</div>`}`, pathOf(r), true);
 }

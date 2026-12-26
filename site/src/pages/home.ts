@@ -26,7 +26,7 @@ export interface Place {
 
 const place = (p: Place) => html`<div class="place"><div class="template"><div class="pics" aria-hidden="true">${p.pictures.map((svg) => raw(svg))}</div><h3>${p.name}</h3><p>${p.address}</p><ul>${p.menu.map(([dish, price]) => html`<li><span>${dish}</span> <b>${price}</b></li>`)}</ul><p class="book">Book a table</p></div>
 <a href="/examples/${p.slug}">${picture({ src: `/examples/${p.slug}.jpg`, alt: `${p.name} as an agent page: ${p.alt}` })}</a></div>`;
-const points = (...items: [key: string, title: string, body: string][]) => rows(items.map(([key, title, body]) => ({ key, title, body })), "wide", { edge: true });
+const points = (...items: [key: string, title: string, body: string][]) => rows(items.map(([key, title, body]) => ({ key, title, body })), { wide: true, edge: true });
 
 export function home(demo: Demo, places: readonly Place[]): string {
   const wrong = demo.problem.line - 1;

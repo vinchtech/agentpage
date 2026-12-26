@@ -47,7 +47,7 @@ export function searchPage(query: string, found: readonly Entry[], listed: reado
     search: query,
     body: total
       ? html`${head({ title: `${total} ${total === 1 ? "page" : "pages"} for “${query}”`, size: "page" })}
-${rows([...found.map((e) => ({ key: e.where, title: e.title, href: e.path, body: e.description, level: "h2" as const })), ...listed.map((p) => ({ key: "Directory", title: p.title, href: p.path, body: p.site, level: "h2" as const }))], "long", { edge: true, ordered: true })}`
+${rows([...found.map((e) => ({ key: e.where, title: e.title, href: e.path, body: e.description, level: "h2" as const })), ...listed.map((p) => ({ key: "Directory", title: p.title, href: p.path, body: p.site, level: "h2" as const }))], { edge: true, ordered: true })}`
       : html`${head({ title: "Search", size: "page" })}
 ${query ? empty(`Nothing for “${query}”`, "Try fewer or other words, or the number of a requirement, such as H16.") : empty("What are you looking for?", "Fill in a word at the top, or the number of a requirement, such as H16.")}`,
   });

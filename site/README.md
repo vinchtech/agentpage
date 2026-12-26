@@ -37,7 +37,7 @@ pnpm test
 
 In Markdown, a comment above a block says what it is: `<!-- .steps -->`, `.columns`, `.pictures`, `.checklist`, `.buttons` or `.lead`. An unknown one, or one above the wrong kind of block, stops the build.
 
-Three rules keep them one family. What you read is open: lines between rows, no box. What you use or open has a box. A solid block means that you are here, that it is the main action, or that something has to be done.
+Three rules keep them one family. What you read is open: lines between rows, no box, and one width for the first column everywhere (`--key`), so lists under each other line up. What you use or open has a box. A solid block means that you are here, that it is the main action, or that something has to be done.
 
 There are no inline styles or scripts, because the site doesn't allow them. Every page also works without JavaScript.
 
