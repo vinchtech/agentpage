@@ -10,22 +10,22 @@ MUST, SHOULD and MAY have the meaning of [BCP 14](https://www.rfc-editor.org/inf
 
 ## Whose page it is
 
-Every page is in exactly one of these three states. The site stores which one, and never guesses it from something else.
+The site stores two facts about every page, and never guesses them from something else: **who owns it** (nobody yet, or one account) and **whether it is a house page**. Together they give three states:
 
-| State | Whose it is | Who may change it |
+| State | Owner | Who may change it |
 | --- | --- | --- |
-| `unclaimed` | Somebody else's, and they haven't come yet. The site made it | The site |
-| `claimed` | Its owner's | Only its owner |
-| `house` | The site's own: a page about something that the people who run the site made or own | The site |
+| `unclaimed` | Nobody yet. The site made it, or an agent added it without an account | The site |
+| `claimed` | An account | Only that owner |
+| `house` | The site's own account, and marked as a house page | The site |
 
-Whether a page is online is a separate thing: `live`, `off` by its owner, or `taken_down` by the site.
+Whether a page is online is a separate thing: `waiting` until its day or a look, `live`, `off` by its owner, or `taken_down` by the site.
 
 | From | To | How |
 | --- | --- | --- |
 | nothing | `unclaimed` | `add_page` |
 | nothing | `house` | `add_house_page` |
-| `unclaimed` | `claimed` | The owner uses the claim link, or proves that it is theirs |
-| `unclaimed` | gone | The owner presses remove. No account needed |
+| `unclaimed` | `claimed` | The owner uses the claim link, or proves that it is theirs. When neither works: `transfer_page` |
+| `unclaimed` | gone | The owner presses remove |
 | `unclaimed` | `house` | `make_house_page` |
 | `claimed` | `house` | `make_house_page`, and then the owner's own yes |
 | `house` | `unclaimed` | `end_house_page`, which gives a new claim link |
@@ -36,63 +36,84 @@ Whether a page is online is a separate thing: `live`, `off` by its owner, or `ta
 
 **R2. Only what is public and true.** An unclaimed page MUST only hold facts from a public source, and the site MUST store that source. It MUST NOT show private contact details, take orders or money, or use a review, price or number that the source doesn't have.
 
-**R3. The owner gets a link.** Adding a page MUST give a private link for its owner, with two choices: make it mine, or remove it. The link:
+**R3. Its own words, and worth having.** The text of an unclaimed page MUST NOT be copied from the owner's site. The site MUST check before it adds a page that the thing exists and works, that it follows the site's rules, and that it isn't there already under the same address. The owner SHOULD be able to prove that it is theirs, so something that only stands on a page of a shop or a platform needs a claim link.
+
+**R4. Not too many at once.** When pages are added without a person looking at each one, there MUST be a limit per day, some time between making and publishing in which the admin can leave one out, and a way to stop it all. What was left out is not picked again.
+
+**R5. The owner gets a link.** Adding a page MUST give a private link for its owner, with two choices: make it mine, or remove it. The link:
 
 - MUST be impossible to guess, and work for one page only;
 - MUST change nothing when it is opened, because chat apps open links to preview them. Only a press does;
 - MUST stop working once the page is claimed, removed or a house page;
 - MUST be possible to get again, and to replace when it went to the wrong person.
 
-**R4. The site doesn't send it by itself.** The admin agent gets the link with a message to go with it. A person decides whether and where it is sent. It MUST only go to the owner, because whoever has it decides.
+**R6. The site doesn't send it by itself.** The admin agent gets the link with a message to go with it. A person decides whether and where it is sent. It MUST only go to the owner, because whoever has it decides.
 
-**R5. An owner without the link can come too.** The page MUST have a visible way to say "this is mine" and "remove this". Without the link, claiming needs proof, such as a tag on their website or a post from their account.
+**R7. An owner without the link can come too.** The page MUST have a visible way to say "this is mine" and "remove this". Without the link, claiming needs proof, such as a tag on their website, a DNS record or a post from their account. The code they put there MUST be made for the account that claims: a code that everybody gets to see says that the site is right, not who is asking. Where no proof works, an admin can hand the page over with `transfer_page`.
 
-**R6. Removing needs no account.** With the link, the page MUST be gone at once. Without it, the request MUST wait in the admin overview.
+**R8. Removing needs no account.** With the link, the page MUST be gone at once. Without it, the request MUST wait in the admin overview.
 
-**R7. Removed stays removed.** A page its owner removed MUST NOT be added again, by an agent, an import or a person, under the same address or for the same thing. Only the owner can undo that. The site keeps no more than it needs to recognise it.
+**R9. Removed stays removed.** A page its owner removed MUST NOT be added again, by an agent, an import or a person, under the same address or for the same thing. Only the owner can undo that, by adding it themselves. The site keeps no more than it needs to recognise it.
 
-**R8. A claim hands over everything.** From that moment only the owner can change the page, take it down or delete it, and the site's right to edit it ends. Two claims at the same time MUST NOT both win.
+**R10. A claim hands over everything.** From that moment only the owner can change the page, take it down or delete it, and the site's right to edit it ends. Two claims at the same time MUST NOT both win, and a blocked account can't claim.
+
+**R11. A new address needs new proof.** When an owner moves their page's link to another website, what they proved about the old one no longer counts.
+
+**R12. Rewards wait for the owner.** What a page can earn, such as a followed link, a launch or a place in a ranking, only counts for an unclaimed page when the site says so. The site MUST NOT use such a page to show how many customers or members it has.
 
 ## House pages
 
-**R9. A house page is marked.** Visitors MUST be able to see that the page belongs to the people who run the site, in the page's own place and in every list it is in.
+**R13. A house page is marked.** On the page, and in every list where it stands between pages of others, visitors MUST be able to see that it belongs to the site. A small label such as "Sister product" is enough. It doesn't have to name a person.
 
-**R10. No secret advantage.** Where a list is a ranking, a vote or a paid place, a house page MUST NOT get a better place than its own result gives it. A place the site reserves for its own pages is fine when it says so.
+**R14. No secret advantage.** A house page MUST NOT stand in a place that others earn or pay for: votes, rankings, awards, or a paid place that somebody else could have. Places kept for the site's own pages are fine, and so is an empty one. When there are more pages than places, they take turns.
 
-**R11. The same rules.** A house page MUST pass the same checks as every other page, and visitors can report it.
+**R15. The same rules.** A house page MUST pass the same checks as every other page, and visitors can report it.
 
-**R12. Nobody's page is taken.** `make_house_page` works on every page. On a claimed page it MUST first ask the owner, on the site and not through an agent, and nothing changes until they say yes. The site MUST NOT mark something as its own that isn't.
+**R16. Nobody's page is taken.** `make_house_page` works on every page. On a claimed page it MUST first ask the owner, on the site and not through an agent, and nothing changes until they say yes. The site MUST NOT mark something as its own that isn't.
 
 ## When something is wrong
 
-**R13. Take down the page, not the rest.** Taking down an agent page MUST leave the listing, shop or account behind it as it is, on the site's plain layout. Where there is no plain layout, the address says that the page is offline.
+**R17. Take down the page, not the rest.** Taking down an agent page MUST leave the listing, shop or account behind it as it is, on the site's plain layout. Where there is no plain layout, the address says that the page is offline.
 
-**R14. Down stays down.** While a page is taken down, its owner and their agent MUST NOT be able to publish there without a look from the site. They can prepare a new version and ask for that look.
+**R18. Ask before you take down.** For a mistake that the owner can fix, the site SHOULD ask for that first, or hide the page until they changed it.
 
-**R15. Everything has a way back.** Taking down MUST keep the page, so that putting it back gives exactly the version that was there. Deleting for good is a different action, for what may not be kept.
+**R19. Down stays down.** While a page is taken down, its owner and their agent MUST NOT be able to publish there without a look from the site. They can prepare a new version and ask for that look.
 
-**R16. The owner hears why.** When the site takes down or refuses a claimed page, or blocks its owner, it MUST tell the owner which rule it was about, and how to answer. The answer MUST reach the admin overview. The site MAY wait with this when the law or somebody's safety asks for it.
+**R20. Everything has a way back.** Taking down MUST keep the page, so that putting it back gives exactly the version that was there. Deleting for good is a different action, for what may not be kept.
 
-**R17. Reports are answered.** Every report MUST wait in the admin overview until somebody decides. The page MUST NOT go offline because of the number of reports alone. Someone who left an address SHOULD hear what was decided.
+**R21. The owner hears why.** When the site takes down or refuses a claimed page, or blocks its owner, it MUST tell the owner which rule it was about, and how to answer. The answer MUST reach the admin overview. The site MAY wait with this when the law or somebody's safety asks for it.
 
-**R18. Blocking stops the person, not only the page.** A blocked owner MUST NOT be able to publish, claim or add a page, with any agent they connected. What is online stays, unless it is taken down too.
+**R22. Reports are answered.** Every report MUST wait in the admin overview until somebody decides. The page MUST NOT go offline because of the number of reports alone. Someone who left an address SHOULD hear what was decided.
+
+**R23. Blocking stops the person, not only the page.** A blocked owner MUST NOT be able to publish, claim or add a page, with any agent they connected. What is online stays, unless it is taken down too.
+
+## Keeping it right
+
+**R24. Dead things leave by themselves.** Where a page is about a website or product elsewhere, the site SHOULD check regularly whether that still works. It takes several failed checks on different days before a page leaves, because one failure or a refusal is no proof. It comes back by itself when it works again. When many fail at once, the fault is probably the site's own, and nothing leaves.
+
+**R25. One page for one thing.** The admin MUST be able to merge two pages about the same thing. Reports, votes, purchases and history move along, and the old address leads to the page that stays.
+
+**R26. Addresses keep working.** When a page gets a new address, the old one MUST lead to it, and nobody else can take it.
 
 ## What every admin offers
 
-**R19. The same actions, with the same names.** The app MUST offer these by the [Admin MCP Standard](admin.md). An agent that can run one site can then run them all.
+**R27. The same actions, with the same names.** The app MUST offer these by the [Admin MCP Standard](admin.md). An agent that can run one site can then run them all.
 
 | Action | Kind | Does |
 | --- | --- | --- |
 | `find_pages` | read | Every page, by words, state, online or not, and owner |
 | `read_page` | read | One page: its state, address, all its text, links and pictures, its versions, reports and history |
 | `read_reports` | read | Reports, open or decided, with what they are about |
-| `close_report` | change | Decides that what was reported can stay |
+| `close_report` | change | Decides that what was reported can stay, or asks the owner to fix it |
 | `reopen_report` | change | Puts a report back in the list |
 | `add_page` | risky | Makes one or more unclaimed pages, and gives a claim link and a message for each |
 | `get_claim_link` | change | The claim link of an unclaimed page again. With `replace`, the old one stops working |
 | `add_house_page` | risky | Makes a page of the site's own |
-| `make_house_page` | risky | Makes an existing page a house page. On a claimed page, asks its owner |
+| `make_house_page` | risky | Makes an existing page a house page, in one step. On a claimed page, asks its owner |
 | `end_house_page` | risky | Makes a house page an unclaimed one, with a claim link for whoever it belongs to |
+| `edit_page` | change | Corrects the facts of an unclaimed or house page. Where its link leads needs a yes |
+| `transfer_page` | risky | Gives a page to the account it belongs to, when no proof works |
+| `merge_pages` | risky | Merges two pages about the same thing |
 | `take_down_page` | change | Takes a page offline, with the rule it breaks |
 | `put_back_page` | change | Puts back exactly what was there |
 | `delete_page` | risky | Deletes a page and its versions for good |
@@ -104,19 +125,19 @@ Whether a page is online is a separate thing: `live`, `off` by its owner, or `ta
 
 A site that holds pages back for a look MUST also offer `read_waiting` (read), `approve_page` (risky) and `refuse_page` (risky).
 
-**R20. The page is about something.** Where a page belongs to a listing, shop or game, the same action MUST accept the id of that thing, and the answer names both.
+**R28. The page is about something.** Where a page belongs to a listing, shop or game, the same action MUST accept the id of that thing, and the answer names both.
 
-**R21. Making the design goes through the same door.** The admin adds the page and its facts. The HTML and CSS of an unclaimed or house page go through the same design tools and the same check as everybody's. An admin action MUST NOT take HTML that skips them.
+**R29. Making the design goes through the same door.** The admin adds the page and its facts. The HTML and CSS of an unclaimed or house page go through the same design tools and the same check as everybody's. An admin action MUST NOT take HTML that skips them.
 
-**R22. The overview shows what waits.** It MUST count at least open reports, requests to remove or claim, answers from owners, and pages that wait for a look.
+**R30. The overview shows what waits.** It MUST count at least open reports, requests to remove or claim, answers from owners, and pages that wait for a look.
 
-**R23. No page is out of reach.** Every page that visitors can open MUST be found by `find_pages` and work with `take_down_page`, also one made by an import, an older version of the site, or the site itself.
+**R31. No page is out of reach.** Every page that visitors can open MUST be found by `find_pages` and work with `take_down_page`, also one made by an import, an older version of the site, or the site itself.
 
 ## Check a site
 
 Do this in the app's own tests, against test data.
 
-1. Compare the list of actions with R19: every name is there, with at least that kind.
+1. Compare the list of actions with R27: every name is there, with at least that kind.
 2. Add a page. Open its claim link as a chat app would: nothing changes. Claim it, then try the link again, and try to edit the page as the site. Both are refused.
 3. Add a page and remove it through the link, signed out. Add the same one again: refused.
 4. Take a claimed page down. Its listing is still there. Publish as its owner: refused. Put it back: it is the same version, to the letter.
