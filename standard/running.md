@@ -91,7 +91,7 @@ Whether a page is online is a separate thing: `waiting` until its day or a look,
 
 **R24. Everything has a way back.** Taking down MUST keep the page, so that putting it back gives exactly the version that was there. Deleting for good is a different action, for what may not be kept.
 
-**R25. The owner hears why.** When the site takes down or refuses a claimed page, or blocks its owner, it MUST tell the owner which rule it was about, why, whether a person or a program decided, what still works, and how to object. A person MUST look at an objection. The answer MUST reach the admin overview. The site MAY wait with this when the law or somebody's safety asks for it.
+**R25. The owner hears why.** When the site takes down or refuses a claimed page, or blocks its owner, it MUST tell the owner which rule it was about, why, whether a person or a program decided, what still works, and how to object. A person MUST look at an objection. The answer MUST reach the admin overview. The site MAY wait with telling the owner when the law or somebody's safety asks for it.
 
 **R26. Reports are answered.** Reporting MUST work without an account. Every report MUST wait in the admin overview until somebody decides, and taking the page down settles the others about it. The page MUST NOT go offline because of the number of reports alone. Someone who left an address SHOULD hear what was decided.
 
