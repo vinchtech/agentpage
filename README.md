@@ -260,6 +260,22 @@ expect(missingPageActions(myActions, false)).toEqual([]); // each action needs a
 
 The rest of the rules are about your site and not about these actions, such as a link that changes nothing until somebody presses, a mark on your own pages and a page that stays down. [The report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md#running-a-site) says which are yours. The standard comes with the package, in `node_modules/pagebyagent/standard`.
 
+### A default page, behind a gate
+
+A site can have a default page for something without a design. Don't show it by itself, or agents add the facts, see something online and stop there. Give the adapter `askForDefault`, and agents get the tool `use_default_page`:
+
+```js
+// Makes a link to a page of yours with a button. Nothing goes live here.
+askForDefault: async (name, personSaid) => ({ url: await linkToChooseDefault(name, personSaid) }),
+```
+
+- **Only the person can press.** Your page asks them to sign in, checks that they may edit this page, and says that a design of their own is possible. The default page goes live after the press, not when the link is opened.
+- **Until then the address answers 404.** The same goes for a page whose design was removed.
+- **The agent has to give the person's own words** in which they chose the default. That is what `personSaid` is: show it next to the button.
+- **Your own tools that add a listing** say that it isn't online yet, and name `preview_design` as the next step.
+
+Without `askForDefault` the tool isn't there. The rules are [R37 and R38](https://github.com/vinchtech/agentpage/blob/main/standard/running.md#the-default-page).
+
 ### Finding pages and images
 
 Both are optional, and each adds one read-only tool:

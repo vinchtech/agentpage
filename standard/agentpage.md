@@ -1,6 +1,6 @@
 # pagebyagent and the Agent Page Standard 0.1
 
-Checked on 26 December 2026 with pagebyagent 0.12.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 26 December 2026 with pagebyagent 0.13.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
 **All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
 
@@ -81,12 +81,13 @@ All these checks run on preview and publish (`skipCardinalityChecks: false`), so
 | R13, R14, R15 | Nothing | The mark, and where your own pages stand |
 | R16 | Asks the owner of a claimed page, and changes nothing yet | Ask on the site, and act on the answer |
 | R17, R18, R20 | The rules you publish are the only ones to choose from | Read what a page says before it goes live |
-| R21, R24 | Takes down the design unless told otherwise, and has a separate action to delete | Keep what you take down, and draw the plain layout |
+| R21, R24 | Takes down the design unless told otherwise, and has a separate action to delete | Keep what you take down, and draw the default page or say that it is offline |
 | R22, R25, R26 | `close_report` with `ask_fix` needs the words for the owner | Tell the owner, and take in reports and objections |
 | R23, R27 | Refuses to hand a page to somebody who is blocked | Refuse the same page again, and stop a blocked owner in every tool |
 | R28, R30, R31 | Nothing | All of it |
 | R29 | Asks first, and refuses a page merged with itself | Move everything along, and forward the old address |
 | R32, R33, R34 | All of it, when `get` also finds a page by the id of its listing. `edit_page` takes only the facts you name: don't put HTML or CSS in them | |
 | R35, R36 | Nothing | The overview, and a `find` that finds every page |
+| R37, R38 | With `askForDefault`, a tool that only gives a link. The admin actions that add a page ask for its design, and give no claim link before it is online | The page with the button, only for who may edit it and signed in, a 404 until then, and the design as the next step in your own tools |
 
 `test/running.test.ts` checks that the names and kinds are the ones in R32, and tries the refusals and the yes.

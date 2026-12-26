@@ -8,7 +8,7 @@ import { type DesignGuideOptions } from "./guide.js";
 import { type DesignToolNames } from "./names.js";
 export type DesignFields = Record<string, unknown>;
 /** `images` only when the adapter has `listImages`. */
-export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove" | "images";
+export type DesignOperation = "guide" | "get" | "preview" | "publish" | "remove" | "images" | "default";
 /** Where a draft came from, so hooks can tell a straight promotion from new content. */
 export type DraftSource = "full" | "from_preview" | "from_live" | "from_version";
 export interface StoredLiveDesign<TFields extends DesignFields = DesignFields> {
@@ -137,6 +137,20 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
         url: string;
     };
     removeLive?(target: string, ctx: TContext): Promise<boolean | void> | boolean | void;
+    /**
+     * For a site with a default page. Adds a tool that only gives a link: the default page goes live when the person opens it,
+     * signed in, and presses the button there. Never turn it on here, or an agent can choose it by itself. Opening the link
+     * changes nothing. `personSaid` is what the agent says they asked for: show it on that page.
+     */
+    askForDefault?(target: string, personSaid: string, ctx: TContext, info: {
+        bySiteOwner?: true;
+    }): Promise<{
+        url: string;
+        expiresAt?: string;
+    }> | {
+        url: string;
+        expiresAt?: string;
+    };
     getPreview(previewId: string, ctx: TContext): Promise<StoredPreviewDesign<TFields> | null> | StoredPreviewDesign<TFields> | null;
     savePreview(target: string, draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, meta: SaveMeta): Promise<{
         id: string;

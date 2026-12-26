@@ -613,6 +613,43 @@ export function createDesignMcpTools(spec, adapter, options = {}) {
             },
         });
     }
+    if (adapter.askForDefault) {
+        const askForDefault = adapter.askForDefault.bind(adapter);
+        const input = z.object({
+            [targetField]: targetArg,
+            person_said: z.string().trim().min(10).max(500).describe("The person's own words in which they chose the default page over a design of their own. Never fill this in for them."),
+        });
+        tools.push({
+            key: "default",
+            name: names.default,
+            title: `Ask for the default ${noun}`,
+            description: `Only when the person said themselves that they want the site's default ${noun} and no design of their own. Not because it is quicker, a design failed its check, or something is missing: then use ${names.preview}, or ask. It puts nothing live. It gives a link where the person has to press the button themselves.`,
+            annotations: { ...WRITE, title: `Ask for the default ${noun}` },
+            inputSchema: input,
+            ...meta("default"),
+            async run(raw, caller) {
+                const p = parse(input, raw);
+                if (!p.ok)
+                    return p.out;
+                const data = p.data;
+                const target = data[targetField];
+                const c = await context(target, caller, "default");
+                if (!c.ok)
+                    return c.out;
+                if (await adapter.getLive(target, c.ctx))
+                    return fail("blocked", `This ${noun} has a design that is live. The default is only for a ${noun} without one.`);
+                const { url, expiresAt } = await askForDefault(target, data.person_said, c.ctx, c.by);
+                return {
+                    status: "ok",
+                    live: false,
+                    press_url: url,
+                    ...(expiresAt ? { expires_at: expiresAt } : {}),
+                    ...c.as,
+                    next: `Nothing is live yet. Give the person this link: only they can press the button. Never open or press it for them. A design of their own is still possible with ${names.preview}.`,
+                };
+            },
+        });
+    }
     if (adapter.listPages) {
         const listPages = adapter.listPages.bind(adapter);
         const input = z.object(listShape);

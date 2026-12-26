@@ -13,8 +13,15 @@ You can edit this site's code. Its customers can't. So a page you write into the
 |---|---|
 | The page spec, the slots and how they are drawn | A page's HTML, CSS, fonts, title and description |
 | The adapter, the tools, who may edit | Pictures, sound and video of one page |
-| One plain default for a listing without a design | A better design for one listing |
+| One default page, behind the gate below | A better design for one listing |
 | Features that every page can use | Which listing uses them |
+
+**The default page is behind a gate.** A site may have one default page for a listing without a design. When it shows by itself, agents add the facts, see something online and stop there, and the site fills up with the same page. So:
+
+- Only a person chooses it, by pressing a button on the site while signed in. The agent's tool gives the link and turns nothing on: `askForDefault` in the adapter, explained in the package's README.
+- Until a design or that press, the address gives a 404, and no list links to it.
+- Every tool that adds a listing answers that it isn't online yet, and names the design tool as the next step. It never calls a design optional, and never offers the default page.
+- Making a page yourself? Make a design. Don't ask for the default page unless your person said so.
 
 ## Signs that you are about to hard-code a customer
 
@@ -22,7 +29,7 @@ Stop when you are about to:
 
 - make a folder or file per listing, such as `src/designs/<name>/page.html`, or put its pictures in `public/`;
 - write a listing's id, slug or name in an `if`, a map or a component;
-- fall back to a design from the code when the database has none, other than the one plain default;
+- fall back to a design from the code when the database has none, other than the one default page that a person chose;
 - put a design in a migration, or write it with a seed script or SQL. It lands in the database, but skips the check, the preview, the earlier versions and the rules about who may edit.
 
 Calling it a seed, a starter, a sample or temporary changes nothing if visitors see it as the page of a real customer.
@@ -55,7 +62,7 @@ Changing who may edit, or a limit, is a change to the product: tell your person 
 
 ## What the site needs to be run
 
-A site with agent pages needs more than the check. Read `node_modules/pagebyagent/standard/running.md` before you build any of this (or [online](https://madebyagent.page/standard/running)); it has the rules, R1 to R36. Build it in this order:
+A site with agent pages needs more than the check. Read `node_modules/pagebyagent/standard/running.md` before you build any of this (or [online](https://madebyagent.page/standard/running)); it has the rules, R1 to R38. Build it in this order:
 
 1. **Whose page it is:** its owner, or nobody yet, and whether it is a page of the site itself. Store both; never guess them.
 2. **The owner's private link,** with *Make it mine* and *Remove it*. Opening it changes nothing, because chat apps open links. What was removed is never added again, also not by an import.
@@ -78,10 +85,17 @@ Never offer the admin actions on the MCP server that users connect to. And never
 2. **Make the route** if the tools can't save these pages yet, and put that live first.
 3. **Move each page through the tools:** upload its pictures, preview, publish. If the listing already has a page of its maker's in the database, that one stays, and the one in the code goes. If a maker took their page down, don't put ours back.
 4. **Compare** the live page with the old one, on a phone and on a desktop.
-5. **Only then remove** the files, the pictures, the fallback and every branch on an id. Until all pages are in the database, the fallback stays, or visitors lose their page.
+5. **Only then remove** the files, the pictures, the fallback and every branch on an id. Until all pages are in the database, what the code shows for them stays, or visitors lose their page.
 6. **Add the guard** below.
 
 Publishing and putting code live need your person's yes, as always.
+
+## Put a default page that is already there behind the gate
+
+1. **Mark what is on it now** as chosen, in the database, so no page that visitors open today goes offline.
+2. **Add the choice:** a field per listing, the page with the button, and `askForDefault`.
+3. **Change the tools that add,** so something new isn't online until it has a design or that choice.
+4. **Test:** a new listing gives a 404, the tool changes nothing, opening the link changes nothing, the owner's press does, a stranger's is refused, and an old listing still shows.
 
 ## Leave a guard behind
 
@@ -89,7 +103,7 @@ Agents that come later may not have this skill. Put two things in the repository
 
 A line in `AGENTS.md` (or `CLAUDE.md`):
 
-> Pages of customers and listings are never in this repository, also not as a seed or a fallback. Make and change them through the site's MCP server, which saves them in the database. If the tools can't do it, extend the tools for every page.
+> The default page only goes live when a person presses for it. No tool turns it on. Pages of customers and listings are never in this repository, also not as a seed or a fallback. Make and change them through the site's MCP server, which saves them in the database. If the tools can't do it, extend the tools for every page.
 
 And a test that fails when a page comes back. Fit the folders and names to the repository:
 

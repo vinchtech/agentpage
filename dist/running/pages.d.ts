@@ -14,7 +14,7 @@ export interface SitePage {
     readonly title: string;
     readonly state: PageState;
     readonly online: PageOnline;
-    /** Whether a page made by an agent is live on it now. */
+    /** Whether a page made by an agent is live on it now. A page can be live without one: on the site's default page, when a person chose that. */
     readonly design: boolean;
     /** Changes whenever the page does, so a yes doesn't outlive it. */
     readonly version: string | number;
@@ -62,6 +62,7 @@ export interface PageSite<New, Facts extends object> {
         same: string;
         shown: string;
     }>;
+    /** Without a design it stays offline: `online` is `waiting`, and visitors get nothing at its address. */
     readonly add: (page: New, house: boolean) => Promise<SitePage>;
     readonly facts: z.ZodType<Facts>;
     /** The question when this edit needs a yes, such as another address its link leads to. */
