@@ -239,10 +239,12 @@ b.must { font-size: .86em; letter-spacing: .03em; }
 .card .go::after { content: "→"; font-weight: 400; transition: translate .15s; }
 .card:hover .go::after { translate: 4px 0; }
 
-/* Case: a test page, with what a site must do with it */
+/* Case: a test page or an example, with a verdict */
 .case { display: flex; flex-direction: column; scroll-margin-top: 24px; }
 .case > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
 .case h3 { font-size: 17px; letter-spacing: 0; }
+.case > p { padding: 0 16px 14px; font-size: 16px; line-height: 1.5; }
+.case > .code + p { border-top: var(--line); padding-top: 12px; }
 .case > .code:last-child { flex: 1; }
 
 /* ---------- Split: two halves with a line between them */

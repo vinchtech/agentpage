@@ -8,7 +8,7 @@ import { CAPTIONS as DIRECTORY_CAPTIONS } from "../../film/directory/timeline.js
 import { SOURCE } from "../../film/pages.js";
 import { CAPTIONS as FORMS_CAPTIONS } from "../../film/timeline.js";
 import { FILMS, player } from "../src/films.ts";
-import { button, callout, card, cells, code, head, label, pager, radios, rows, terms, testCase, type Row } from "../src/components.ts";
+import { button, callout, card, cells, code, exampleCase, head, label, pager, radios, rows, terms, type Row } from "../src/components.ts";
 import { html, raw, type Html } from "../src/html.ts";
 import { h2, layout, reading, requirement as at } from "../src/layout.ts";
 import { MENUS, SITE, TABS, V, type Tab } from "../src/menu.ts";
@@ -16,6 +16,7 @@ import { home } from "../src/pages/home.ts";
 import type { Entry } from "../src/pages/search.ts";
 import { examplePage, examples, fontFiles, pictureFiles } from "./examples.ts";
 import { forReaders, inline, strict, toHtml, toText } from "./markdown.ts";
+import { readNotes, type Example } from "./requirements.ts";
 import * as standard from "./standard.ts";
 import type { Case, Requirement } from "./standard.ts";
 
@@ -129,22 +130,9 @@ read("/privacy", undefined, privacy.name, privacy.description, privacy.markdown,
 
 // ---------- The standard
 
-const notes = new Map(readFileSync(`${root}content/requirements.md`, "utf8").split(/^## /m).slice(1).map((s) => [s.slice(0, s.indexOf("\n")).trim(), s.slice(s.indexOf("\n")).trim()]));
-for (const r of standard.requirements) if (!notes.has(r.id)) throw new Error(`content/requirements.md says nothing about ${r.id}.`);
-for (const id of notes.keys()) if (!standard.requirements.some((r) => r.id === id)) throw new Error(`content/requirements.md is about ${id}, which the standard doesn't have.`);
-
-/** Who checks a requirement and how, under "### Check: medium" or "### Check: decision, medium" in content/requirements.md.
- *  A requirement without a test must have it. */
-const steps = new Map<string, { decision: boolean; size: string; text: string }>();
-for (const r of standard.requirements) {
-  const [note, decision, size, text] = notes.get(r.id)!.split(/^### Check: (decision, )?(small|medium|large)\n/m) as [string, string?, string?, string?];
-  if (note.includes("### Check")) throw new Error(`content/requirements.md doesn't say which size of agent checks ${r.id}.`);
-  notes.set(r.id, note.trim());
-  if (size && text) steps.set(r.id, { decision: Boolean(decision), size, text: text.trim() });
-  else if (!r.tests.length) throw new Error(`${r.id} has no test, and content/requirements.md doesn't say how an agent checks it.`);
-}
+const notes = readNotes(standard.requirements);
 const count = (r: Requirement) => {
-  const by = steps.get(r.id);
+  const by = notes.get(r.id)!.check;
   const all = [r.tests.length && `${r.tests.length} test${r.tests.length > 1 ? "s" : ""}`, by && `${by.decision ? "decision model, then " : ""}${by.size} agent`].filter(Boolean).join(" + ");
   return all.charAt(0).toUpperCase() + all.slice(1);
 };
@@ -213,28 +201,49 @@ const readable = (id: string) => NAMES[id] ?? id.charAt(0).toUpperCase() + id.sl
 const short = (text: string) => (text.length > 700 ? `${text.slice(0, 160)} … (${text.length.toLocaleString("en")} characters in all)` : text);
 const VERDICT = { accept: "line", refuse: "solid", report: "solid" } as const;
 const sample = (text: string, language: string) => code(short(text), { language, sample: true });
+const say = (text: string) => raw(strict(numbers(toHtml(text))));
+const exampleCards = (examples: readonly Example[]) =>
+  cells(examples.map((e, i) => exampleCase(`example-${i + 1}`, raw(inline(e.title)), e.good ? label("Follows it", "line") : label("Breaks it", "solid"), e.pieces.map((p) => ("text" in p ? say(p.text) : sample(p.code, p.language))))), "two").value;
 const testCards = (r: Requirement) =>
-  cells(r.tests.map((c) => testCase(c.id, readable(c.id), label(EXPECT[c.expect], VERDICT[c.expect]), [sample(c.html, "html"), ...(c.css ? [sample(c.css, "css")] : [])])), "two").value;
+  cells(r.tests.map((c) => exampleCase(c.id, readable(c.id), label(EXPECT[c.expect], VERDICT[c.expect]), [say(notes.get(r.id)!.tests.get(c.id)!), sample(c.html, "html"), ...(c.css ? [sample(c.css, "css")] : [])])), "two").value;
 const placeholder = "`{{contact}}` is where the site puts its protected part.";
+const asks = (texts: string[]) => texts.some((t) => t.includes("{{contact"));
 
 standard.requirements.forEach((r, i) => {
   const [before, after] = [standard.requirements[i - 1], standard.requirements[i + 1]];
   const name = `${r.id}. ${r.title.replace(/[`*]/g, "")}`;
-  const say = r.tests.length === 1 ? "There is one test for this." : `There are ${r.tests.length} tests for this.`;
-  const needsNote = r.tests.some((c) => (c.html + (c.css ?? "")).includes("{{contact"));
-  const none = "There is no test page for this. An agent checks it.";
-  const by = steps.get(r.id);
+  const note = notes.get(r.id)!;
+  const situation = [note.situation, asks(note.examples.flatMap((e) => e.pieces.map((p) => ("code" in p ? p.code : "")))) ? placeholder : ""].filter(Boolean).join("\n\n");
+  const tests = !r.tests.length ? "There is no test page for this. An agent checks it."
+    : `${r.tests.length === 1 ? "There is one test page for this." : `There are ${r.tests.length} test pages for this.`}${asks(r.tests.map((c) => c.html)) ? ` ${placeholder}` : ""}`;
+  const by = note.check;
   const who = by && (by.decision ? `**A decision model first.** What it doesn’t clearly pass goes to one ${by.size} agent.` : `**One ${by.size} agent.**`);
   const check = by ? `${who} Not the agent that did the work. [Which model that is, and what to ask](/build/tests#let-an-agent-check-the-rest).\n\n${by.text}` : "";
   const step = (to?: Requirement) => to && { href: at(to.id), text: `${to.id}. ${to.title.replace(/[`*]/g, "")}` };
+  const related = note.related.map(([id, why]) => ({ ...standard.requirements.find((o) => o.id === id)!, why }));
+  const section = (title: string, text: string) => (text ? h2(title).value + strict(numbers(toHtml(text), r.id)) : "");
   const body = [
     callout(raw(strict(numbers(toHtml(r.text), r.id)))).value,
-    h2("What it means"), toHtml(notes.get(r.id)!),
-    h2("Tests"), toHtml(r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none),
+    section("What it means", note.meaning),
+    (situation ? section("Example", situation) : h2("Example").value) + exampleCards(note.examples),
+    section("How to follow it", note.how),
+    section("With pagebyagent", note.ours),
+    section("Tests", tests),
     r.tests.length ? testCards(r) : "",
-    check && h2("How an agent checks it") + toHtml(check),
+    section("How an agent checks it", check),
+    related.length ? h2("Goes with").value + rows(related.map((o) => ({ key: o.id, title: raw(inline(o.title)), href: at(o.id), marks: mustOf(o), body: raw(inline(o.why)) })), { big: true }).value : "",
   ].join("\n");
-  const markdown = [r.text, "## What it means", notes.get(r.id)!, "## Tests", r.tests.length ? `${say}${needsNote ? ` ${placeholder}` : ""}` : none, ...r.tests.map((c) => `### ${readable(c.id)} (${EXPECT[c.expect].toLowerCase()})\n\n\`\`\`html\n${short(c.html)}\n\`\`\`${c.css ? `\n\n\`\`\`css\n${short(c.css)}\n\`\`\`` : ""}`), ...(check ? ["## How an agent checks it", check] : [])].join("\n\n");
+  const fence = (language: string, text: string) => `\`\`\`${language}\n${short(text)}\n\`\`\``;
+  const markdown = [
+    r.text,
+    "## What it means", note.meaning,
+    "## Example", ...(situation ? [situation] : []), ...note.examples.flatMap((e) => [`### ${e.good ? "Follows it" : "Breaks it"}: ${e.title}`, ...e.pieces.map((p) => ("text" in p ? p.text : fence(p.language, p.code)))]),
+    "## How to follow it", note.how,
+    ...(note.ours ? ["## With pagebyagent", note.ours] : []),
+    "## Tests", tests, ...r.tests.flatMap((c) => [`### ${readable(c.id)} (${EXPECT[c.expect].toLowerCase()})`, note.tests.get(c.id)!, fence("html", c.html), ...(c.css ? [fence("css", c.css)] : [])]),
+    ...(check ? ["## How an agent checks it", check] : []),
+    ...(related.length ? ["## Goes with", related.map((o) => `- [${o.id}. ${o.title}](${at(o.id)}): ${o.why}`).join("\n")] : []),
+  ].join("\n\n");
   const first = toText(toHtml(r.text)).replace(/\s+/g, " ");
   read(at(r.id), "Standard", name, first.length > 155 ? `${first.slice(0, 152).replace(/\s+\S*$/, "")}…` : first, markdown, { html: body, here: `${V}/${r.part}`, steps: pager("Requirements", step(before), step(after)) });
 });

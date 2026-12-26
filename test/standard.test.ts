@@ -28,7 +28,7 @@ const specFor = (isolation: IsolationMode) =>
   });
 
 const fill = (text: string) =>
-  text.replaceAll("{{contact-selector}}", 'ap-slot[name="contact"]').replaceAll("{{contact}}", '<ap-slot name="contact"></ap-slot>');
+  text.replaceAll("{{contact-selector}}", "ap-slot").replaceAll("{{contact}}", '<ap-slot name="contact"></ap-slot>');
 
 describe.each<IsolationMode>(["shadow-dom", "scoped-css"])("Agent Page Standard, %s", (isolation) => {
   const spec = specFor(isolation);

@@ -8,7 +8,8 @@ pnpm dev
 pnpm test
 ```
 
-- `scripts/build.ts` makes every page that is the same for everyone: from `../standard/`, `content/` and the made-up places of the films. It stops when a menu item or link leads nowhere, or when a requirement has no explanation in `content/requirements.md`. A requirement without a test also needs a `### Check: small`, `medium` or `large` there, with the steps for the agent that checks it; `decision, medium` when a decision model goes first. Each page also gets a Markdown version.
+- `scripts/build.ts` makes every page that is the same for everyone: from `../standard/`, `content/` and the made-up places of the films. It stops when a menu item or link leads nowhere, or when something is missing in `content/requirements/`. Each page also gets a Markdown version.
+- `content/requirements/` has one file for each requirement, and `scripts/requirements.ts` reads it. It starts with what the requirement means. Then `## Example`, with at least one `### Breaks it: …` and one `### Follows it: …`; `## How to follow it`; `## With pagebyagent` where the package does something; `## Tests`, with a reason for every test page; `## Goes with`, for related requirements; and `## Check: small`, `medium` or `large`, with the steps for the agent that checks it, or `decision, medium` when a decision model goes first. A requirement without a test must have that last one.
 - `src/index.ts` is the Cloudflare Worker for the rest: the checker, the directory and the search.
 - `src/sponsors.ts` puts the sponsors on the last line of the home page. The list is kept at cmsfor.app and moves on by itself. Without an answer, that line isn't there.
 - `src/directory.ts` looks at the listed sites and pages again, a few every hour.
@@ -31,7 +32,7 @@ pnpm test
 | Three columns or more | In Markdown: a table |
 | A few short texts next to each other | `columns` |
 | Boxes next to each other: cards, pictures, tests | `cells` |
-| Inside `cells`: a link with a picture or a text, or a test page | `card`, `picture`, `testCase` |
+| Inside `cells`: a link with a picture or a text, or a test page or example | `card`, `picture`, `exampleCase` |
 | Code, a command, or a small sample | `code` |
 | A film | `player` in `src/films.ts` |
 

@@ -33,7 +33,7 @@ const { cases } = await (await fetch("https://madebyagent.page/standard/0.1/case
 
 for (const test of cases) {
   const html = test.html.replaceAll("{{contact}}", '<ap-slot name="contact"></ap-slot>');
-  const css = (test.css ?? "").replaceAll("{{contact-selector}}", 'ap-slot[name="contact"]');
+  const css = (test.css ?? "").replaceAll("{{contact-selector}}", "ap-slot");
   const { errors, warnings } = await yourCheck(html, css);
 
   const good =

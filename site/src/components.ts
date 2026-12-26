@@ -159,6 +159,6 @@ export function code(text: string, { language = "", name, sample = false, wrong 
   return html`<figure class="code${sample && " sample"}${command && " command"}">${command ? html`${pre}${copy}` : html`${(title || copy) && html`<figcaption><span>${title}</span>${copy}</figcaption>`}${pre}`}</figure>`;
 }
 
-/** A test page inside `cells`: its name, what a site must do with it, and its code. */
-export const testCase = (id: string, title: string, verdict: Html, samples: readonly Html[]): Html =>
-  html`<article class="case" id="${id}"><header><h3>${title}</h3>${verdict}</header>${samples}</article>`;
+/** Something small inside `cells` to learn from, such as a test page: its name, a verdict, and texts and code. */
+export const exampleCase = (id: string, title: Text, verdict: Html, pieces: readonly Html[]): Html =>
+  html`<article class="case" id="${id}"><header><h3>${title}</h3>${verdict}</header>${pieces}</article>`;
