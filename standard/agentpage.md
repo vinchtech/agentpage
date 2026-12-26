@@ -1,0 +1,92 @@
+# pagebyagent and the Agent Page Standard 0.1
+
+Checked on 26 December 2026 with pagebyagent 0.12.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+
+**All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
+
+## What the host does itself
+
+| Requirement | What to do |
+| --- | --- |
+| 7.1 | Put `agentPageMeta()` in the `<head>` of every published agent page |
+| 7.2 | Store `draft.disclosure` with the draft and pass it to `renderPage`. The tools already ask the agent for it |
+| 7.3 | Serve `buildAgentPagesManifest()` at `/.well-known/agent-pages.json` |
+| 7.4 | Ask whether a page may be listed, and keep that list |
+| P2 | Wording, and what [the check on readable pages](#limits-of-the-check-on-readable-pages) cannot see. pagebyagent warns about the rest |
+| H16 | Give the adapter a `lookAtPage`, so that a real browser also checks the drawn page before it goes live. Look again later at pages that went live with `looked: false` |
+| H18 | Send the header that `contentSecurityPolicy()` writes |
+| H22, H23, H24 | Reporting, who may edit, and private previews |
+| H26 | Give people a way to take a page down themselves. For going back, keep earlier versions and add `listVersions` and `getVersion` |
+
+## Limits of the check on hidden content
+
+Hidden text (H20) gives a warning, and a hidden protected part (H16) an error. There are two checks, and each sees what the other can't:
+
+- **The HTML and CSS,** on every preview and publish. This is exact about what a rule does: hidden, see-through, unreadable, tiny, moved away, turned off, or under a layer that fills the same box. It does not know how large things are or where they end up.
+- **A real browser,** only on publish, for a page with a protected part, when the site gives the adapter a `lookAtPage`. This is exact about what visitors see and can press of a part at four widths, whatever is in the way. It does not know what happens later or in another state, or whether the words are readable.
+
+What the site draws in a protected slot also stands above what is around it (`z-index: 1`). `renderPage()` takes care of that, and a site that joins the parts of a page itself does it with `markPart()` and `liftCss()`. Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
+
+`scripts/compare-with-browser.mjs` measures how well this works. Of 4,500 random pages whose blocks are moved, stretched and painted over each other, the first check alone lets 331 through on which visitors cannot see and press at least half of the button. With the browser that is 14. Two pages are refused although the button is fine.
+
+### What the check on the HTML and CSS can't see
+
+It reads the HTML as a browser nests it. A protected part has to show in every state, on every screen and in every browser that the CSS asks about, and for text one of them is enough. What the site has around the page is not known, so the part also has to show with and without a rule that finds the page through it, such as `nav ~ div`. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
+
+- text under another element;
+- a protected part under something of which the size or the place depends on the layout, such as a wide picture or a block that is pulled up. A layer is only refused when it certainly lies over the part: it fills the box or the grid cell that they share. The same goes for a layer that grows by an animation, for shadows and outlines, and for what the site draws in its other slots;
+- a protected part that falls outside a box that cuts it off, or past the end of a page in a shadow root, when that depends on the content: text before it that fills a fixed height, a low `line-height`, a negative margin;
+- a protected part in something that a visitor opens, such as a tab, a drawer or the next scene of a tour. That counts as shown;
+- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so;
+- a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
+- text whose size, place or opacity comes from `var()`, and text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
+
+A page on which too much depends on states and screen sizes to tell is refused, with what to use less of.
+
+### What the browser can't see
+
+`lookAtParts()` tries the words and controls in each protected part, at most 12 of them, at 320, 440, 1024 and 1920 pixels wide. Would a click land on them? And does the picture change there when they turn from black to white? A part passes when that holds for at least half of it, so one that is just under half covered gets through. It does not see:
+
+- other widths, and anything that needs a hover, a click or a scroll. What moves in within three seconds has arrived, and what never stops moving is looked at in one moment;
+- a protected part that is not open yet, such as one in a tab. That counts as shown here too;
+- whether the words are readable. Their colour, a blur and how see-through they are is for the check on the CSS;
+- something that moves by itself over the part and lets clicks through, such as a video, an animated picture or a 3D scene. That can count as a change in the picture;
+- what lets clicks through and lies over a part, on a page with so many parts that they fill more than five screens;
+- with `scoped-css`, whether a layer in the part comes from the site or from the page. That counts as the site's.
+
+When the browser doesn't answer, the page goes live with the first check only, and the site hears it (`looked: false`).
+
+## Limits of the check on readable pages
+
+On preview and publish, pagebyagent also warns about broken HTML, dead links, placeholder text, links and buttons without a name, skipped headings, low contrast, tiny text, a focus outline that is taken away, and content that is wider than a phone. These are warnings, so they never refuse a page, with one exception: a link or button whose text has a contrast below 2 with its background is refused. The message names the CSS rule that decided the colour when it won from another one. What you draw in the slots counts too, when the page's colours make it hard to read. It reports only what is certain, so it does not see:
+
+- contrast over an image or gradient, on a page that sets no background of its own (in its CSS or your `baseCss`), inside a `mix-blend-mode`, over a `backdrop-filter` that changes colours, or with a colour from `light-dark()`, `calc()`, `currentcolor` in a mix, or another colour (`rgb(from …)`);
+- the browser's own colours for links, buttons and plain text on a page with a `color-scheme` other than `light`;
+- colours that only a hover, another state or a screen size sets. Dark mode with `prefers-color-scheme: dark` is checked, and so are the themes that `[data-theme="dark"]` and `[data-theme="light"]` on the page's root give it;
+- sizes and widths from `clamp()` or `calc()`, and long words or lines that make a box too wide;
+- in the slots that the host draws, anything but contrast, and that only when `resolveSlots` draws them during the check.
+
+All these checks run on preview and publish (`skipCardinalityChecks: false`), so pages that are already live keep rendering.
+
+## Running a site
+
+[Running a Site with Agent Pages](running.md) is mostly about the site itself. `pagebyagent/running` has the admin actions; how your pages are kept, and what visitors and owners see, stays yours.
+
+| Rules | The package | Your site |
+| --- | --- | --- |
+| R1, R2, R3, R9 | Asks `checkNew` before anything is added, and shows your person what it found | Keep the owner and the house mark, name the source, and refuse what is there already or was removed |
+| R4, R19 | At most 10 pages in one call | Limits per day |
+| R5, R6 | Gives the link with its message, only for an unclaimed page that is online, and says that a person sends it | Make the link, let it change nothing until a press, and end it |
+| R7, R8, R10, R11, R12 | `transfer_page`, for when no proof works. No admin action edits a claimed page | Claiming, proof, and removing without an account |
+| R13, R14, R15 | Nothing | The mark, and where your own pages stand |
+| R16 | Asks the owner of a claimed page, and changes nothing yet | Ask on the site, and act on the answer |
+| R17, R18, R20 | The rules you publish are the only ones to choose from | Read what a page says before it goes live |
+| R21, R24 | Takes down the design unless told otherwise, and has a separate action to delete | Keep what you take down, and draw the plain layout |
+| R22, R25, R26 | `close_report` with `ask_fix` needs the words for the owner | Tell the owner, and take in reports and objections |
+| R23, R27 | Refuses to hand a page to somebody who is blocked | Refuse the same page again, and stop a blocked owner in every tool |
+| R28, R30, R31 | Nothing | All of it |
+| R29 | Asks first, and refuses a page merged with itself | Move everything along, and forward the old address |
+| R32, R33, R34 | All of it, when `get` also finds a page by the id of its listing. `edit_page` takes only the facts you name: don't put HTML or CSS in them | |
+| R35, R36 | Nothing | The overview, and a `find` that finds every page |
+
+`test/running.test.ts` checks that the names and kinds are the ones in R32, and tries the refusals and the yes.

@@ -225,7 +225,40 @@ siteOwner: {
 - **You can tell these pages apart.** `savePreview`, `saveLive`, `verifyChallenge` and `beforePublish` get `bySiteOwner: true`. Store it with the page, for example to say "made by us" on it. The agent sees `acting_as: "site_owner"`.
 - **Your list is yours to fill.** Let `listPages` also give the unclaimed pages when the site's owner asks.
 
-Taking down the page of someone who did claim it is moderation. That is not part of this: do it on your own admin side.
+Taking down the page of someone who did claim it is moderation. The admin actions for that, and for claim links and pages of your own, are in [Running your site](#running-your-site).
+
+### Running your site
+
+Pages need somebody who runs the site: to make one for a listing nobody has claimed and give its owner a link, to answer a report, to take a page down and put it back. [Running a Site with Agent Pages](https://github.com/vinchtech/agentpage/blob/main/standard/running.md) has the rules, and names 19 actions that every site offers to its admin's agent. `pagebyagent/running` has those actions. You say how your site keeps its pages, and it does the names, the input, the questions, the refusals and what goes in the log.
+
+```js
+import { createAdmin, pageActions } from "pagebyagent/running";
+
+// `site` is your PageSite: `find`, `get`, `add`, `claimLink`, `takeDown`, `putBack`, `block` and so on, on your own database.
+const admin = createAdmin(pageActions(site), { site: "example-shops", onError: reportError });
+
+const call = { action: "take_down_page", input: { page: "anns-shop", rule: "spam" }, mode: "change", reason: "Three reports, and it is spam" };
+const answer = await admin.run(call);
+// { status: "ok", message, data }, { status: "refused", error } or { status: "ask", ask: { question, about } }
+```
+
+- **You say who may call it.** `run` doesn't know who is asking. Keep it away from the MCP server your users connect to. The [Admin MCP Standard](https://github.com/vinchtech/agentpage/blob/main/standard/admin.md) says how an admin's agent connects.
+- **Risky actions wait for a yes.** Adding, deleting, merging, blocking and handing over give `ask`. Show your person that question word for word, somewhere the agent can't press, such as a page with a passkey. After their yes, run the same call with `confirmed: answer.ask.about`. That yes counts only for this call and the page as it was then. Keep `about` on your server: an agent that has it can say yes by itself.
+- **Everything else needs a reason**, which goes to your `log`.
+- **Refuse with a `Refusal`.** Its message goes to the agent. Any other error goes to `onError`, and the agent only hears that something broke.
+- **Use strict schemas** for `newPage` and `facts` (`z.strictObject`), so a typo in a field is refused instead of dropped.
+- **Add your own actions** with `action()`, next to these.
+- **Hold pages back for a look?** Give `look`, and three more actions come along: `read_waiting`, `approve_page` and `refuse_page`.
+
+Already have an admin of your own? This says what it misses, for in your tests:
+
+```js
+import { missingPageActions } from "pagebyagent/running";
+
+expect(missingPageActions(myActions, false)).toEqual([]); // each action needs a `name` and a `kind`
+```
+
+The rest of the rules are about your site and not about these actions, such as a link that changes nothing until somebody presses, a mark on your own pages and a page that stays down. [The report](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md#running-a-site) says which are yours. The standard comes with the package, in `node_modules/pagebyagent/standard`.
 
 ### Finding pages and images
 
@@ -392,6 +425,7 @@ Core:
 - `pagebyagent/look`: `lookAtParts()`, which names the protected parts that visitors can't see or press on a drawn page, and `openAt()`, which opens a page that is not live yet, for [a last look in a real browser](#a-last-look-in-a-real-browser). Neither has a browser of its own.
 - `pagebyagent/edits`: atomic `applyDesignEdits()` and `DesignEditsSchema`.
 - `pagebyagent/standard`: what the [standard](https://github.com/vinchtech/agentpage/blob/main/standard/README.md) asks around a page: `agentPageMeta()` for the `<head>` of published pages and `buildAgentPagesManifest()` for `/.well-known/agent-pages.json`.
+- `pagebyagent/running`: `pageActions()`, the admin actions of [Running a Site with Agent Pages](https://github.com/vinchtech/agentpage/blob/main/standard/running.md), `createAdmin()` to run them, and `missingPageActions()` to check an admin you already have. See [Running your site](#running-your-site).
 - `pagebyagent/mcp`: `buildDesignGuide()`, `createDesignMcpTools(spec, adapter)`, `registerDesignMcpTools()` for any MCP server, and `createDesignMcpApp()`, which adds a live preview in the chat with buttons to open it in the browser, copy its link, ask for changes and approve it. See [Preview in the chat](#preview-in-the-chat). It also writes [a skill for your users](#a-skill-for-your-users).
 
 Optional:
@@ -466,7 +500,7 @@ If you use `createDesignMcpTools()`, call `buildDesignSkill(tools, { site, noun 
 
 ### A skill for whoever builds the site
 
-An agent that can edit your site's code easily puts a customer's page in the code, where that customer can't change it. The skill [`agent-pages-owner`](https://github.com/vinchtech/agentpage/blob/main/skills/agent-pages-owner/SKILL.md) stops that: pages of customers and listings go through your MCP server into your database, also the ones you have made yourself. It also says what to do when the tools don't allow it yet, and how to move pages that are already in the code.
+An agent that can edit your site's code easily puts a customer's page in the code, where that customer can't change it. The skill [`agent-pages-owner`](https://github.com/vinchtech/agentpage/blob/main/skills/agent-pages-owner/SKILL.md) stops that: pages of customers and listings go through your MCP server into your database, also the ones you have made yourself. It also says what to do when the tools don't allow it yet, how to move pages that are already in the code, and what a site needs to be run.
 
 It comes with the package. For Claude Code, copy the folder `node_modules/pagebyagent/skills/agent-pages-owner` to `.claude/skills/` in your repository.
 

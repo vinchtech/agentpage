@@ -1,6 +1,6 @@
 ---
 name: agent-pages-owner
-description: "For an agent that works on the source code of a site with agent pages (pagebyagent or agentpage): a directory, marketplace, or anything else where customers, makers or listings have their own page. Keeps those pages out of the code: they are made through the site's own MCP server and saved in its database. Use before you make, fill, seed, redesign, fix or move the page of any customer, maker or listing while you can edit the repository, when a directory needs pages for listings nobody has claimed yet, when you build or change how a site stores or draws agent pages, and when asked to find or remove hard-coded pages. Not for a customer who designs their own page: they use the site's own design skill."
+description: "For an agent that works on the source code of a site with agent pages (pagebyagent or agentpage): a directory, marketplace, or anything else where customers, makers or listings have their own page. Keeps those pages out of the code: they are made through the site's own MCP server and saved in its database. Use before you make, fill, seed, redesign, fix or move the page of any customer, maker or listing while you can edit the repository, when a directory needs pages for listings nobody has claimed yet, when you build or change how a site stores or draws agent pages, when asked to find or remove hard-coded pages, and when you build or check what the site needs to be run: claim links, house pages, reports, take-downs, blocking and the admin actions. Not for a customer who designs their own page: they use the site's own design skill."
 ---
 
 # Run a site with agent pages
@@ -49,7 +49,22 @@ This is where hard-coding starts. Fix the site for everyone; don't go around it.
 
 **There are no tools yet, or no storage.** Build those first. `node_modules/pagebyagent/README.md` has a whole site in one file under "Quick start".
 
+**"I can't take this down, or give it to its owner."** That is running the site, below.
+
 Changing who may edit, or a limit, is a change to the product: tell your person what you will add before you do it.
+
+## What the site needs to be run
+
+A site with agent pages needs more than the check. Read `node_modules/pagebyagent/standard/running.md` before you build any of this (or [online](https://madebyagent.page/standard/running)); it has the rules, R1 to R36. Build it in this order:
+
+1. **Whose page it is:** its owner, or nobody yet, and whether it is a page of the site itself. Store both; never guess them.
+2. **The owner's private link,** with *Make it mine* and *Remove it*. Opening it changes nothing, because chat apps open links. What was removed is never added again, also not by an import.
+3. **Taking down** that keeps the page, leaves the listing, tells the owner which rule it broke, and refuses the same page afterwards.
+4. **Reports** without an account, that wait until somebody decides.
+5. **The admin actions.** Use `pageActions()` and `createAdmin()` from `pagebyagent/running`, with a `PageSite` on the site's own database. The package's README explains it under "Running your site". An admin that is already there: put `missingPageActions()` in its tests and add what it names, with the same names.
+6. **The checks** at the end of the standard, as tests.
+
+Never offer the admin actions on the MCP server that users connect to. And never let an agent give the yes to a risky one: the `about` of a question stays on the server, and the person presses somewhere the agent can't.
 
 ## What may be in the code
 

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Page Standard 0.1: answer of an operation",
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "status": {
+      "enum": ["ok", "invalid", "not_found", "forbidden", "unauthenticated", "challenge_failed", "blocked", "try_again_later"]
+    },
+    "errors": { "type": "object", "additionalProperties": { "type": "string" } },
+    "html_errors": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+    "css_errors": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+    "warnings": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+    "reason": { "type": "string" },
+    "preview_id": { "type": "string" },
+    "preview_url": { "type": "string", "format": "uri" },
+    "url": { "type": "string", "format": "uri" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "invalid" } } },
+      "then": { "required": ["errors"] }
+    },
+    {
+      "if": { "properties": { "status": { "const": "blocked" } } },
+      "then": { "required": ["reason"] }
+    }
+  ],
+  "$defs": {
+    "problem": {
+      "type": "object",
+      "required": ["code", "message", "line", "column"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "message": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 0 },
+        "column": { "type": "integer", "minimum": 0 },
+        "params": { "type": "object", "additionalProperties": { "type": ["string", "number"] } }
+      }
+    }
+  }
+}
