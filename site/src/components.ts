@@ -117,7 +117,7 @@ export const picture = (p: Picture | null): Html => (p ? html`<img class="pictur
 
 // ---------- Code
 
-const LANGUAGES: Record<string, string> = { js: "JavaScript", json: "JSON", html: "HTML", css: "CSS", xml: "XML", bash: "Terminal", text: "Text" };
+const LANGUAGES: Record<string, string> = { js: "JavaScript", json: "JSON", html: "HTML", css: "CSS", xml: "XML", bash: "Terminal", http: "HTTP", text: "Text" };
 const MARKUP = /(?<dim><!--[\s\S]*?-->)|(?<open><\/?)(?<strong>[a-z][\w:-]*)|(?<sign>\/?>|=)/gi;
 const SCRIPT = /(?<dim>\/\/.*|\/\*[\s\S]*?\*\/)|(?<text>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(?<strong>import|from|export|default|const|let|return|async|await|function|new|if|else|for|of|in|typeof|throw|true|false|null)\b|(?<sign>[{}()[\],;:]|=>)/g;
 const STYLE = /(?<dim>\/\*[\s\S]*?\*\/)|(?<strong>[^{};]+(?=\{))|(?<sign>[{};:])/g;
