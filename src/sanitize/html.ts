@@ -181,9 +181,6 @@ export const ELEMENT_ATTRS: Record<string, Set<string>> = {
   ins: words("datetime"),
   iframe: words("width height title"),
 };
-const PLAYER_IGNORED_ATTRS = words(`
-  allow allowfullscreen frameborder loading referrerpolicy sandbox scrolling
-  marginwidth marginheight webkitallowfullscreen mozallowfullscreen`);
 export const SVG_ATTRS = words(`
   viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset
   stroke-miterlimit stroke-opacity fill-opacity fill-rule clip-rule opacity d cx cy r rx ry x y x1 y1
@@ -208,7 +205,9 @@ const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/av
 /** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
 const DEFAULT_EXTERNAL_REL = "nofollow ugc noopener";
 /** Of an embedded video: what is kept, and what the site writes itself, also when it stands in the code that YouTube and Vimeo give people to copy. */
-const PLAYER_ATTRS = new Set(["src", "title", "class", "id", "allow", "allowfullscreen", "frameborder", "loading", "referrerpolicy", "sandbox"]);
+const PLAYER_ATTRS = words(`
+  src title class id allow allowfullscreen webkitallowfullscreen mozallowfullscreen frameborder scrolling
+  marginwidth marginheight loading referrerpolicy sandbox`);
 
 // ---------- Entity decoding & escaping ----------
 
@@ -1428,7 +1427,6 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
     for (const [attr, rawVal] of tok.attrs) {
       if (SILENT_IGNORED_ATTRS.has(attr)) continue;
-      if (tag === "iframe" && PLAYER_IGNORED_ATTRS.has(attr)) continue;
 
       if (/^on[a-z]+$/.test(attr)) {
         pushErr(tok.pos, "attr-event-handler", { attr, tag });

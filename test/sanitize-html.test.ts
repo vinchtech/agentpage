@@ -429,6 +429,7 @@ describe("link, contact and video options", () => {
     // What YouTube and Vimeo give people to copy, and settings that change nothing.
     expect(warned(`${yt}?si=abc&amp;start=30`, ` width="560" height="315" frameborder="0" allow="autoplay; encrypted-media" referrerpolicy="no-referrer" allowfullscreen`)).toEqual({ errors: [], left: [] });
     expect(warned("https://player.vimeo.com/video/123456789?h=abcdef12&amp;app_id=1&amp;loop=0&amp;controls=1").left).toEqual([]);
+    expect(warned(yt, ` webkitallowfullscreen mozallowfullscreen scrolling="no" marginwidth="0" marginheight="0"`).left).toEqual([]);
   });
 
   it("never says that something was removed when the page was refused for it", () => {

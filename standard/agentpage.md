@@ -1,6 +1,6 @@
 # pagebyagent and the Agent Page Standard 0.1
 
-Checked on 26 December 2026 with pagebyagent 0.13.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 27 December 2026 with pagebyagent 0.14.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
 **All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
 
@@ -36,7 +36,7 @@ It reads the HTML as a browser nests it. A protected part has to show in every s
 
 - text under another element;
 - a protected part under something of which the size or the place depends on the layout, such as a wide picture or a block that is pulled up. A layer is only refused when it certainly lies over the part: it fills the box or the grid cell that they share. The same goes for a layer that grows by an animation, for shadows and outlines, and for what the site draws in its other slots;
-- a protected part that falls outside a box that cuts it off, or past the end of a page in a shadow root, when that depends on the content: text before it that fills a fixed height, a low `line-height`, a negative margin;
+- a protected part that falls outside a box that cuts it off, or past the end of the page, when that depends on the content: text before it that fills a fixed height, a low `line-height`, a negative margin;
 - a protected part in something that a visitor opens, such as a tab, a drawer or the next scene of a tour. That counts as shown;
 - a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;

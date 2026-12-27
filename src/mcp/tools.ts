@@ -972,6 +972,8 @@ export interface McpServerLike {
 /**
  * The same schema for whoever lists the tools, but every argument gets through. An MCP library refuses a wrong one by itself, in
  * plain text without a `status`. `registerDesignMcpTools()` checks them instead, and answers `invalid` with the field.
+ * This is for `@modelcontextprotocol/server`. The older `@modelcontextprotocol/sdk` reads the schema in another way and still
+ * refuses a wrong argument by itself.
  */
 function checkedHere(schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.ZodRawShape> {
   const standard = { ...schema["~standard"], validate: (value: unknown) => ({ value }) };
