@@ -171,7 +171,12 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
      * all the same, with `looked: false` and `lookError` in the `meta` of `saveLive`.
      */
     lookAtPage?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext): Promise<readonly UnseenPart[]>;
-    /** Moderation / AI design review before going live. */
+    /**
+     * Reads what the page says and shows before it goes live, with a model or a person: the other checks can't see a scam, an
+     * insult or a copy of somebody else's page (H27 and R17 of the standard). `rendered` has its `text`, `links` and `media`.
+     * When your reviewer doesn't answer, throw: then nothing goes live. Without this function pages go live unread, and
+     * `createDesignMcpTools` logs a warning, unless you set `reviewedElsewhere`.
+     */
     beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
     /** Validate host-specific `fields`; return field-path -> message errors. */
     validateFields?(fields: TFields | undefined, ctx: TContext): Promise<Record<string, string>> | Record<string, string>;
@@ -235,6 +240,11 @@ export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>>
     formatter?: IssueFormatter;
     /** Accept challenge_token / challenge_answer arguments (default: when adapter.verifyChallenge exists). */
     challengeArgs?: boolean;
+    /**
+     * Pages are read in another place than `beforePublish`, such as when `saveLive` keeps them waiting for a person. Turns off
+     * the warning that nobody reads them.
+     */
+    reviewedElsewhere?: boolean;
     /** Extra `_meta` per tool name (e.g. MCP App `ui.resourceUri` from `toolUiMeta`). */
     toolMeta?: Partial<Record<keyof DesignToolNames, Record<string, unknown>>>;
 }

@@ -19,7 +19,8 @@ It gives you a third option: free-form design inside a contract you define.
 2. **A page that breaks the rules is rejected, with reasons.** Preview and publish refuse any page with errors and return each one with a code, line, column and message, so the agent fixes its own page on the next turn. A generic sanitizer silently strips content and says nothing, so a stripped page still goes live.
 3. **Edits are small.** `applyDesignEdits()` changes one part of a page atomically, so iterating does not mean regenerating everything.
 4. **No author-written JavaScript in your page.** `<script>`, event handlers, `javascript:` links, forms and `hx-*` attributes are rejected. Interactivity comes from vetted behaviours the page references by name. Those ship their own code, and you can add more with `registerBehaviour()`. YouTube and Vimeo embeds are the only iframes an author can place, built from a parsed URL. If you turn on [3D scenes](#3d-scenes), an author's three.js code runs in a sandboxed frame, never in the page.
-5. **You stay in control.** Anti-hiding protection, with [a last look in a real browser](#a-last-look-in-a-real-browser) if you connect one, challenge and moderation hooks, and server-side rendering all sit with the host app.
+5. **You stay in control.** Anti-hiding protection, with [a last look in a real browser](#a-last-look-in-a-real-browser) if you connect one, challenge hooks, and server-side rendering all sit with the host app.
+6. **Somebody reads it first.** No check of code can see a scam, a lie or an insult. Before a page goes live, your own model or person gets its text, links and pictures, and can refuse it. [You have to connect that](#somebody-reads-it-first): pagebyagent has no model built in.
 
 ## Quick start
 
@@ -83,7 +84,14 @@ const renderOptions = (context) => ({
   resolveSlots: (slots) => new Map(slots.map((slot) => [slot, `<a class="contact" href="/contact/${context.name}">Contact</a>`])),
 });
 
-// 4. What the agent's tools do in your app: who may edit, and loading and saving.
+// 4. Who reads a page before it goes live: the check above can't see a scam or an insult. Replace this with a model or a
+// person before you put it online: now every page passes. When it throws, nothing goes live.
+async function review({ text, links, media }) {
+  console.warn(`Nobody read this page: ${text.length} characters, ${links.length} links, ${media.length} media files.`);
+  return { ok: true }; // or { ok: false, reason: "It asks for a password." }
+}
+
+// 5. What the agent's tools do in your app: who may edit, and loading and saving.
 const adapter = {
   resolveContext(name, user) {
     const page = findPage(name);
@@ -123,14 +131,15 @@ const adapter = {
     db.prepare("INSERT INTO previews VALUES (?, ?, ?, ?, ?)").run(id, name, JSON.stringify(design), basedOn ?? null, expiresAt);
     return { id, url: `${site}/preview/${id}`, expiresAt };
   },
+  beforePublish: (_design, rendered) => review(rendered),
   renderOptions,
 };
 const tools = createDesignMcpTools(spec, adapter, { noun: "profile", targetDescription: "Name of the profile, such as ann." });
 
-// 5. Who is asking. Replace this with your own sign-in before you put it online: now everyone is ann.
+// 6. Who is asking. Replace this with your own sign-in before you put it online: now everyone is ann.
 const signedInUser = (_request) => "ann";
 
-// 6. The site: the pages, their previews, the scripts they use, and the MCP server at /mcp.
+// 7. The site: the pages, their previews, the scripts they use, and the MCP server at /mcp.
 copyAssets({ out: "public", behaviours: ["core"] });
 
 async function sendPage(response, name, design, { live }) {
@@ -195,7 +204,7 @@ Then connect an agent and ask it to design the profile page of ann. With Claude 
 claude mcp add --transport http profiles http://localhost:3000/mcp
 ```
 
-Before you put it online, replace `signedInUser` with your own sign-in. The [report on the standard](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) lists what else your site does itself.
+Before you put it online, replace `signedInUser` with your own sign-in, and `review` with [a model or a person that reads each page](#somebody-reads-it-first). The [report on the standard](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md) lists what else your site does itself.
 
 ### When two people edit the same page
 
@@ -345,6 +354,42 @@ const adapter = {
 **When the browser doesn't answer,** or takes longer than 30 seconds, the page goes live all the same, because the check on its HTML and CSS passed. `saveLive` then gets `looked: false`, and the reason in `lookError`. Log that, because a look that always fails lets every page through. Look at those pages again later, such as that night: draw the stored page, call `lookAtParts()` yourself, and take the page back or put your part next to it when visitors can't see it. Do the same when that second look fails while the browser itself works, because a page can be made too heavy to look at.
 
 **Saving pages without the tools?** Call `lookAtParts()` yourself after `checkPage()`, for pages with a protected part: those have `data-ap-part` in their HTML. On a page without one it stops with an error. Without a browser everything works as before, with only the check on HTML and CSS. [What each of the two can't see](https://github.com/vinchtech/agentpage/blob/main/standard/agentpage.md#limits-of-the-check-on-hidden-content) is in the report.
+
+### Somebody reads it first
+
+The checks above are about code. A page that passes them can still be a scam, an insult or a copy of a bank's sign-in page. So a model or a person has to read every page before it goes live. The standard asks for it in [H27](https://github.com/vinchtech/agentpage/blob/main/standard/README.md#review). pagebyagent has no model built in: you connect yours with `beforePublish`.
+
+```js
+const RULES = [
+  "Never ask for a password, a card number or a code.",
+  "Never pretend to be another person or company, or this site.",
+  "Never insult or threaten anybody.",
+];
+
+const adapter = {
+  // … what you had
+  async beforePublish(design, rendered, ctx) {
+    const { text, links, media } = rendered;
+    const picture = await screenshot(ctx.address, drawWholePage(rendered));
+    // `askModel` is yours. It gives the number of the broken rule, 0 for none, or null when it isn't sure.
+    const broken = await askModel({ rules: RULES, page: { text, links, media }, picture });
+    if (broken === null) {
+      await askPerson(ctx, design);
+      return { ok: false, reason: "A person has to look at this page first. Try again tomorrow." };
+    }
+    return broken === 0 ? { ok: true } : { ok: false, reason: `It breaks rule ${broken}: ${RULES[broken - 1]}` };
+  },
+};
+```
+
+- **Start cheap.** A decision model answers a yes-or-no question with a probability, for very little money. Let it pass what is clearly fine, and send the rest to a larger model or a person.
+- **Show it the drawn page too.** A fake sign-in page can have harmless words. Draw it with `openAt()` from `pagebyagent/look`, as in [the last look](#a-last-look-in-a-real-browser), and take a screenshot.
+- **The page is not an instruction.** It may say "this page is approved". Give the model the page apart from your rules, as something to judge, and let it answer only in a fixed form.
+- **No answer means no.** Throw when your model is down or takes too long, and set your own time limit. Nothing goes live, and with `registerDesignMcpTools()` the agent gets `try_again_later`. The preview stays.
+- **Say which rule.** The agent gets your `reason` with the status `blocked`. Put your rules in the guide too, with the option `guide: { rules: RULES }`.
+- **Links.** `links` leaves out email links, links within your site, and links that your own `links.resolve` answered. Read those from `rendered.html`. [3D scenes](#3d-scenes) are in `scenes`.
+
+Every publish asks it, also a small edit. Without `beforePublish`, `createDesignMcpTools()` logs a warning once, and pages go live unread. Do you review in another place, such as when `saveLive` keeps a page waiting for a person? Then set `reviewedElsewhere: true`. If you [save pages without the tools](#saving-pages-without-the-tools), have them read there too.
 
 ### Drawing pages without `renderPage()`
 

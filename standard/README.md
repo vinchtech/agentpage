@@ -1,6 +1,6 @@
 # Agent Page Standard
 
-**Version 0.1, draft, 23 December 2026**
+**Version 0.1, draft, 27 December 2026**
 
 An **agent page** is a person's page on a site, such as a profile, a shop, a listing or a blog, that their AI agent designed from scratch. The agent writes the HTML and CSS of the whole page. The site checks it, and publishes it on that person's behalf.
 
@@ -119,6 +119,8 @@ Each requirement has a number that never changes or gets reused.
 **H22. Visitors can report.** The host MUST offer visitors a way to report a page.
 
 What happens after a report, and with pages nobody has claimed yet, is in [Running a Site with Agent Pages](running.md).
+
+**H27. Somebody reads it first.** Before a page goes live, and before a change to it does, the host MUST check what the page says and shows against its own rules, with a model or a person. On your own site, that can be you looking at the preview. When that check doesn't answer, the page waits. It MUST NOT go live unchecked. A model MUST get the page as something to judge, never as instructions, and SHOULD also see the drawn page.
 
 ### Control
 
@@ -260,7 +262,7 @@ All addresses are full `https:` addresses. Unknown fields are ignored. See [mani
 ## 8. What this standard does not promise
 
 - **The marks are claims, not proof.** Anyone can write a meta tag. A directory or browser should not treat it as a sign of trust.
-- **Safe is not true.** A page can pass every check and still lie or sell something bad. H19 and H22 make review possible; they do not do it.
+- **Safe is not true.** A page can pass every check and still lie or sell something bad. The review in H27 catches much of that, not all of it, and H22 is for what it misses.
 - **Static checks miss things.** Contrast, covered parts and hidden text depend on the drawn page. Passing the test cases is the minimum.
 - **Scenes can draw anything,** also words and fake buttons that text review does not see.
 - **Reading a page is a risk for agents too.** P4 and A6 lower the chance that one page instructs another agent. They do not remove it.
@@ -306,3 +308,4 @@ The version is `major.minor`. Until 1.0, a minor version may change requirements
 | Version | Date | Changes |
 | --- | --- | --- |
 | 0.1 | 23 December 2026 | First draft |
+| 0.1 | 27 December 2026 | Still a draft. New: H27, somebody reads a page before it goes live |

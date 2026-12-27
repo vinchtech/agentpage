@@ -66,8 +66,14 @@ function fail(status, message) {
 function invalid(errors, extra = {}) {
     return { status: "invalid", errors, ...extra };
 }
+/** Once is enough: some hosts make the tools again for every request. */
+let warnedUnread = false;
 /** Create the standard design tools for a spec and host adapter. */
 export function createDesignMcpTools(spec, adapter, options = {}) {
+    if (!adapter.beforePublish && !options.reviewedElsewhere && !warnedUnread) {
+        warnedUnread = true;
+        console.warn("pagebyagent: nobody reads these pages before they go live. The check can't see a scam or an insult. Give the adapter a beforePublish that asks a model or a person, or set reviewedElsewhere when that happens in another place. https://github.com/vinchtech/agentpage#somebody-reads-it-first");
+    }
     const names = resolveToolNames(options.toolNames, options.toolPrefix);
     const targetField = options.targetField ?? "target";
     const noun = options.noun ?? "page";

@@ -1,6 +1,6 @@
 # pagebyagent and the Agent Page Standard 0.1
 
-Checked on 27 December 2026 with pagebyagent 0.14.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 27 December 2026 with pagebyagent 0.15.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
 **All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
 
@@ -18,6 +18,7 @@ Checked on 27 December 2026 with pagebyagent 0.14.0. `test/standard.test.ts` run
 | H18 | Send the header that `contentSecurityPolicy()` writes |
 | H22, H23, H24 | Reporting, who may edit, and private previews |
 | H26 | Give people a way to take a page down themselves. For going back, keep earlier versions and add `listVersions` and `getVersion` |
+| H27 | Give the adapter a `beforePublish` that has a model or a person read the page. pagebyagent can't judge what a page says. Without one it logs a warning, and pages go live unread |
 
 ## Limits of the check on hidden content
 
