@@ -316,7 +316,8 @@ export async function renderPage(spec, input, options = {}) {
                 `</div>`;
     }
     else {
-        html = rootDiv;
+        // The page's own selectors only reach its root and what is in it, so no page can turn this box off.
+        html = `<div style="contain:paint">${rootDiv}</div>`;
     }
     const withHead = (text) => [head.title, head.description, head.imageAlt, text].filter(Boolean).join("\n");
     return {

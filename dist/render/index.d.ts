@@ -64,7 +64,7 @@ export interface OmittedFallbackSlot {
     fallback: Exclude<SlotFallback, "none">;
 }
 export interface RenderPageResult {
-    /** Final HTML fragment (Shadow DOM host wrapper in shadow-dom mode, or scoped container in scoped-css mode). */
+    /** Final HTML fragment: the Shadow DOM host wrapper, or in scoped-css mode a box that keeps the page in its place. */
     html: string;
     /** Trusted `@font-face` CSS for the used fonts (shadow-dom mode places it in a `<style>` before the host). */
     fontCss: string;
@@ -72,7 +72,7 @@ export interface RenderPageResult {
     css: string;
     /** Inner body HTML with slots/icons expanded (no host wrapper). */
     bodyHtml: string;
-    /** The page's root element with `bodyHtml` in it: what stands in the shadow root, and all of `html` in scoped-css mode. */
+    /** The page's root element with `bodyHtml` in it: what stands in the shadow root, and in the box in scoped-css mode. */
     rootHtml: string;
     /** Set of slot names present in the author HTML. */
     placedSlots: Set<string>;

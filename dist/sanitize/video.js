@@ -13,6 +13,27 @@ const YOUTUBE_HOSTS = new Set([
 ]);
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const NOT_A_VIDEO = new Set(["videoseries", "live_stream"]);
+/** Changes nothing that a visitor sees or can do: where the address was copied, and what our own player address has already. */
+const NO_SETTING = /^(?:si|feature|app|pp|ab_channel|v|h|app_id|player_id|share|fl|fe|dnt|origin|enablejsapi|fbclid|utm_\w+)$/;
+/** What a player does without the setting, so writing it changes nothing. */
+const AS_USUAL = /^(?:(?:autoplay|loop|mute|muted|background|rel|start|t)=0?|(?:controls|fs)=1)$/;
+/** The settings in a video's address that `parseVideoUrl()` leaves out and a visitor would notice, by name. */
+export function droppedVideoSettings(written, video) {
+    let u;
+    try {
+        u = new URL(written.startsWith("//") ? `https:${written}` : written);
+    }
+    catch {
+        return [];
+    }
+    const kept = new URL(video.embed).searchParams;
+    const names = [...u.searchParams]
+        .filter(([name, value]) => !NO_SETTING.test(name) && !AS_USUAL.test(`${name}=${value}`) && !((name === "start" || name === "t") && kept.has("start")))
+        .map(([name]) => name);
+    if (/^#t=/.test(u.hash))
+        names.push("t");
+    return [...new Set(names)];
+}
 /** Parse a YouTube or Vimeo URL into a normalized privacy-mode embed descriptor; null if rejected. */
 export function parseVideoUrl(value, options = { youtube: true, vimeo: true }) {
     let u;

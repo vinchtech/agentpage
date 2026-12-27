@@ -245,7 +245,7 @@ export interface ToolAnnotations {
     idempotentHint?: boolean;
     openWorldHint?: boolean;
 }
-export type DesignToolStatus = "ok" | "invalid" | "not_found" | "forbidden" | "unauthenticated" | "challenge_failed" | "blocked";
+export type DesignToolStatus = "ok" | "invalid" | "not_found" | "forbidden" | "unauthenticated" | "challenge_failed" | "blocked" | "try_again_later";
 export interface DesignToolResult {
     status: DesignToolStatus;
     [key: string]: unknown;

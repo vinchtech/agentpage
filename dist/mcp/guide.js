@@ -211,7 +211,7 @@ function buildScenes(spec, filesNote) {
 function linkDescription(spec) {
     const own = spec.links.description ? ` ${spec.links.description}` : "";
     if (spec.links.policy === "allowlist") {
-        return `Links may point to https:// URLs on the allowed domains${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page.${own}`;
+        return `Links may point to https:// URLs on the allowed domains${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. The host sets rel on external links.${own}`;
     }
     const contact = spec.links.contactLinks !== "allow" ? ` No mailto: or tel: links.${spec.links.contactLinkHint ? ` ${spec.links.contactLinkHint}` : ""}` : "";
     return `Links may point to any https:// URL${spec.links.httpsOnly !== false ? " (not http://)" : ""}${spec.links.allowRelativePaths ? ", root-relative /paths" : ""} or to #anchors on the page. External links ${spec.links.openExternalInNewTab === true ? "open in a new tab" : "open in the same tab"} with rel set by the host.${contact}${own}`;
@@ -240,8 +240,8 @@ export function buildDesignGuide(spec, options = {}) {
     const names = resolveToolNames(options.toolNames, options.toolPrefix);
     const targetField = options.targetField ?? "target";
     const scope = spec.isolation === "shadow-dom"
-        ? `The page renders inside its own Shadow DOM, so nothing leaks out to the host page. html, body and :root select the page root (.${spec.rootClass}); :host may only set custom properties.`
-        : `Every selector is scoped under .${spec.rootClass}: :scope, :root, html and body select the page root.`;
+        ? `The page renders inside its own Shadow DOM, so nothing leaks out to the host page. html, body and :root select the page root (.${spec.rootClass}); :host may only set custom properties. What sticks out of the page is cut off at its edges.`
+        : `Every selector is scoped under .${spec.rootClass}: :scope, :root, html and body select the page root. What sticks out of the page is cut off at its edges.`;
     const htmlNotes = [
         "Write what goes inside <body>: no <html>, <head>, <script>, <style>, <form>, <input>, <object> or <embed>.",
         spec.css.allowInlineStyles
@@ -497,7 +497,7 @@ export function designGuideToMarkdown(guide) {
     lines.push(`- Images${m.images.max !== undefined ? ` (max ${m.images.max})` : ""}${m.images.notes ? `: ${m.images.notes}` : ""}`);
     lines.push(`- Audio: ${m.audio.allowed ? `allowed${m.audio.max !== undefined ? ` (max ${m.audio.max})` : ""}${m.audio.notes ? `. ${m.audio.notes}` : ""}` : "not allowed"}`);
     const embeds = [m.video.youtube ? "YouTube" : "", m.video.vimeo ? "Vimeo" : ""].filter(Boolean).join(" and ");
-    lines.push(`- Video: ${m.video.uploaded ? `uploaded clips${m.video.maxUploaded !== undefined ? ` (max ${m.video.maxUploaded})` : ""}` : "no uploaded clips"}${embeds ? `; ${embeds} embeds via <iframe src="…embed URL…" title="…"> (max ${m.video.maxEmbeds})` : ""}${m.video.notes ? `. ${m.video.notes}` : ""}`);
+    lines.push(`- Video: ${m.video.uploaded ? `uploaded clips${m.video.maxUploaded !== undefined ? ` (max ${m.video.maxUploaded})` : ""}` : "no uploaded clips"}${embeds ? `; ${embeds} embeds via <iframe src="…embed URL…" title="…"> (max ${m.video.maxEmbeds}). The site sets up the player: only the video, its start time (YouTube), title, class, id, width and height are kept, and it never starts by itself` : ""}${m.video.notes ? `. ${m.video.notes}` : ""}`);
     lines.push("");
     lines.push("## Fonts", "", `${guide.fonts.notes} Max ${guide.fonts.max} families.`);
     if (guide.fonts.families?.length)
