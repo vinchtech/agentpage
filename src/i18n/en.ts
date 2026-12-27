@@ -12,10 +12,10 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "html-h1-count": "A page should preferably have exactly one <h1> (currently {count}).",
 
   // HTML elements & attributes
-  "element-not-allowed": "The element <{tag}> is not allowed and was removed.",
+  "element-not-allowed": "The element <{tag}> is not allowed. Leave it out, or use another one.",
   "svg-outside-svg": "SVG element <{tag}> is only allowed inside <svg>.",
   "html-inside-svg": "HTML element <{tag}> is not allowed inside <svg>.",
-  "attr-not-allowed": "The attribute \"{attr}\" on <{tag}> is not allowed and was removed.",
+  "attr-not-allowed": "The attribute \"{attr}\" on <{tag}> is not allowed. Leave it out.",
   "attr-event-handler": "Event handler \"{attr}\" on <{tag}> is not allowed (no JavaScript).",
   "attr-htmx": "HTMX attribute \"{attr}\" on <{tag}> is not allowed in author HTML.",
   "attr-inline-style-disallowed": "Inline style attributes are not allowed; put styles in the stylesheet.",
@@ -27,14 +27,14 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "attr-media-limit": "Too many {kind} assets (maximum {max}).",
   "image-alt": "<img> has no alt. Say what the image shows, or write alt=\"\" when it is only decoration.",
   "text-hidden": "Visitors cannot see this text ({reason}), but software can read it. Show it, remove it, or use alt or aria-label for text meant for screen readers.",
-  "text-trick-character": "This has invisible characters that change the reading order or hide text. They were removed; type the text again without them.",
+  "text-trick-character": "This has invisible characters that change the reading order or hide text. Type the text again without them.",
   "disclosure-invalid": "ai-disclosure is \"human-only\", \"ai-assisted\" or \"ai-autonomous\".",
   "head-too-long": "head.{field} has {length} characters, at most {max}.",
   "head-image": "head.image can't be used: {reason}",
   "head-lang": "head.lang \"{lang}\" is not a language code. Write en, nl or pt-BR.",
   "head-missing": "The page has no head.{field}. Search engines and apps that show a link use it.",
   "disclosure-dropped": "The text changed, so \"{value}\" no longer holds and was left out. Send disclosure again for the new text.",
-  "attr-src-missing": "<{tag}> has no valid src and was removed.",
+  "attr-src-missing": "<{tag}> has no valid src. Give it one, or leave the element out.",
 
   // Links & videos
   "link-needs-item": "href=\"{url}\" is the link to the current item; it only works inside a list template (or on a page about one item).",
@@ -152,6 +152,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "selector-not-hooked": "Start every selector at one of the page's documented classes (like {hooks}) or :host.",
   "content-text-not-allowed": "content may not draw text: use none, normal, \"\", a quote keyword or one counter() with a digit or bullet style.",
   "video-autoplay": "Videos start when the visitor clicks: autoplay was left out.",
+  "video-settings": "The player of this video is set up by the site, so this was left out: {settings}.",
   "video-title": "Give every video a title that says what it shows.",
   "link-contact": "Email and phone links are not part of a page ({href}). {hint}",
   "markdown-link": "Markdown line {line}: {url} is not on the page. The markdown links only to addresses the page itself links to.",

@@ -47,7 +47,7 @@ describe("renderPage", () => {
     expect(resolveSlots.mock.calls[0]?.[0]).toHaveLength(2);
     expect(res.errors).toEqual([]);
     expect(res.html).toBe(
-      `<div class="c-post"><h1 id="top">Post Title</h1><p>Intro</p><aside class="card">product:widget</aside><aside class="card">post:other</aside><a href="https://example.com/" rel="nofollow ugc noopener">Link</a></div>`,
+      `<div style="contain:paint"><div class="c-post"><h1 id="top">Post Title</h1><p>Intro</p><aside class="card">product:widget</aside><aside class="card">post:other</aside><a href="https://example.com/" rel="nofollow ugc noopener">Link</a></div></div>`,
     );
     expect(res.css).toContain(".c-post{max-width:720px}");
     expect(res.css).toContain(".c-post a:where(:not(.button)){color:#05a}");

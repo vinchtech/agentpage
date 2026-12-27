@@ -369,6 +369,8 @@ const styles = liftCss() + sanitizeCss(css, spec).css; // with `scoped-css`: lif
 
 Put `liftCss()` before all other CSS of the page.
 
+And put the page in a box that cuts off what sticks out: `<div style="contain:paint">…</div>`. Otherwise a negative margin or an absolute position can move something over your site. The `html` of `renderPage()` has that box, but its `rootHtml` and `bodyHtml` don't.
+
 A page with `scoped-css` that stands in a list item of your site needs a `<section>` around it. Otherwise an `<li>` in the page ends yours.
 
 ### The security header

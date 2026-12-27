@@ -261,7 +261,8 @@ export type DesignToolStatus =
   | "forbidden"
   | "unauthenticated"
   | "challenge_failed"
-  | "blocked";
+  | "blocked"
+  | "try_again_later";
 
 export interface DesignToolResult {
   status: DesignToolStatus;
@@ -321,7 +322,7 @@ function zodErrors(error: z.ZodError, field?: string): Record<string, string> {
   return out;
 }
 
-function fail(status: Exclude<DesignToolStatus, "ok" | "invalid">, message?: string): DesignToolResult {
+function fail(status: Exclude<DesignToolStatus, "ok" | "invalid" | "blocked">, message?: string): DesignToolResult {
   return message ? { status, message } : { status };
 }
 
@@ -778,7 +779,8 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
       `Publish a ${noun} design live. Preferred: from_preview with the preview_id from ${names.preview} (no need to resend HTML; the open preview tab moves to the live page). ` +
       "Also accepts full html + css, or from_live with edits." +
       (adapter.lookAtPage ? " A browser opens the page first, on a phone's width and a desktop's: when visitors cannot see or press a protected slot there, you get that as an error." : ""),
-    annotations: { ...WRITE, title: `Publish ${noun} design` },
+    // Publishing can replace a page that is live, and in MCP `false` promises that a tool only adds.
+    annotations: { ...WRITE, destructiveHint: true, title: `Publish ${noun} design` },
     inputSchema: publishInput,
     ...meta("publish"),
     async run(raw, caller) {
@@ -883,7 +885,7 @@ export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller
         const target = data[targetField] as string;
         const c = await context(target, caller, "default");
         if (!c.ok) return c.out;
-        if (await adapter.getLive(target, c.ctx)) return fail("blocked", `This ${noun} has a design that is live. The default is only for a ${noun} without one.`);
+        if (await adapter.getLive(target, c.ctx)) return { status: "blocked", reason: `This ${noun} has a design that is live. The default is only for a ${noun} without one.` };
         const { url, expiresAt } = await askForDefault(target, data.person_said as string, c.ctx, c.by);
         return {
           status: "ok",
@@ -968,6 +970,15 @@ export interface McpServerLike {
 }
 
 /**
+ * The same schema for whoever lists the tools, but every argument gets through. An MCP library refuses a wrong one by itself, in
+ * plain text without a `status`. `registerDesignMcpTools()` checks them instead, and answers `invalid` with the field.
+ */
+function checkedHere(schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.ZodRawShape> {
+  const standard = { ...schema["~standard"], validate: (value: unknown) => ({ value }) };
+  return Object.create(schema, { "~standard": { value: standard } }) as z.ZodObject<z.ZodRawShape>;
+}
+
+/**
  * Register design tools on an MCP server. `getCaller(extra)` maps the request (auth info, session) to the caller
  * passed to the adapter. Unexpected errors become a short `try_again_later` result and go to `onError`.
  */
@@ -983,20 +994,18 @@ export function registerDesignMcpTools<TCaller>(
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: checkedHere(tool.inputSchema),
         annotations: tool.annotations,
         ...(tool._meta ? { _meta: tool._meta } : {}),
       },
       async (args, extra) => {
         try {
-          return toCallToolResult(await tool.run(args, getCaller(extra)));
+          const input = await tool.inputSchema.safeParseAsync(args ?? {});
+          if (!input.success) return toCallToolResult(invalid(zodErrors(input.error)));
+          return toCallToolResult(await tool.run(input.data, getCaller(extra)));
         } catch (err) {
           onError?.(err, tool.name);
-          return {
-            content: [{ type: "text", text: JSON.stringify({ status: "try_again_later" }) }],
-            structuredContent: { status: "try_again_later" },
-            isError: true,
-          };
+          return toCallToolResult({ status: "try_again_later" });
         }
       },
     );

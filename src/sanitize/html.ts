@@ -30,7 +30,7 @@ import { linkMismatch, withoutTrickCharacters } from "./deceptive.js";
 import { checkStructure } from "./structure.js";
 import { PART, type OutlineElement } from "./hidden.js";
 import { addedElement, adder, isOverCopied, settle, tagsAndComments } from "./parsed.js";
-import { parseVideoUrl, type VideoEmbed } from "./video.js";
+import { droppedVideoSettings, parseVideoUrl, type VideoEmbed } from "./video.js";
 
 export interface IconUse {
   set: string;
@@ -207,6 +207,8 @@ const ADDRESS_IN_VALUE_RE = /(?:^|[\s:;|,=("'])(?:https?:|(?:java|vb)script:|[\\
 const SOURCE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/avif", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4"]);
 /** rel on external links unless the host stamps its own: no endorsement, user content, no window.opener. */
 const DEFAULT_EXTERNAL_REL = "nofollow ugc noopener";
+/** Of an embedded video: what is kept, and what the site writes itself, also when it stands in the code that YouTube and Vimeo give people to copy. */
+const PLAYER_ATTRS = new Set(["src", "title", "class", "id", "allow", "allowfullscreen", "frameborder", "loading", "referrerpolicy", "sandbox"]);
 
 // ---------- Entity decoding & escaping ----------
 
@@ -758,14 +760,17 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const parseEmbed = (src: string): VideoEmbed | null => parseVideoUrl(src, { youtube: embeds?.youtube === true, vimeo: embeds?.vimeo === true });
 
   /** A YouTube or Vimeo video, counted against the site's maximum. */
-  const takeEmbed = (video: VideoEmbed, written: string, pos: number): VideoEmbed | null => {
+  const takeEmbed = (video: VideoEmbed, written: string, pos: number, alsoLeftOut: readonly string[] = []): VideoEmbed | null => {
     const max = embeds?.max ?? 6;
     if (videos.length >= max) {
       pushErr(pos, "video-too-many", { max });
       return null;
     }
     videos.push(video);
-    if (/[?&]autoplay=(?!0)/i.test(written)) pushWarn(pos, "video-autoplay");
+    const leftOut = [...droppedVideoSettings(written, video), ...alsoLeftOut];
+    if (leftOut.includes("autoplay")) pushWarn(pos, "video-autoplay");
+    const settings = leftOut.filter((name) => name !== "autoplay").map((name) => name.slice(0, 40)).slice(0, 10);
+    if (settings.length) pushWarn(pos, "video-settings", { settings: settings.join(", ") });
     return video;
   };
 
@@ -1305,7 +1310,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       const src = attrMap.get("src") ?? "";
       const video = parseEmbed(src);
       if (!video) pushErr(tok.pos, "video-not-allowed");
-      if (!video || !takeEmbed(video, src, tok.pos)) {
+      const leftOut: string[] = [];
+      for (const [attr, value] of tok.attrs) {
+        if (/^on[a-z]+$/.test(attr)) pushErr(tok.pos, "attr-event-handler", { attr, tag });
+        else if (attr === "srcdoc") pushErr(tok.pos, "attr-not-allowed", { attr, tag });
+        else if (attr === "width" || attr === "height" ? !/^\d{1,4}$/.test(value) : !PLAYER_ATTRS.has(attr)) leftOut.push(attr);
+      }
+      if (!video || !takeEmbed(video, src, tok.pos, leftOut)) {
         if (!tok.selfClosing) skipStack.push("iframe");
         continue;
       }
@@ -1612,8 +1623,11 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     if (link) {
       const { rewriteExternal } = spec.links;
       outAttrs.unshift(`href="${escAttr(link.external && rewriteExternal ? rewriteExternal(link.href, ctx) : link.href)}"`);
-      if (link.newTab && spec.links.openExternalInNewTab === true) outAttrs.push(`target="_blank"`);
-      if (link.rel) outAttrs.push(`rel="${escAttr(link.rel)}"`);
+      const newTab = link.newTab && spec.links.openExternalInNewTab === true;
+      if (newTab) outAttrs.push(`target="_blank"`);
+      // Whatever the site's own rule writes, a page in a new tab never gets hold of this one.
+      const rel = newTab && !/(?:^|\s)noopener(?:\s|$)/i.test(link.rel ?? "") ? `${link.rel ?? ""} noopener`.trim() : link.rel;
+      if (rel) outAttrs.push(`rel="${escAttr(rel)}"`);
       for (const [n, v] of Object.entries(link.attrs ?? {})) {
         if (!/^data-[a-z][a-z0-9-]{0,40}$/.test(n) || n.startsWith("data-hx-")) continue;
         if (!outAttrs.some((a) => a === n || a.startsWith(`${n}=`))) outAttrs.push(`${n}="${escAttr(v)}"`);

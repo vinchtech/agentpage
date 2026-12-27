@@ -198,6 +198,8 @@ describe("createDesignMcpTools", () => {
     ]);
     expect(byKey(tools, "guide").annotations.readOnlyHint).toBe(true);
     expect(byKey(tools, "remove").annotations.destructiveHint).toBe(true);
+    expect(byKey(tools, "publish").annotations.destructiveHint).toBe(true);
+    expect(byKey(tools, "preview").annotations.destructiveHint).toBe(false);
     const noRemove = createDesignMcpTools(spec, { ...adapter, removeLive: undefined });
     expect(noRemove.some((t) => t.key === "remove")).toBe(false);
   });
@@ -215,7 +217,7 @@ describe("createDesignMcpTools", () => {
     expect(asked).toEqual([`w1: ${said}`]);
     expect(live.size).toBe(0);
     live.set("w1", { draft: { html: GOOD_HTML, css: "" }, url: "https://example.com/p/w1" });
-    expect(await tool.run({ target: "w1", person_said: said }, owner)).toMatchObject({ status: "blocked" });
+    expect(await tool.run({ target: "w1", person_said: said }, owner)).toMatchObject({ status: "blocked", reason: expect.stringContaining("live") });
     expect(asked).toHaveLength(1);
   });
 

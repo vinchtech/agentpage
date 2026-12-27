@@ -2,6 +2,26 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## Not released yet
+
+Places where the package didn't follow the standard itself.
+
+### Better
+
+- **A page with `scoped-css` stays in its place.** `renderPage()` now puts it in a box with `contain: paint`, as it already did with a Shadow DOM. Before, a negative margin could move something over your site.
+- **A link in a new tab always has `noopener`,** also when you write its `rel` yourself.
+- **The agent hears what is left out of a video.** The new warning `video-settings` names it, such as `loop` or `controls`. An event handler or `srcdoc` on a video is now an error.
+- **A wrong argument gets a clear answer.** With `registerDesignMcpTools()` it is `invalid` with the name of the field. Before, the MCP library answered in its own words, without a `status`.
+- **`publish_design` says that it can replace something** (`destructiveHint: true`), so apps can ask the person first.
+- **Errors no longer say that something "was removed".** The page is refused, so nothing was. They now say what to do.
+
+### When you update
+
+- With `scoped-css`, `html` has one more `<div>` around the page. A page that sticks out on purpose is now cut off, and its margins no longer merge with yours. Do you draw `rootHtml` or `bodyHtml` yourself? Then [add the box yourself](https://github.com/vinchtech/agentpage#drawing-pages-without-renderpage).
+- Some apps now ask the person before they run `publish_design`.
+- `use_default_page` gives the explanation of `blocked` in `reason`, no longer in `message`.
+- Do you have translations of your own? Add `video-settings`.
+
 ## 0.13.0, 26 December 2026
 
 ### New

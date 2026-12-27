@@ -3,7 +3,8 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { McpServer } from "@modelcontextprotocol/server";
 import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
 import { describe, expect, it } from "vitest";
-import { buildDesignSkill, createDesignMcpApp, createDesignMcpTools, type DesignHostAdapter } from "../src/mcp/index.js";
+import { z } from "zod";
+import { buildDesignSkill, createDesignMcpApp, createDesignMcpTools, registerDesignMcpTools, type DesignHostAdapter } from "../src/mcp/index.js";
 import { definePageSpec } from "../src/spec/index.js";
 
 const spec = definePageSpec({ name: "shop", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: { validateSrc: () => ({ ok: false }) } } });
@@ -62,6 +63,28 @@ describe("design skill", () => {
     expect(await reader.read(entry!)).toMatchObject({ verified: true, text: app.skill!.markdown });
     expect((await client.listTools()).tools.length).toBe(app.tools.length);
     expect((await client.readResource({ uri: app.viewer.uri })).contents).toHaveLength(1);
+    await client.close();
+  });
+
+  it("answers a wrong argument with a status and the field, not with the words of the MCP library", async () => {
+    const tools = createDesignMcpTools(spec, adapter);
+    const own = { ...tools[0]!, name: "own", inputSchema: z.object({ size: z.number() }), run: async (input: unknown) => ({ status: "ok" as const, input }) };
+    const server = new McpServer({ name: "t", version: "1" });
+    registerDesignMcpTools(server, [...tools, own], () => ({}));
+    const client = new Client({ name: "c", version: "1" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+
+    const listed = (await client.listTools()).tools;
+    for (const t of [...tools, own]) expect(listed.find(({ name }) => name === t.name)!.inputSchema).toMatchObject({ properties: z.toJSONSchema(t.inputSchema, { io: "input" }).properties });
+
+    const wrong = await client.callTool({ name: "preview_design", arguments: { target: 5 } });
+    expect(wrong).toMatchObject({ isError: true, structuredContent: { status: "invalid", errors: { target: expect.any(String) } } });
+    expect(JSON.parse((wrong.content as { text: string }[])[0]!.text)).toEqual(wrong.structuredContent);
+    expect(await client.callTool({ name: "preview_design" })).toMatchObject({ structuredContent: { status: "invalid" } });
+    // A tool of the site's own never gets what its schema refuses.
+    expect(await client.callTool({ name: "own", arguments: { size: "big" } })).toMatchObject({ structuredContent: { status: "invalid", errors: { size: expect.any(String) } } });
+    expect(await client.callTool({ name: "own", arguments: { size: 2, more: 1 } })).toMatchObject({ structuredContent: { status: "ok", input: { size: 2 } } });
     await client.close();
   });
 

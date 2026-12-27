@@ -10,7 +10,7 @@
 | Value | Use it when |
 | --- | --- |
 | `shadow-dom` | You want the page fully apart. Your styles don’t reach it, and its styles don’t reach you. Best for most sites. |
-| `scoped-css` | Your own styles must also work inside the page. Every selector is rewritten so it only counts there. |
+| `scoped-css` | Your own styles must also work inside the page. Every selector is rewritten so it only counts there, and a box cuts off what sticks out. |
 
 ## What goes in it
 

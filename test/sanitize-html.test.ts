@@ -185,7 +185,7 @@ describe("sanitizeHtml", () => {
       media: { images: { validateSrc: () => ({ ok: false }) } },
     });
     const run = (html: string) => sanitizeHtml(html, spec, { context: { home: "https://example.com", count: 0 } });
-    const link = '<a href="https://example.com" target="_blank" rel="nofollow" data-press="a&quot;b">x</a>';
+    const link = '<a href="https://example.com" target="_blank" rel="nofollow noopener" data-press="a&quot;b">x</a>';
 
     const ok = run('<a href="#visit">x</a><a href="http://www.example.com/">x</a><a href="#part">y</a>');
     expect(ok.errors).toEqual([]);
@@ -389,6 +389,55 @@ describe("link, contact and video options", () => {
     expect(r.errors[0]!.message).toContain('Contact goes through <a href="#contact">.');
     expect(r.links).toEqual(["https://x.nl/p"]);
     expect(r.html).toContain(`href="/out?to=https%3A%2F%2Fx.nl%2Fp" rel="nofollow ugc noopener"`);
+  });
+
+  it("keeps a page in a new tab away from this one, whatever rel the site writes", () => {
+    const run = (rel: string | undefined, openExternalInNewTab = true) =>
+      sanitizeHtml(
+        `<a href="https://a.example/">x</a><a href="#visit">x</a><a href="/buy">x</a>`,
+        definePageSpec({
+          name: "rel",
+          isolation: "shadow-dom",
+          links: {
+            policy: "https-and-anchors",
+            openExternalInNewTab,
+            stampExternalRel: () => rel ?? "",
+            requiredAnchors: [{ href: "#visit", rewriteTo: () => "https://b.example/", stampRel: () => rel ?? "" }],
+            resolve: (href) => (href === "/buy" ? { href: "https://c.example/", ...(rel ? { rel } : {}) } : undefined),
+          },
+          media: { images: { validateSrc: () => ({ ok: false }) } },
+        }),
+      ).html.match(/(?<= rel=")[^"]*/g);
+    expect(run("sponsored")).toEqual(Array(3).fill("sponsored noopener"));
+    expect(run(undefined)).toEqual(Array(3).fill("noopener"));
+    expect(run("noopener nofollow")).toEqual(Array(3).fill("noopener nofollow"));
+    expect(run("sponsored", false)).toEqual(Array(3).fill("sponsored"));
+  });
+
+  it("says what it leaves out of a video", () => {
+    const warned = (src: string, attrs = "") => {
+      const r = sanitizeHtml(`<iframe title="Demo" src="${src}"${attrs}></iframe>`, spec, { context: {} });
+      return { errors: r.errors.map((e) => e.code), left: r.warnings.map((w) => w.params?.settings ?? w.code) };
+    };
+    const yt = "https://www.youtube.com/embed/dQw4w9WgXcQ";
+    expect(warned(`${yt}?loop=1&amp;mute=1&amp;controls=0&amp;end=30`)).toEqual({ errors: [], left: ["loop, mute, controls, end"] });
+    expect(warned(`${yt}?autoplay=1&amp;loop=1`).left).toEqual(["video-autoplay", "loop"]);
+    expect(warned("https://player.vimeo.com/video/123456789?background=1#t=30s").left).toEqual(["background, t"]);
+    expect(warned(yt, ` width="100%" style="border:0"`).left).toEqual(["width, style"]);
+    expect(warned(yt, ` onload="x()"`).errors).toEqual(["attr-event-handler"]);
+    expect(warned(yt, ` srcdoc="x"`).errors).toEqual(["attr-not-allowed"]);
+    // What YouTube and Vimeo give people to copy, and settings that change nothing.
+    expect(warned(`${yt}?si=abc&amp;start=30`, ` width="560" height="315" frameborder="0" allow="autoplay; encrypted-media" referrerpolicy="no-referrer" allowfullscreen`)).toEqual({ errors: [], left: [] });
+    expect(warned("https://player.vimeo.com/video/123456789?h=abcdef12&amp;app_id=1&amp;loop=0&amp;controls=1").left).toEqual([]);
+  });
+
+  it("never says that something was removed when the page was refused for it", () => {
+    const html = `<blink>x</blink><p foo="1">x</p><img alt="">a\u202eb`;
+    for (const formatter of [undefined, nlFormatter]) {
+      const { errors } = sanitizeHtml(html, spec, { context: {}, formatter });
+      expect(errors.map((e) => e.code)).toEqual(expect.arrayContaining(["element-not-allowed", "attr-not-allowed", "attr-src-missing", "text-trick-character"]));
+      for (const { message } of errors) expect(message).not.toMatch(/\b(?:removed|dropped|verwijderd|weggehaald)\b/);
+    }
   });
 
   it("warns on autoplay and missing titles, and can write embeds as links", () => {

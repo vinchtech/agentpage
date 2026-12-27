@@ -13,6 +13,7 @@ Checked on 26 December 2026 with pagebyagent 0.13.0. `test/standard.test.ts` run
 | 7.3 | Serve `buildAgentPagesManifest()` at `/.well-known/agent-pages.json` |
 | 7.4 | Ask whether a page may be listed, and keep that list |
 | P2 | Wording, and what [the check on readable pages](#limits-of-the-check-on-readable-pages) cannot see. pagebyagent warns about the rest |
+| H15 | Nothing, when you use `html` from `renderPage()`. Do you draw `rootHtml` or `bodyHtml` yourself? Put it in a box with `contain: paint`, or the page can still move things over your site |
 | H16 | Give the adapter a `lookAtPage`, so that a real browser also checks the drawn page before it goes live. Look again later at pages that went live with `looked: false` |
 | H18 | Send the header that `contentSecurityPolicy()` writes |
 | H22, H23, H24 | Reporting, who may edit, and private previews |
