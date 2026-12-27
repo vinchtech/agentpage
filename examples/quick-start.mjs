@@ -47,7 +47,14 @@ const renderOptions = (context) => ({
   resolveSlots: (slots) => new Map(slots.map((slot) => [slot, `<a class="contact" href="/contact/${context.name}">Contact</a>`])),
 });
 
-// 4. What the agent's tools do in your app: who may edit, and loading and saving.
+// 4. Who reads a page before it goes live: the check above can't see a scam or an insult. Replace this with a model or a
+// person before you put it online: now every page passes. When it throws, nothing goes live.
+async function review({ text, links, media }) {
+  console.warn(`Nobody read this page: ${text.length} characters, ${links.length} links, ${media.length} media files.`);
+  return { ok: true }; // or { ok: false, reason: "It asks for a password." }
+}
+
+// 5. What the agent's tools do in your app: who may edit, and loading and saving.
 const adapter = {
   resolveContext(name, user) {
     const page = findPage(name);
@@ -87,14 +94,15 @@ const adapter = {
     db.prepare("INSERT INTO previews VALUES (?, ?, ?, ?, ?)").run(id, name, JSON.stringify(design), basedOn ?? null, expiresAt);
     return { id, url: `${site}/preview/${id}`, expiresAt };
   },
+  beforePublish: (_design, rendered) => review(rendered),
   renderOptions,
 };
 const tools = createDesignMcpTools(spec, adapter, { noun: "profile", targetDescription: "Name of the profile, such as ann." });
 
-// 5. Who is asking. Replace this with your own sign-in before you put it online: now everyone is ann.
+// 6. Who is asking. Replace this with your own sign-in before you put it online: now everyone is ann.
 const signedInUser = (_request) => "ann";
 
-// 6. The site: the pages, their previews, the scripts they use, and the MCP server at /mcp.
+// 7. The site: the pages, their previews, the scripts they use, and the MCP server at /mcp.
 copyAssets({ out: "public", behaviours: ["core"] });
 
 async function sendPage(response, name, design, { live }) {

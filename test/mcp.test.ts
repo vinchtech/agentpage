@@ -368,6 +368,31 @@ describe("createDesignMcpTools", () => {
     expect(live.size).toBe(0);
   });
 
+  it("puts nothing live when the review doesn't answer", async () => {
+    const { adapter, live } = memoryAdapter({ beforePublish: () => Promise.reject(new Error("model is down")) });
+    const publish = byKey(createDesignMcpTools(spec, adapter), "publish");
+    await expect(publish.run({ target: "w1", html: GOOD_HTML, css: GOOD_CSS }, owner)).rejects.toThrow("model is down");
+    expect(live.size).toBe(0);
+  });
+
+  it("warns once when nobody reads the pages", async () => {
+    vi.resetModules();
+    const fresh = await import("../src/mcp/tools");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { adapter } = memoryAdapter();
+      fresh.createDesignMcpTools(spec, { ...adapter, beforePublish: () => ({ ok: true }) });
+      fresh.createDesignMcpTools(spec, adapter, { reviewedElsewhere: true });
+      expect(warn).not.toHaveBeenCalled();
+      fresh.createDesignMcpTools(spec, adapter);
+      fresh.createDesignMcpTools(spec, adapter);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0]![0]).toContain("beforePublish");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   describe("with a browser that looks at the page", () => {
     const drawn = { renderOptions: () => ({ resolveSlots: () => ({ vote: "<button>Vote</button>" }) }) };
     const start = (lookAtPage: DesignHostAdapter<Ctx, Caller>["lookAtPage"], overrides: Partial<DesignHostAdapter<Ctx, Caller>> = drawn) => {

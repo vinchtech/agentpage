@@ -68,8 +68,9 @@ A site with agent pages needs more than the check. Read `node_modules/pagebyagen
 2. **The owner's private link,** with *Make it mine* and *Remove it*. Opening it changes nothing, because chat apps open links. What was removed is never added again, also not by an import.
 3. **Taking down** that keeps the page, leaves the listing, tells the owner which rule it broke, and refuses the same page afterwards.
 4. **Reports** without an account, that wait until somebody decides.
-5. **The admin actions.** Use `pageActions()` and `createAdmin()` from `pagebyagent/running`, with a `PageSite` on the site's own database. The package's README explains it under "Running your site". An admin that is already there: put `missingPageActions()` in its tests and add what it names, with the same names.
-6. **The checks** at the end of the standard, as tests.
+5. **Somebody who reads each page** before it goes live: `beforePublish` in the adapter, with a model or a person. When it doesn't answer, the page waits. The package's README explains it under "Somebody reads it first". Never write one that always says yes to silence the warning.
+6. **The admin actions.** Use `pageActions()` and `createAdmin()` from `pagebyagent/running`, with a `PageSite` on the site's own database. The package's README explains it under "Running your site". An admin that is already there: put `missingPageActions()` in its tests and add what it names, with the same names.
+7. **The checks** at the end of the standard, as tests.
 
 Never offer the admin actions on the MCP server that users connect to. And never let an agent give the yes to a risky one: the `about` of a question stays on the server, and the person presses somewhere the agent can't.
 

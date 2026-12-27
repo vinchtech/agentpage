@@ -13,6 +13,7 @@ const adapter = {
   removeLive(page) {},           // take it down
   getPreview(id) {},             // a stored preview
   savePreview(page, design) {},  // store one, give back its address
+  beforePublish(design, page) {}, // a model or a person reads it first
   renderOptions,                 // how your own parts are drawn
 };
 ```
@@ -32,6 +33,16 @@ registerDesignMcpTools(server, tools, () => user);
 ```
 
 The full version, with a database, is in the [readme](https://github.com/vinchtech/agentpage#quick-start).
+
+## Somebody reads it first
+
+The check can’t see a scam or an insult. So `beforePublish` gets the page’s text, links and pictures right before it goes live, and you have your own model or a person read them.
+
+- **It says no?** Give the reason. The agent gets `blocked` and can fix the page.
+- **It doesn’t answer?** Throw an error. Nothing goes live, and the agent can try again later.
+- **You leave it out?** Then pages go live unread. The package logs a warning, and your site doesn’t follow [H27](/standard/0.1/H27).
+
+The [readme](https://github.com/vinchtech/agentpage#somebody-reads-it-first) has an example, and what to watch for with a model.
 
 ## Your own coding agent uses them too
 

@@ -2,6 +2,18 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## Unreleased
+
+### New
+
+- **The standard asks that somebody reads a page before it goes live.** [H27](https://github.com/vinchtech/agentpage/blob/main/standard/README.md#review): a model or a person checks what it says and shows, and without an answer it waits. This was already R17 for running a site.
+- **A warning when nobody does.** Without `beforePublish` in the adapter, `createDesignMcpTools()` logs it once. Do you review in another place? Set `reviewedElsewhere: true`.
+- **The readme says [how to connect a model or a person](https://github.com/vinchtech/agentpage#somebody-reads-it-first),** and the quick start has the place for it.
+
+### When you update
+
+- No `beforePublish` yet? Pages still go live as before, but your site no longer follows the standard until something reads them.
+
 ## 0.14.0, 27 December 2026
 
 Places where the package didn't follow the standard itself.

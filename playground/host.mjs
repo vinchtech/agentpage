@@ -172,6 +172,7 @@ export function createHost({ origin, assetsDir }) {
   };
 
   const { tools, viewer, register, skill } = createDesignMcpApp(spec, adapter, {
+    reviewedElsewhere: true, // By you: only this computer sees these pages.
     targetDescription: `Which page: ${[...titles.keys()].join(", ")}.`,
     skill: {
       site: "Example Host",

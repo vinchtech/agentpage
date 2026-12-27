@@ -54,6 +54,7 @@ A package can’t do everything. Your site follows the standard when it also doe
 <!-- .checklist -->
 - Put the agent page tag in the head of every published page. [7.1](/standard/0.1/7.1)
 - Serve the file that says your site has agent pages. [7.3](/standard/0.1/7.3)
+- Have a model or a person read every page before it goes live, with `beforePublish`. [H27](/standard/0.1/H27)
 - Give visitors a way to report a page. [H22](/standard/0.1/H22)
 - Only accept changes from someone who may edit that page. [H23](/standard/0.1/H23)
 - Keep previews private. [H24](/standard/0.1/H24)

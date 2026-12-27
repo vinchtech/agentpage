@@ -166,7 +166,12 @@ export interface DesignHostAdapter<TContext = Record<string, unknown>, TCaller =
    * all the same, with `looked: false` and `lookError` in the `meta` of `saveLive`.
    */
   lookAtPage?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext): Promise<readonly UnseenPart[]>;
-  /** Moderation / AI design review before going live. */
+  /**
+   * Reads what the page says and shows before it goes live, with a model or a person: the other checks can't see a scam, an
+   * insult or a copy of somebody else's page (H27 and R17 of the standard). `rendered` has its `text`, `links` and `media`.
+   * When your reviewer doesn't answer, throw: then nothing goes live. Without this function pages go live unread, and
+   * `createDesignMcpTools` logs a warning, unless you set `reviewedElsewhere`.
+   */
   beforePublish?(draft: DesignDraft<TFields>, rendered: RenderPageResult, ctx: TContext, info: HookInfo): Promise<ModerationResult> | ModerationResult;
   /** Validate host-specific `fields`; return field-path -> message errors. */
   validateFields?(fields: TFields | undefined, ctx: TContext): Promise<Record<string, string>> | Record<string, string>;
@@ -242,6 +247,11 @@ export interface CreateDesignMcpToolsOptions<TContext = Record<string, unknown>>
   formatter?: IssueFormatter;
   /** Accept challenge_token / challenge_answer arguments (default: when adapter.verifyChallenge exists). */
   challengeArgs?: boolean;
+  /**
+   * Pages are read in another place than `beforePublish`, such as when `saveLive` keeps them waiting for a person. Turns off
+   * the warning that nobody reads them.
+   */
+  reviewedElsewhere?: boolean;
   /** Extra `_meta` per tool name (e.g. MCP App `ui.resourceUri` from `toolUiMeta`). */
   toolMeta?: Partial<Record<keyof DesignToolNames, Record<string, unknown>>>;
 }
@@ -338,12 +348,21 @@ interface ValidationOutcome<TFields extends DesignFields> {
   ok: boolean;
 }
 
+/** Once is enough: some hosts make the tools again for every request. */
+let warnedUnread = false;
+
 /** Create the standard design tools for a spec and host adapter. */
 export function createDesignMcpTools<TContext = Record<string, unknown>, TCaller = unknown, TFields extends DesignFields = DesignFields>(
   spec: PageSpec<TContext>,
   adapter: DesignHostAdapter<TContext, TCaller, TFields>,
   options: CreateDesignMcpToolsOptions<TContext> = {},
 ): DesignMcpTool<TCaller>[] {
+  if (!adapter.beforePublish && !options.reviewedElsewhere && !warnedUnread) {
+    warnedUnread = true;
+    console.warn(
+      "pagebyagent: nobody reads these pages before they go live. The check can't see a scam or an insult. Give the adapter a beforePublish that asks a model or a person, or set reviewedElsewhere when that happens in another place. https://github.com/vinchtech/agentpage#somebody-reads-it-first",
+    );
+  }
   const names = resolveToolNames(options.toolNames, options.toolPrefix);
   const targetField = options.targetField ?? "target";
   const noun = options.noun ?? "page";

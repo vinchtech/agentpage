@@ -24,7 +24,7 @@ Most sites with user pages choose between two things: templates, which are safe 
 | Reports | Give visitors a place to say that a page is wrong, and act on it. |
 | Running it | Be able to find every page, take one down and put it back. Your own agent can do that for you. |
 
-The checks don’t judge what a page says. You still need a way to deal with a page that lies.
+The check on the code doesn’t judge what a page says. So have a model or a person read every page before it goes live ([H27](/standard/0.1/H27)), and give visitors a way to report what that misses.
 
 ## Whose page is it?
 

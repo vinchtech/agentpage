@@ -149,7 +149,7 @@ const rule = (r: Requirement, level: "h2" | "h3"): Row => ({
 
 const abouts: Record<string, [name: string, description: string, lead: string]> = {
   page: ["The page", "What a page designed by an agent must be: P1 to P7 of the Agent Page Standard.", "What every agent page must be, whoever made it and wherever it is. A page follows the standard when it meets every MUST here."],
-  host: ["The host", "What a site that publishes agent pages must do: H1 to H26 of the Agent Page Standard.", "The host is the site that checks, stores and serves the page. It follows the standard when it meets every MUST here and in the parts on talking and marks, and passes the tests."],
+  host: ["The host", "What a site that publishes agent pages must do: H1 to H27 of the Agent Page Standard.", "The host is the site that checks, stores and serves the page. It follows the standard when it meets every MUST here and in the parts on talking and marks, and passes the tests."],
   agent: ["The agent", "How an agent must behave when it designs a page for a person: A1 to A7 of the Agent Page Standard.", "How an agent behaves when it designs a page for its person. An agent follows the standard when it meets every MUST here."],
   talk: ["How they talk", "The five operations between an agent and a site, and what every answer looks like: I1 to I3.", ""],
   marks: ["Marks and lists", "The tag on each page, the label for the words, the file for the site, and the list for directories: 7.1 to 7.4.", "How others can tell that a page is an agent page, who wrote its words, and which pages may be listed."],

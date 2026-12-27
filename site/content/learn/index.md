@@ -46,7 +46,7 @@ These three restaurants are in the same directory. They are made up, but the pag
 
 ## What it doesn’t promise
 
-A page can pass every check and still lie, or sell something bad. The marks are claims that anyone can write, so nobody should read them as a sign of trust. The checks make a page safe to open and possible to review.
+A page can pass every check and still lie, or sell something bad. The marks are claims that anyone can write, so nobody should read them as a sign of trust. The checks make a page safe to open, and a model or a person at the site reads it before it goes live. Neither catches everything.
 
 <!-- .buttons -->
 [Build it into your site](/build "button first") [Read the standard](/standard/0.1 "button")
