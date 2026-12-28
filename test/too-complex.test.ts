@@ -652,3 +652,21 @@ it("says which rule hides several protected parts at once", async () => {
   expect(new Set(codes(errors))).toEqual(new Set(["protected-slot-hidden"]));
   expect(errors[0]!.message).toContain("display: none in line 1");
 });
+
+describe("colours at the edge of what can be read", () => {
+  const box = (css: string) => checkPage(spec(), { html: `<h1>Hi</h1><div class="s">${SLOT}</div>`, css }, options);
+
+  it.each(["lch(100 0 1e999)", "oklch(1 0 -1e999)", "color(srgb 1e999 1e999 1e999)", "hsl(1e999 0% 100%)"])("reads a number that is too large as browsers do: %s", async (white) => {
+    expect(codes((await box(`.s{background:#fff;color:${white}}`)).errors)).toContain("protected-slot-hidden");
+    expect((await box(`h1{background:#fff;color:${white}}`)).ok).toBeTypeOf("boolean");
+  });
+
+  it("does not take many variables next to each other for variables in each other", async () => {
+    const link = (stops: number) =>
+      checkPage(spec(), {
+        html: `<div class="p"><a class="l" href="https://a.dev">Go now</a></div>${SLOT}`,
+        css: `.p{background:#fff;color:#111}.l{--c:#024;color:#fff;background-image:linear-gradient(${Array(stops).fill("var(--c)").join()})}`,
+      }, options);
+    expect(codes((await link(12)).errors)).toEqual([]);
+  });
+});

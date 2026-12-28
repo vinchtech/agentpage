@@ -272,7 +272,7 @@ function pageReader<TContext>(
       const own = used.size > 0 && (setsVariable(looks[e]!) || setsVariable(unsure[e]!));
       scope.push(own || parent < 0 ? e : scope[parent]!);
     });
-    /** Null when a variable has no value here. `links` is how many of them lead to it. */
+    /** Null when a variable has no value here. `links` is how many of them lead to it, one after the other. */
     type Filling = { text: string; links: number } | null;
     const filled = new Map<number, Map<string, Filling>>();
     /** var() filled in; null when a variable has no value here. The host may set it, so its fallback says nothing. */
@@ -293,7 +293,7 @@ function pageReader<TContext>(
     const filledAt = (e: number, written: string): Filling => {
       let text = written;
       let links = -1;
-      for (let nth = 1; ; nth++) {
+      for (;;) {
         work.spend(3 * toRead(text));
         const m = /var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/.exec(text);
         if (!m) return { text, links };
@@ -308,7 +308,7 @@ function pageReader<TContext>(
         if (value === null) return null;
         if (text.length + value.text.length > longestFor("--")) throw new TooLong(m[1]!);
         text = text.slice(0, m.index) + value.text.trim() + text.slice(m.index + m[0].length);
-        links = Math.max(links, nth - 1, nth + value.links);
+        links = Math.max(links, 1 + value.links);
       }
     };
     const text = (e: number, prop: Filled): string | null | undefined => {

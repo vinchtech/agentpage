@@ -37,7 +37,12 @@ const NAMES: ReadonlyMap<string, string> = new Map(
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 /** A number or percentage; `whole` is what 100% stands for. */
-const amount = (s: string | undefined, whole: number): number => (s === undefined || s === "none" ? 0 : s.endsWith("%") ? (Number.parseFloat(s) / 100) * whole : Number.parseFloat(s));
+const amount = (s: string | undefined, whole: number): number => {
+  if (s === undefined || s === "none") return 0;
+  // Browsers hold on to the largest number they have. Infinity would make the colour one that is not a number.
+  const n = Math.min(1e6, Math.max(-1e6, Number.parseFloat(s)));
+  return s.endsWith("%") ? (n / 100) * whole : n;
+};
 const degrees = (s: string | undefined): number => {
   const n = amount(s, 360);
   return s?.endsWith("turn") ? n * 360 : s?.endsWith("grad") ? n * 0.9 : s?.endsWith("rad") ? (n * 180) / Math.PI : n;
