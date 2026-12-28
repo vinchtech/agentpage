@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderPage } from "../src/render/index.js";
-import { filterColour } from "../src/sanitize/filter.js";
+import { filterColours } from "../src/sanitize/filter.js";
 import { parseColour, toHex } from "../src/sanitize/colours.js";
+import { Work } from "../src/sanitize/work.js";
 import { definePageSpec } from "../src/spec/index.js";
 
 const BASE = ".ap-page{background:#fff;color:#1a1a1a}";
@@ -100,6 +101,7 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a protected part hidden by
 });
 
 it("knows a filter on an unknown colour only when nothing is left of it", () => {
+  const filterColour = filterColours(new Work());
   expect(toHex(filterColour("brightness(0)", null)!)).toBe("#000000");
   expect(toHex(filterColour("contrast(0)", null)!)).toBe("#808080");
   expect(toHex(filterColour("brightness(0) invert(1)", null)!)).toBe("#ffffff");

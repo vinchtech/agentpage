@@ -78,7 +78,8 @@ function mixed(text: string, inside: number): Colour | null {
   if (parts.length !== 2 || !SPACES.has(space) || /\bnone\b/.test(text)) return null;
   const read = parts.map((part) => {
     const share = /^(\d*\.?\d+)%\s*|\s*(?<=[\s)])(\d*\.?\d+)%$/.exec(part);
-    return { colour: parseColour(share ? part.replace(share[0], "") : part, inside + 1), share: share ? Number(share[1] ?? share[2]) / 100 : undefined };
+    // Cut out where it stands: a colour that is mixed itself can have the same share in it.
+    return { colour: parseColour(share ? part.slice(0, share.index) + part.slice(share.index + share[0].length) : part, inside + 1), share: share ? Number(share[1] ?? share[2]) / 100 : undefined };
   });
   const [a, b] = read as [(typeof read)[0], (typeof read)[0]];
   const first = a.share ?? 1 - (b.share ?? 0.5);
@@ -89,13 +90,16 @@ function mixed(text: string, inside: number): Colour | null {
   return { r: v[0], g: v[1], b: v[2], a: alpha * Math.min(1, sum) };
 }
 
+/** How deep color-mix() can stand in color-mix(). */
+const MOST_MIXES = 32;
+
 /** The colour this text is, or null for one that cannot be worked out here, such as currentcolor or one from calc(). */
 export function parseColour(text: string, inside = 0): Colour | null {
   const value = text.trim().toLowerCase();
   if (value === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
   const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(value)?.[1] ?? NAMES.get(value);
   if (hex) return fromHex(hex);
-  if (inside < 8 && value.startsWith("color-mix(") && value.endsWith(")")) return mixed(value.slice(10, -1), inside);
+  if (inside < MOST_MIXES && value.startsWith("color-mix(") && value.endsWith(")")) return mixed(value.slice(10, -1), inside);
   const call = /^(rgba?|hsla?|hwb|oklch|oklab|lch|lab|color)\(([^()]*)\)$/.exec(value);
   if (!call) return null;
   let [, name, inner] = call as unknown as [string, string, string];

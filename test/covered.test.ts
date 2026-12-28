@@ -37,6 +37,7 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a layer over a protected p
     ["with a size from a variable", PAY + O, ".o{--all:100%;position:absolute;top:0;left:0;width:var(--all);height:var(--all);z-index:2}"],
     ["in the same grid cell", `<div class="g">${PAY}${O}</div>`, ".g{display:grid}.g>*{grid-area:1/1}.o{z-index:2;background:red}"],
     ["in the same row and column", `<div class="g">${PAY}${O}</div>`, ".g{display:grid}.g>*{grid-row:1;grid-column:1}.o{z-index:2;background:red}"],
+    ["in the same grid cell, both in boxes that are not drawn", `<div class="g"><div class="n"><div class="n">${PAY}</div></div><div class="n"><div class="n">${O}</div></div></div>`, ".g{display:grid}.n{display:contents}.pay-button,.o{grid-area:1/1}.o{z-index:2;background:red}"],
     ["a slot lifted less than the layer", `<div class="s">${PAY}</div>${O}`, ".s{position:relative;z-index:2}.o{position:absolute;inset:0;z-index:3}"],
     ["a high slot in a low container", `<div class="c"><div class="s">${PAY}</div></div>${O}`, ".c{position:relative;z-index:1}.s{position:relative;z-index:99}.o{position:absolute;inset:0;z-index:2}"],
     ["a high slot in a section that moves", `<div class="c"><div class="s">${PAY}</div></div>${O}`, "@keyframes k{from{transform:scale(.9)}}.c{animation:k 1s}.s{position:relative;z-index:99}.o{position:absolute;inset:0;z-index:2}"],
@@ -69,6 +70,7 @@ describe.each(["shadow-dom", "scoped-css"] as const)("a layer over a protected p
   });
 
   it.each([
+    ["in another grid cell, both in boxes that are not drawn", `<div class="g"><div class="n"><div class="n">${PAY}</div></div><div class="n"><div class="n">${O}</div></div></div>`, ".g{display:grid}.n{display:contents}.pay-button{grid-area:1/1}.o{grid-area:2/1;z-index:2;background:red}"],
     ["that is not lifted", PAY + O, ".o{position:absolute;inset:0;background:red}"],
     ["behind the content", O + PAY, ".o{position:absolute;inset:0;z-index:-1;background:red}"],
     ["under a slot lifted by its own class", O + PAY, ".o{position:absolute;inset:0;z-index:2}.pay-button{z-index:3}"],

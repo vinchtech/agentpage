@@ -7,6 +7,7 @@ import { Lexer } from "css-tree/lexer";
 import type { CssNode, CssNodePlain } from "css-tree";
 import { lightDark, parseColour } from "./colours.js";
 import type { StyleValue } from "./hidden.js";
+import { KEPT, toKeep, TooMuchWork, toRead, type Work } from "./work.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
 
@@ -142,8 +143,45 @@ const GRAMMAR: Record<string, string> = {
 };
 const properties = Object.fromEntries(Object.entries(GRAMMAR).flatMap(([names, syntax]) => names.split(" ").map((name) => [name, syntax])));
 const grammar = new Lexer({ generic: true, types: TYPES, properties });
-/** A longer value is not looked into. */
-const LONGEST = 2_000;
+/** A longer value counts as one that some browsers drop. */
+export const LONGEST = 2_000;
+/** Deeper in brackets nobody knows what a browser makes of a value, so the page is refused. */
+const DEEPEST = 200;
+
+/**
+ * How long a value can be, in characters, as it is written and with its variables filled in. Every value that the checks
+ * on a whole page read goes past this first, so no list or number of words in one is longer than half of it. A size grows
+ * fast when its variables are made of others, as in a type scale with a grid on top. A shape needs a long one. So does a
+ * list of transitions or animations when a spring, a linear() with a point for each percent, stands in it for every
+ * property. A variable can hold any of those. A picture of 16 by 16 pixels in one background, each a gradient, needs the
+ * longest. Shadows have no limit here, because no check reads one: they only ask whether there is one.
+ */
+const [USUAL, LONG_ONES, DRAWINGS, PICTURES] = [1_000, 4_000, 16_000, 24_000];
+/** Sizes and distances. */
+const LENGTHS = /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:margin|padding|inset)(?:-.+)?|top|right|bottom|left|(?:border|outline)(?:-.+)?-width|font-size|line-height|letter-spacing|word-spacing|text-indent|flex|flex-basis|translate|transform-origin|perspective)$/;
+const LONGER = new Map([
+  ..."filter backdrop-filter -webkit-backdrop-filter transform font grid grid-template grid-template-rows grid-template-columns grid-auto-rows".split(" ").map((prop) => [prop, LONG_ONES] as const),
+  ...["background", "background-image"].map((prop) => [prop, PICTURES] as const),
+  ..."clip-path mask mask-image -webkit-mask -webkit-mask-image animation animation-name animation-duration animation-delay animation-direction animation-iteration-count animation-fill-mode animation-play-state animation-timeline transition transition-duration transition-delay".split(" ").map((prop) => [prop, DRAWINGS] as const),
+  ...["box-shadow", "text-shadow"].map((prop) => [prop, Number.POSITIVE_INFINITY] as const),
+]);
+export const longestFor = (property: string): number => (property.startsWith("--") ? DRAWINGS : (LONGER.get(property) ?? (LENGTHS.test(property) ? LONG_ONES : USUAL)));
+
+/** A value that is longer than that once its variables are filled in. The check stops, and says which property it is. */
+export class TooLong extends TooMuchWork {
+  constructor(readonly property: string) {
+    super();
+  }
+}
+/** How deep the brackets in a colour can stand in each other. */
+const DEEPEST_COLOUR = 32;
+/** Whether a colour is longer, or deeper in brackets, than what is read here. Nobody writes one like that for a reason. */
+export function isTooMuchToRead(text = ""): boolean {
+  if (text.length > LONGEST) return true;
+  let depth = 0;
+  for (const c of text) if ((depth += c === "(" ? 1 : c === ")" ? -1 : 0) > DEEPEST_COLOUR) return true;
+  return false;
+}
 /** Functions that some browsers in use still drop. */
 const RECENT = /(?:^|[^\w-])(?:abs|sign)\(/i;
 
@@ -196,6 +234,9 @@ export interface Declarations {
   recent: Map<string, StyleValue>;
 }
 
+/** A picture can be written out in its address. No check looks into that, so it takes no part in how long a value is. */
+const withoutData = (text: string): string => (text.length <= LONGEST ? text : text.replace(/url\((?:"[^"]*"|'[^']*'|[^"')]*)\)/gi, (address) => (address.length > 100 ? 'url("data")' : address)));
+
 /** What these declarations set together. A later one for the same property wins, when browsers take it. */
 export function declarations(written: readonly PlainNode[], wanted: ReadonlySet<string>): Declarations {
   const out: Declarations = { known: new Map(), recent: new Map() };
@@ -203,8 +244,10 @@ export function declarations(written: readonly PlainNode[], wanted: ReadonlySet<
     const name = String(d.property ?? "");
     const prop = name.startsWith("--") ? name : name.toLowerCase();
     if (d.type !== "Declaration" || !(wanted.has(prop) || prop.startsWith("--"))) continue;
-    const value: StyleValue = { ...styleValue(listChildren(d.value as PlainNode | undefined)), text: valueText(d.value as PlainNode) };
-    const sure = isKnown(prop, value.text!) !== false;
+    const whole = valueText(d.value as PlainNode);
+    const value: StyleValue = { ...styleValue(listChildren(d.value as PlainNode | undefined)), text: withoutData(whole) };
+    if (value.text!.length > longestFor(prop)) value.line = (d.loc as { start?: { line?: number } } | null | undefined)?.start?.line ?? 1;
+    const sure = isKnown(prop, whole) !== false;
     const set = (p: string, v: StyleValue) => {
       out.recent.delete(p);
       if (sure) out.known.delete(p);
@@ -284,13 +327,16 @@ function perUnit(unit: string, { font, whole, box, ...screen }: Scale): number {
 export function measure(text: string, scale: Scale): number | null {
   const tokens = [...text.matchAll(/([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?|([a-z-]*)\(|[a-z-]{2,}|[^\s]/gi)];
   let i = 0;
+  let depth = 0;
   const sign = (...signs: string[]) => { const t = tokens[i]?.[0]; return t !== undefined && signs.includes(t) ? tokens[i++]![0] : null; };
   const one = (): number => {
     const t = tokens[i++];
     if (t?.[1] !== undefined) return Number(t[1]) * perUnit((t[2] ?? "").toLowerCase(), scale);
     if (t?.[3] === undefined) return Number.NaN;
     const n: number[] = [];
+    if (++depth > DEEPEST) throw new TooMuchWork();
     do n.push(sum()); while (sign(","));
+    depth--;
     sign(")");
     return MATH[t[3].toLowerCase()]?.(n) ?? Number.NaN;
   };
@@ -308,22 +354,119 @@ export function measure(text: string, scale: Scale): number | null {
   return i < tokens.length || !Number.isFinite(n) ? null : n;
 }
 
+/** What an answer about a text takes to keep. The texts in it are pieces of the one that was read, or short. */
+const sizeOfAnswer = (answer: unknown): number =>
+  Array.isArray(answer) ? KEPT.object + answer.length * (KEPT.item + 4) : answer instanceof Set || answer instanceof Map ? KEPT.map + answer.size * (KEPT.inMap + 4) : typeof answer === "object" && answer !== null ? 2 * KEPT.object : typeof answer === "string" ? toKeep(answer) : 0;
+/** Shorter texts are read again faster than they are looked up. */
+const SHORT = 40;
+/**
+ * Reads the values of one page. The same value is on many elements and in many situations, so whatever a check wants to
+ * know about one is worked out once, and that counts for as long as the value is. No check looks through a value itself
+ * for each element, each pair of elements or each situation.
+ */
+export class Reader {
+  private readonly lists = new Map<string, readonly string[]>();
+  private readonly numbers = new Map<string, Map<string, number | null>>();
+  /** Per question what the answer was, by the text or by the value that it is about. */
+  private readonly texts = new Map<unknown, Map<string, unknown>>();
+  private readonly values = new Map<unknown, WeakMap<StyleValue, unknown>>();
+
+  constructor(private readonly work: Work) {}
+
+  /** `question` names what `look` works out: a word, or the object that it looks things up in. `cost` is for each stretch that `toRead` counts. */
+  text<T>(question: unknown, text: string, look: (text: string) => T, cost = 3): T {
+    const known = this.texts.get(question) ?? this.texts.set(question, new Map()).get(question)!;
+    // One that was put together again is compared with the one before.
+    this.work.spend(0.05 + text.length / 2_000);
+    if (!known.has(text)) {
+      this.work.spend(cost * toRead(text));
+      const answer = look(text);
+      this.work.keepForAll(toKeep(text) + KEPT.inMap + sizeOfAnswer(answer));
+      known.set(text, answer);
+    }
+    return known.get(text) as T;
+  }
+
+  /** The same about the numbers and words of a value. */
+  value<T>(question: unknown, value: StyleValue, look: (value: StyleValue) => T): T {
+    const known = this.values.get(question) ?? this.values.set(question, new WeakMap()).get(question)!;
+    if (!known.has(value)) {
+      this.work.spend((1 + value.words.length + value.numbers.length) / 5);
+      const answer = look(value);
+      this.work.keepForAll(KEPT.inMap + sizeOfAnswer(answer));
+      known.set(value, answer);
+    }
+    return known.get(value) as T;
+  }
+
+  /** A long text as a short one that stands for it, to put in the name of something that is kept. */
+  mark(text: string | undefined): string | undefined {
+    return text === undefined || text.length <= SHORT ? text : `#${this.text("mark", text, () => ++this.marks, 0.1)}#`;
+  }
+  private marks = 0;
+
+  lower(text: string): string {
+    return text.length <= SHORT ? text.toLowerCase() : this.text("lower", text, (t) => t.toLowerCase(), 1);
+  }
+
+  pieces(text: string): readonly string[] {
+    if (text.length <= SHORT) {
+      this.work.spend(text.length / 20);
+      return pieces(text);
+    }
+    this.work.spend(0.05 + text.length / 2_000);
+    let out = this.lists.get(text);
+    if (!out) {
+      this.work.spend(2 * toRead(text));
+      out = pieces(text);
+      this.work.keepForAll(toKeep(text) + KEPT.inMap + sizeOfAnswer(out));
+      this.lists.set(text, out);
+    }
+    return out;
+  }
+
+  measure(text: string, scale: Scale): number | null {
+    if (text.length <= SHORT) {
+      this.work.spend(0.3 + text.length / 10);
+      return measure(text, scale);
+    }
+    this.work.spend(0.3 + text.length / 2_000);
+    const known = this.numbers.get(text) ?? this.numbers.set(text, new Map()).get(text)!;
+    const key = `${scale.font} ${scale.width} ${scale.height} ${scale.whole} ${scale.box?.width} ${scale.box?.height}`;
+    let out = known.get(key);
+    if (out === undefined) {
+      this.work.spend(3 * toRead(text));
+      this.work.keepForAll(toKeep(key) + KEPT.inMap + (known.size ? 0 : KEPT.map + toKeep(text)));
+      known.set(key, (out = measure(text, scale)));
+    }
+    return out;
+  }
+}
+
+const readers = new WeakMap<Work, Reader>();
+/** The checks of one page count their work together, and share what they read. */
+export const readerFor = (work: Work): Reader => readers.get(work) ?? readers.set(work, new Reader(work)).get(work)!;
+
 /** The text with its variables filled in; null when one of them has no value, and then the declaration does not count. */
-export function filledIn(text: string, valueOf: (name: string) => string | null): string | null {
+export function filledIn(property: string, text: string, valueOf: (name: string) => string | null, work: Work): string | null {
+  work.spend(toRead(text) / 2);
   let out = "";
   let from = 0;
   for (let at = text.search(/var\(/i); at >= 0; ) {
     let end = at + 4;
     for (let depth = 1; depth > 0 && end < text.length; end++) depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
     const [, name, fallback] = /^\s*(--[\w-]+)\s*(?:,([\s\S]*))?$/.exec(text.slice(at + 4, end - 1)) ?? [];
-    const value = (name ? valueOf(name) : null) ?? (fallback === undefined ? null : filledIn(fallback, valueOf));
+    const value = (name ? valueOf(name) : null) ?? (fallback === undefined ? null : filledIn(property, fallback, valueOf, work));
     if (value === null) return null;
+    // Variables in variables can grow without end. Browsers stop as well, but later.
+    if (out.length + at - from + value.length > longestFor(property)) throw new TooLong(property);
+    work.spend(toRead(value) / 2);
     out += `${text.slice(from, at)} ${value} `;
     from = end;
-    // Variables in variables can grow without end. Browsers stop as well.
-    if (out.length > LONGEST) return null;
     const next = text.slice(end).search(/var\(/i);
     at = next < 0 ? -1 : end + next;
   }
-  return (out + text.slice(from)).trim();
+  const whole = (out + text.slice(from)).trim();
+  if (whole.length > longestFor(property)) throw new TooLong(property);
+  return whole;
 }

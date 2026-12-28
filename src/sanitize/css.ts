@@ -1547,10 +1547,14 @@ function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOut
       const name = String(node.name ?? "").toLowerCase();
       if (name === "keyframes") {
         const name = String(listChildren(node.prelude as PlainNode)[0]?.name ?? "");
-        const frames = listChildren(block).map((frame) => ({
-          last: listChildren(frame.prelude as PlainNode).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
-          declarations: declarations(listChildren(frame.block as PlainNode | undefined), OUTLINE_PROPERTIES).known,
-        }));
+        const frames = listChildren(block).map((frame) => {
+          const { known, recent } = declarations(listChildren(frame.block as PlainNode | undefined), OUTLINE_PROPERTIES);
+          return {
+            last: listChildren(frame.prelude as PlainNode).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
+            declarations: known,
+            ...(recent.size ? { unsure: new Map([...known, ...recent]) } : {}),
+          };
+        });
         out.keyframes.set(name, new Set(frames.flatMap((f) => [...f.declarations.keys()])));
         out.frames.set(name, frames);
         continue;

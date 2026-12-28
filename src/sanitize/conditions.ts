@@ -5,6 +5,7 @@
 // situation that makes a difference, so a rule that seems to show a part again in one that nobody is in counts for nothing.
 import type { CssNodePlain } from "css-tree";
 import { ABSOLUTE_UNITS, isKnown, valueText } from "./values.js";
+import { KEPT, toKeep, Work } from "./work.js";
 
 type PlainNode = CssNodePlain & Record<string, unknown>;
 
@@ -56,14 +57,30 @@ function given(c: Condition, answer: (q: Question) => Answer | undefined): Condi
   if ("not" in c) return not(given(c.not, answer));
   return "all" in c ? all(...c.all.map((x) => given(x, answer))) : any(...c.any.map((x) => given(x, answer)));
 }
-/** What is left of a condition while nobody does anything to the page. */
-export const atRest = (c: Condition): Condition => given(c, (q) => q.now);
-
 export function questionsIn(c: Condition, into: Question[] = []): Question[] {
   if (typeof c === "boolean") return into;
   if ("about" in c) into.push(c);
-  else for (const x of "not" in c ? [c.not] : "all" in c ? c.all : c.any) questionsIn(x, into);
+  else for (const x of partsOf(c)) questionsIn(x, into);
   return into;
+}
+
+const partsOf = (c: Exclude<Condition, boolean | Question>): readonly Condition[] => ("not" in c ? [c.not] : "all" in c ? c.all : c.any);
+const sizes = new WeakMap<object, number>();
+/** How many questions and conditions there are in this one, also inside each other: what going through all of it costs. */
+export function sizeOf(c: Condition): number {
+  if (typeof c === "boolean" || "about" in c) return 1;
+  let size = sizes.get(c);
+  if (size === undefined) sizes.set(c, (size = partsOf(c).reduce((sum, x) => sum + sizeOf(x), 1)));
+  return size;
+}
+const counts = new WeakMap<object, number>();
+/** How many questionsIn() finds. */
+export function countQuestions(c: Condition): number {
+  if (typeof c === "boolean") return 0;
+  if ("about" in c) return 1;
+  let count = counts.get(c);
+  if (count === undefined) counts.set(c, (count = partsOf(c).reduce((sum, x) => sum + countQuestions(x), 0)));
+  return count;
 }
 
 /** Conditions as text, to see that two of them are the same. A question is the same when it is one object. */
@@ -79,8 +96,11 @@ export function idOf(c: Condition): string {
 /** What to look at as well as what the page asks about: a phone and a laptop. A box can be narrow and wide too. */
 const USUAL: Record<string, readonly number[]> = { width: [360, 1280], height: [640, 900], "aspect-ratio": [0.5, 1.6], resolution: [1, 2] };
 
-/** Every question in these conditions, with the answers that make a difference to them. How wide the screen is comes first. */
-export function answersTo(conditions: Iterable<Condition>): Map<string, Choice> {
+/**
+ * Every question in these conditions, with the answers that make a difference to them. How wide the screen is comes first.
+ * `alone`: of the sizes that make the same rules hold, which one stands for all of them, where the size itself says nothing more.
+ */
+export function answersTo(conditions: Iterable<Condition>, alone: (about: string) => "smallest" | "largest" | undefined = () => undefined): Map<string, Choice> {
   const asked = new Map<string, Set<Question>>([["width", new Set()]]);
   for (const c of conditions) for (const q of questionsIn(c)) asked.set(q.about, (asked.get(q.about) ?? new Set()).add(q));
   return new Map([...asked].map(([about, questions]) => {
@@ -90,26 +110,137 @@ export function answersTo(conditions: Iterable<Condition>): Map<string, Choice> 
     // Answers that make the same rules hold are one situation. Of sizes, the smallest and the largest still differ.
     const alike = new Map<string, Answer[]>();
     const kind = (a: Answer) => [...questions].map((q) => (q.yes(a) ? 1 : 0)).join("");
-    for (const a of answers) alike.set(kind(a), [...(alike.get(kind(a)) ?? []), a]);
-    const kept = [...alike.values()].flatMap((g) => (typeof g[0] === "number" && g.length > 1 ? [g[0], g[g.length - 1]!] : [g[0]!]));
+    for (const a of answers) {
+      const key = kind(a);
+      (alike.get(key) ?? alike.set(key, []).get(key)!).push(a);
+    }
+    const one = alone(about);
+    const kept = [...alike.values()].flatMap((g) => (typeof g[0] !== "number" || g.length === 1 || one === "smallest" ? [g[0]!] : one === "largest" ? [g.at(-1)!] : [g[0], g.at(-1)!]));
     const now = [...questions].find((q) => q.now !== undefined)?.now;
     return [about, { answers: kept, ...(now === undefined ? {} : { now: alike.get(kind(now))![0]! }) }] as const;
   }));
 }
 
+/** How many steps `answersTo` takes: every answer is tried on every question about the same thing. */
+export function toAnswer(conditions: Iterable<Condition>): number {
+  const asked = new Map<string, { questions: number; answers: number }>();
+  const seen = new Set<Question>();
+  let steps = 1;
+  for (const c of conditions) {
+    for (const q of questionsIn(c)) {
+      steps += 0.1;
+      if (seen.has(q)) continue;
+      seen.add(q);
+      const sum = asked.get(q.about) ?? { questions: 0, answers: 0 };
+      asked.set(q.about, { questions: sum.questions + 1, answers: sum.answers + q.answers.length });
+    }
+  }
+  for (const { questions, answers } of asked.values()) steps += (questions * answers) / 25;
+  return steps;
+}
+
 /** The widths to look at for something that has to hold: a phone's and a laptop's where it can, and where it starts and ends. */
 export const widthsWith = (c: Condition): number[] => answersTo([c]).get("width")!.answers.map(Number).filter((width) => given(c, (q) => (q.about === "width" ? width : undefined)) !== false);
 
-/** A situation with every answer to one more question. A box is not wider than the screen it is on. */
-export const answered = (s: Situation, about: string, answers: readonly Answer[]): Situation[] =>
-  answers.filter((a, i) => i === 0 || !about.endsWith(" width") || Number(a) <= Number(s.get("width"))).map((a) => new Map([...s, [about, a]]));
+/** The answers to one more question that can go with a situation. A box is not wider than the screen it is on. */
+const possible = (s: Situation, about: string, answers: readonly Answer[]): readonly Answer[] =>
+  about.endsWith(" width") ? answers.filter((a, i) => i === 0 || Number(a) <= Number(s.get("width"))) : answers;
 
-/** The questions of a condition under another name, for a box that is measured instead of the screen. */
-export function renamed(c: Condition, name: (about: string) => string): Condition {
+/** A situation with every answer to one more question. */
+export const answered = (s: Situation, about: string, answers: readonly Answer[]): Situation[] => possible(s, about, answers).map((a) => new Map([...s, [about, a]]));
+
+/** How many situations these questions make of one. Look at it before making them: the numbers multiply. */
+export const countAnswered = (s: Situation, asked: Iterable<readonly [about: string, choice: Choice]>): number => {
+  let count = 1;
+  for (const [about, { answers }] of asked) count *= possible(s, about, answers).length;
+  return count;
+};
+
+/**
+ * Goes through every combination of answers to these questions, the last question first, without keeping them. `now` is
+ * called with each new answer, and says which question that is about. `s` changes while this goes on.
+ */
+export function eachSituation(asked: readonly (readonly [about: string, choice: Choice])[], now: (s: Situation, question: number) => void, done: () => void): void {
+  const s = new Map<string, Answer>();
+  const go = (i: number): void => {
+    if (i === asked.length) return done();
+    const [about, { answers }] = asked[i]!;
+    for (const a of possible(s, about, answers)) {
+      s.set(about, a);
+      now(s, i);
+      go(i + 1);
+    }
+  };
+  go(0);
+}
+
+function renamed(c: Condition, box: string): Condition {
   if (typeof c === "boolean") return c;
-  if ("about" in c) return { ...c, about: name(c.about) };
-  if ("not" in c) return { not: renamed(c.not, name) };
-  return "all" in c ? { all: c.all.map((x) => renamed(x, name)) } : { any: c.any.map((x) => renamed(x, name)) };
+  if ("about" in c) return { ...c, about: `${box} ${c.about}` };
+  if ("not" in c) return { not: renamed(c.not, box) };
+  return "all" in c ? { all: c.all.map((x) => renamed(x, box)) } : { any: c.any.map((x) => renamed(x, box)) };
+}
+
+/** The words of memory that a condition takes, with the names and numbers that go with it and without what is in it. */
+const CONDITION_KEPT = 40;
+/**
+ * Puts the conditions of one page together. A page has many elements that a selector finds in the same way, so the same
+ * conditions together are one object: it is made once, and takes the memory of one.
+ */
+export class Conditions {
+  private readonly made = new Map<string, Condition>();
+  private readonly numbers = new WeakMap<object, number>();
+  private last = 0;
+
+  constructor(private readonly work: Work) {}
+
+  private numberOf(c: Condition): number {
+    if (typeof c === "boolean") return c ? -1 : -2;
+    return this.numbers.get(c) ?? this.numbers.set(c, ++this.last).get(c)!;
+  }
+
+  /** `cost` is what making it takes, on top of what it takes to keep it, and `size` how many conditions there are in it. */
+  private once(key: string, cost: number, size: number, make: () => Condition): Condition {
+    let c = this.made.get(key);
+    if (c === undefined) {
+      this.work.spend(2 + key.length / 20 + cost);
+      this.work.keep(toKeep(key) + KEPT.inMap + CONDITION_KEPT + size * KEPT.object);
+      this.made.set(key, (c = make()));
+    }
+    return c;
+  }
+
+  private together(way: "&" | "|", list: readonly Condition[]): Condition {
+    const none = way === "&";
+    this.work.spend(list.length / 20);
+    if (list.includes(!none)) return !none;
+    const open = list.filter((c) => c !== none);
+    if (open.length < 2) return open[0] ?? none;
+    this.work.spend(0.1 + open.length / 10);
+    const width = open.reduce<number>((sum, c) => sum + (typeof c === "object" && (none ? "all" in c : "any" in c) ? partsOf(c as Exclude<Condition, boolean | Question>).length : 1), 0);
+    return this.once(`${way}${open.map((c) => this.numberOf(c)).join()}`, width / 3, width / 3, () => (none ? all(...open) : any(...open)));
+  }
+
+  /** As all() and any(). */
+  all(...list: readonly Condition[]): Condition {
+    return this.together("&", list);
+  }
+  any(...list: readonly Condition[]): Condition {
+    return this.together("|", list);
+  }
+  not(c: Condition): Condition {
+    return typeof c === "boolean" ? !c : this.once(`!${this.numberOf(c)}`, 0, 1, () => not(c));
+  }
+
+  /** What is left of a condition while nobody does anything to the page. */
+  atRest(c: Condition): Condition {
+    return typeof c === "boolean" ? c : this.once(`.${this.numberOf(c)}`, sizeOf(c) / 2, sizeOf(c) / 2, () => given(c, (q) => q.now));
+  }
+
+  /** The questions of a condition asked of a box instead of the screen. */
+  askedOf(box: string, c: Condition): Condition {
+    return typeof c === "boolean" ? c : this.once(`${this.numberOf(c)} ${box}`, sizeOf(c), 2 * sizeOf(c), () => renamed(c, box));
+  }
 }
 
 /** Whether a question is about the visitor's screen and what they set it to. */

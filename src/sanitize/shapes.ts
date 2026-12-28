@@ -1,12 +1,16 @@
 // What transforms and clips do to a box: where it goes, how small it gets and how much of it is left.
-import { inBrackets, listed, measure, pieces, type Scale } from "./values.js";
+import { inBrackets, listed, pieces, type Reader, type Scale } from "./values.js";
 
 /** Four rows of four numbers. A point is a column, so the matrix on the left works last. */
 export type Matrix = readonly number[];
 
 export const UNMOVED: Matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const rows = [0, 1, 2, 3];
-export const times = (a: Matrix, b: Matrix): Matrix => rows.flatMap((r) => rows.map((c) => rows.reduce((sum, i) => sum + a[r * 4 + i]! * b[i * 4 + c]!, 0)));
+export const times = (a: Matrix, b: Matrix): Matrix => {
+  const out: number[] = [];
+  for (let r = 0; r < 16; r += 4) for (let c = 0; c < 4; c++) out.push(0 + a[r]! * b[c]! + a[r + 1]! * b[4 + c]! + a[r + 2]! * b[8 + c]! + a[r + 3]! * b[12 + c]!);
+  return out;
+};
 
 const moved = (x: number, y: number, z = 0): Matrix => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 const sized = (x: number, y: number, z = 1): Matrix => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
@@ -21,14 +25,15 @@ function turned(x: number, y: number, z: number, degrees: number): Matrix {
   return [a * a * k + cos, a * b * k - c * sin, a * c * k + b * sin, 0, b * a * k + c * sin, b * b * k + cos, b * c * k - a * sin, 0, c * a * k - b * sin, c * b * k + a * sin, c * c * k + cos, 0, 0, 0, 0, 1];
 }
 
+const nameOf = (call: string): string => call.slice(0, call.indexOf("(")).toLowerCase();
+
 /** What the four properties together do to a box of this size, seen from its middle. */
-export function transformed(get: (prop: string) => string | undefined, width: number, height: number, scale: Scale): Matrix {
-  const number = (text: string | undefined, whole = 1) => (text === undefined ? null : measure(text, { ...scale, whole }));
+export function transformed(get: (prop: string) => string | undefined, width: number, height: number, scale: Scale, read: Reader): Matrix {
+  const number = (text: string | undefined, whole = 1) => (text === undefined ? null : read.measure(text, { ...scale, whole }));
   const across = (t: string | undefined) => number(t, width) ?? 0;
   const down = (t: string | undefined) => number(t, height) ?? 0;
   const step = (call: string): Matrix => {
-    const name = call.slice(0, call.indexOf("(")).toLowerCase();
-    const list = listed(inBrackets(call));
+    const { name, list } = read.text("call", call, (t) => ({ name: nameOf(t), list: listed(inBrackets(t)) }), 8);
     const n = (i: number, other = 0) => number(list[i]) ?? other;
     switch (name) {
       case "translate": case "translate3d": return moved(across(list[0]), down(list[1]), n(2));
@@ -55,22 +60,22 @@ export function transformed(get: (prop: string) => string | undefined, width: nu
     }
   };
   let all = UNMOVED;
-  const move = pieces(get("translate") ?? "");
+  const move = read.pieces(get("translate") ?? "");
   all = times(all, moved(across(move[0]), down(move[1]), number(move[2]) ?? 0));
-  const turn = pieces(get("rotate") ?? "");
+  const turn = read.pieces(get("rotate") ?? "");
   const angle = turn.find((t) => /[a-z]$|\)$/i.test(t) && number(t) !== null);
   if (angle) {
     const axis = ["x", "y", "z"].map((a) => (turn.some((t) => t.toLowerCase() === a) ? 1 : 0));
     const along = turn.filter((t) => t !== angle).map((t) => number(t) ?? Number.NaN);
     all = times(all, along.length === 3 && !along.some(Number.isNaN) ? turned(along[0]!, along[1]!, along[2]!, number(angle)!) : axis.some(Boolean) ? turned(axis[0]!, axis[1]!, axis[2]!, number(angle)!) : turned(0, 0, 1, number(angle)!));
   }
-  const size = pieces(get("scale") ?? "").map((t) => number(t));
+  const size = read.pieces(get("scale") ?? "").map((t) => number(t));
   if (typeof size[0] === "number") all = times(all, sized(size[0], size[1] ?? size[0], size[2] ?? 1));
-  for (const call of pieces(get("transform") ?? "")) if (call.endsWith(")")) all = times(all, step(call));
+  for (const call of read.pieces(get("transform") ?? "")) if (call.endsWith(")")) all = times(all, step(call));
 
-  const origin = pieces(get("transform-origin") ?? "");
+  const origin = read.pieces(get("transform-origin") ?? "");
   if (origin.length === 0) return all;
-  const [x, y] = place(origin, width, height, scale);
+  const [x, y] = place(origin, width, height, scale, read);
   return times(times(moved(x - width / 2, y - height / 2), all), moved(width / 2 - x, height / 2 - y));
 }
 
@@ -87,10 +92,10 @@ export function seen(m: Matrix): { x: number; y: number; size: number; back: boo
 }
 
 /** A position such as `left 20px bottom`, `50% 10%` or `center`, from the top left corner. */
-function place(written: readonly string[], width: number, height: number, scale: Scale): [number, number] {
+function place(written: readonly string[], width: number, height: number, scale: Scale, read: Reader): [number, number] {
   const at: (number | undefined)[] = [undefined, undefined];
   const rest: string[] = [];
-  const length = (t: string, whole: number) => measure(t, { ...scale, whole }) ?? whole / 2;
+  const length = (t: string, whole: number) => read.measure(t, { ...scale, whole }) ?? whole / 2;
   written.forEach((t, i) => {
     const side = { left: [0, 0], right: [0, 1], top: [1, 0], bottom: [1, 1] }[t.toLowerCase()];
     if (!side) return void (written.length > 2 && /^(?:left|right|top|bottom)$/i.test(written[i - 1] ?? "") ? undefined : rest.push(t));
@@ -107,30 +112,30 @@ function place(written: readonly string[], width: number, height: number, scale:
 }
 
 /** How much of a box this clip-path leaves, from 0 to 1. What an SVG shape leaves is not known, so that counts as nothing. */
-export function shareLeft(clip: string, width: number, height: number, scale: Scale): number {
-  const shape = pieces(clip).find((t) => t.endsWith(")"));
+export function shareLeft(clip: string, width: number, height: number, scale: Scale, read: Reader): number {
+  const shape = read.pieces(clip).find((t) => t.endsWith(")"));
   if (!shape) return 1;
-  const name = shape.slice(0, shape.indexOf("(")).toLowerCase();
-  const inner = inBrackets(shape);
-  const x = (t: string | undefined) => (t === undefined ? 0 : (measure(t, { ...scale, whole: width }) ?? 0));
-  const y = (t: string | undefined) => (t === undefined ? 0 : (measure(t, { ...scale, whole: height }) ?? 0));
+  const { name, inner } = read.text("shape", shape, (t) => ({ name: nameOf(t), inner: inBrackets(t) }), 1);
+  const x = (t: string | undefined) => (t === undefined ? 0 : (read.measure(t, { ...scale, whole: width }) ?? 0));
+  const y = (t: string | undefined) => (t === undefined ? 0 : (read.measure(t, { ...scale, whole: height }) ?? 0));
   let holds: (px: number, py: number) => boolean;
   if (name === "inset") {
-    const [top = "0", right = top, bottom = top, left = right] = pieces(inner.split(/\bround\b/i)[0]!);
-    holds = (px, py) => px >= x(left) && px <= width - x(right) && py >= y(top) && py <= height - y(bottom);
+    const [top = "0", right = top, bottom = top, left = right] = read.pieces(read.text("before round", inner, (t) => t.split(/\bround\b/i)[0]!));
+    const [x0, x1, y0, y1] = [x(left), width - x(right), y(top), height - y(bottom)];
+    holds = (px, py) => px >= x0 && px <= x1 && py >= y0 && py <= y1;
   } else if (name === "circle" || name === "ellipse") {
-    const [sizes = "", at] = inner.split(/\bat\b/i);
-    const [cx, cy] = place(at ? pieces(at) : [], width, height, scale);
+    const [sizes = "", at] = read.text("around at", inner, (t) => t.split(/\bat\b/i));
+    const [cx, cy] = place(at ? read.pieces(at) : [], width, height, scale, read);
     const ends = { x: [Math.abs(cx), Math.abs(width - cx)], y: [Math.abs(cy), Math.abs(height - cy)] };
     const far = (t: string | undefined, whole: number, own: readonly number[]) =>
-      (/^farthest/i.test(t ?? "") ? Math.max(...own) : t === undefined || /^closest/i.test(t) ? Math.min(...own) : (measure(t, { ...scale, whole }) ?? 0));
-    const [first, second] = pieces(sizes);
+      (/^farthest/i.test(t ?? "") ? Math.max(...own) : t === undefined || /^closest/i.test(t) ? Math.min(...own) : (read.measure(t, { ...scale, whole }) ?? 0));
+    const [first, second] = read.pieces(sizes);
     const [rx, ry] = name === "circle"
       ? Array.from({ length: 2 }, () => far(first, Math.hypot(width, height) / Math.SQRT2, [...ends.x, ...ends.y]))
       : [far(first, width, ends.x), far(second, height, ends.y)];
     holds = (px, py) => rx! > 0 && ry! > 0 && ((px - cx) / rx!) ** 2 + ((py - cy) / ry!) ** 2 <= 1;
   } else if (name === "polygon") {
-    const points = listed(inner).filter((t) => !/^(?:nonzero|evenodd)$/i.test(t)).map((t) => pieces(t)).map(([a, b]) => [x(a), y(b)] as const);
+    const points = read.text("points", inner, (t) => listed(t).filter((point) => !/^(?:nonzero|evenodd)$/i.test(point)).map(pieces), 16).map(([a, b]) => [x(a), y(b)] as const);
     holds = (px, py) => {
       let inside = false;
       for (let i = 0, j = points.length - 1; i < points.length; j = i++) {

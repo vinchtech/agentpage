@@ -2,6 +2,29 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## 0.15.1, not released yet
+
+### Better
+
+- **The check on a whole page has a limit on its work and on what it keeps.** All checks that look at the page as a whole share it: on hidden parts, on what lies over them, on contrast and on text that visitors don't see. A page that goes over it is refused with `page-too-complex`, which says what to simplify. Rules, elements, `@media`, attributes such as `[data-open]`, variables, long values, long lists in a selector, protected parts and what your site draws in slots all count. A colour that is too deep to read counts as too complex. What the checks keep in memory for a page, such as which rules hold for which element, has a limit of its own with the same answer. Your own CSS mostly doesn't count as work, but what is kept for it does. Most pages use a small part of both, also drawings with a rule for each of hundreds of parts. What uses most are states around protected parts: several switches together with several rules such as `[data-open]` that move, show or hide things. Naming the element helps: `.plan[data-open]` instead of `[data-open]`. Pages that are already live keep rendering.
+- **A value has a longest length,** counted with its variables filled in: 1,000 characters, 4,000 for sizes and distances and for lists of filters, transforms, fonts and grid tracks, 16,000 for masks, `clip-path`, custom properties and lists of animations and transitions, which are long when each property moves with a spring, and 24,000 for backgrounds, so that a drawing of 16 by 16 pixels fits in one. A list of shadows can be longer in `box-shadow` and `text-shadow` themselves, not in a custom property. A longer one that these checks would read is refused with `css-value-too-long`, which names the property and its line. Short CSS can get there too, when its variables are made of other variables. The data of a picture in a `url()` doesn't count, your own CSS only has this limit for variables that are filled in, and pages that are already live keep rendering.
+- **Each value is read once,** also when many elements have it: the check on what lies over a protected part, on faded parts and on hidden text asks one reader, which keeps the answer.
+- **A rule that hides several protected parts at once is named.** With `[data-tab-panel][hidden] { display: none }` around several of them the check gave up with `protected-slot-conditions`. Now it says which rule hides them.
+- **A value in `@keyframes` that some browsers may drop,** or that is too long to tell, now counts when it hides a protected part. It used to be left out.
+- **These checks do less work.** They only compare a selector with the elements that have its last name or its place, as in `:nth-child(3)`, and use what they found for one selector for others that start the same. What lies over a protected part is worked out from the conditions that matter to that part and that layer, not from all on the page, and a condition that only sets a colour, an animation that is `none` or another thing that says nothing about whether a part shows no longer counts. They read each variable, colour, container and list of grid columns once instead of for every element, and match a list in `:is()`, `:where()` or `:not()` once for all rules that have it. Elements that look the same are worked out together, and so are screens and states on which the same declarations win, or that come to the same for everything inside. A rule such as `[data-open] { opacity: 1; transform: none }`, a filter on many elements and a grid of cards that are the same cost little. Of all heights of the screen and sizes of a container on which the same rules hold they look at one, unless the page has lengths such as `vh` or `cqw`. A page with many breakpoints and states is checked faster.
+- **Fewer pages are refused with `protected-slot-conditions`.** On some pages it was too much to tell whether a protected part always shows. Many of those can now be checked completely, and are accepted when it does.
+- **Combinations of conditions are counted before they are made.** A page with very many of them gets `protected-slot-conditions` at once.
+- **"On some screens" instead of "in some situations"** in more cases of `protected-slot-covered`: the message only looks at what makes a difference.
+- **Themes that only change colours cost little.** Which colour a variable gets makes no difference to whether a part shows, and that now holds for every way to write one, such as `hsl()`, `oklch()`, `color-mix()` and names. It used to hold for hex only.
+- **A scale of `color-mix()` colours is read,** up to 32 deep instead of 8, where each step is mixed from the one before. From two deep on a background like that was not judged at all, when it was in a variable: text on it that can't be read, also in a protected part, now gives an error. A readable link on a step that was too deep to read is no longer refused.
+- **Variables that use each other in a circle have no value,** as in browsers.
+
+### When you update
+
+- Both limits are fixed. They don't grow when you raise `html.maxElements` or `css.maxBytes` in your spec.
+- `page-too-complex` and `css-value-too-long` are errors, so `ok` is false. They mean that the checks on the whole page were not finished. Do you pick the errors you act on by their code? Add these two.
+- Do you have translations of your own? Add `page-too-complex` and `css-value-too-long`.
+
 ## 0.15.0, 27 December 2026
 
 ### New

@@ -43,7 +43,7 @@ It reads the HTML as a browser nests it. A protected part has to show in every s
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
 - text whose size, place or opacity comes from `var()`, and text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
 
-A page on which too much depends on states and screen sizes to tell is refused, with what to use less of.
+A page on which too much depends on states and screen sizes to tell is refused, with what to use less of. So is a page that takes too much work to check, such as one with too many CSS rules for too many elements, or with too many combinations of `@media` conditions and attributes such as `[data-open]` (`page-too-complex`), or with a value that is too long to read (`css-value-too-long`): then these checks were not finished.
 
 ### What the browser can't see
 
