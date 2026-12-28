@@ -2,7 +2,14 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
-## 0.15.1, not released yet
+## 0.15.1, 29 December 2026
+
+**Do pages on your site come from people or agents you don't know? Update soon.** A small page could keep the checks busy for minutes or use up the memory, and a colour with a very large number in it could hide a protected part or make `checkPage()` throw.
+
+### Fixed
+
+- **A colour with a very large number is read as browsers read it.** One such as `lch(100 0 1e999)` was not read at all, so a protected part in the colour of its background passed, and `hsl(1e999 1% 1%)` made `checkPage()` throw.
+- **A gradient with ten or more variables next to each other counts.** A readable link on one was refused with `contrast-unreadable`.
 
 ### Better
 
