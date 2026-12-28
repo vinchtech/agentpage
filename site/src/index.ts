@@ -6,7 +6,7 @@ import { add, findListed, list, one, refresh, site } from "./directory.ts";
 import { get, isOwn, readAddress, type Get } from "./fetch.ts";
 import films from "./generated/films.json";
 import entries from "./generated/search.json";
-import { HEADERS } from "./headers.ts";
+import { HEADERS, POST_POLICY } from "./headers.ts";
 import { added, checkForm, checkResult, checkText } from "./pages/check.ts";
 import { directoryPage, listedPage, sitePage } from "./pages/directory.ts";
 import { find, notFound, searchPage } from "./pages/search.ts";
@@ -15,7 +15,7 @@ import { ranged } from "./range.ts";
 import { isWords } from "./read.ts";
 import { SITE } from "./menu.ts";
 import { sponsors, withSponsors, type Later } from "./sponsors.ts";
-import { written, writtenPage } from "./written.ts";
+import { blogPage, blogPost, blogPosts, postPage, written, writtenPage } from "./written.ts";
 
 const answer = (body: string, status = 200, type = "text/html", more: Record<string, string> = {}) =>
   new Response(body, { status, headers: { "content-type": `${type}; charset=utf-8`, ...HEADERS, "cache-control": "no-store", ...more } });
@@ -128,10 +128,24 @@ export async function handle(request: Request, env: Env, open: Get = get, later?
     const query = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
     return answer(searchPage(query, find(entries, query), query.length > 1 ? (await findListed(env.DB, query)).map((p) => ({ title: p.title, path: `/directory/${p.slug}`, site: p.host })) : []));
   }
+  const silent = () => answer("This page can’t be shown right now. Try again in a minute.", 503, "text/plain", { "retry-after": "60" });
+  if (path === "/blog") {
+    const posts = await blogPosts(pageOf(url));
+    if (posts === "silent") return silent();
+    return posts ? answer(blogPage(posts), 200, "text/html", cached) : missing();
+  }
+  const name = /^\/blog\/([a-z0-9-]+)$/.exec(path)?.[1];
+  if (name) {
+    const post = await blogPost(name);
+    if (post === "silent") return silent();
+    if (!post) return missing();
+    // A post that belongs to another site is read there.
+    return post.is_canonical ? answer(postPage(post), 200, "text/html", { ...cached, "content-security-policy": POST_POLICY }) : go(post.canonical_url, 302);
+  }
   const slug = /^\/blog\/p\/([a-z0-9-]+)$/.exec(path)?.[1];
   if (slug) {
     const page = await written(slug);
-    if (page === "silent") return answer("This page can’t be shown right now. Try again in a minute.", 503, "text/plain", { "retry-after": "60" });
+    if (page === "silent") return silent();
     return page ? answer(writtenPage(slug, page), 200, "text/html", cached) : missing();
   }
   if (path === "/standard") return go("/standard/0.1", 302);

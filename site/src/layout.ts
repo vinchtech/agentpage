@@ -57,7 +57,7 @@ ${page.body}
 </main>
 <footer class="foot">
 <div><h2>This is a draft. Say what’s wrong with it.</h2><p>Version 0.1, 23 December 2026. Version 1.0 needs two independent sites and two independent implementations that pass the tests.</p></div>
-<div><h3>Project</h3><ul><li><a href="/standard/versions">Versions</a></li><li><a href="${REPO}">GitHub</a></li><li><a href="${REPO}/issues">Report a problem</a></li><li><a href="/privacy">Privacy</a></li></ul></div>
+<div><h3>Project</h3><ul><li><a href="/blog">Blog</a></li><li><a href="/standard/versions">Versions</a></li><li><a href="${REPO}">GitHub</a></li><li><a href="${REPO}/issues">Report a problem</a></li><li><a href="/privacy">Privacy</a></li></ul></div>
 <div><h3>For machines</h3><ul>${page.markdown && html`<li><a href="${page.markdown}">This page as Markdown</a></li>`}<li><a href="/llms.txt">llms.txt</a></li><li><a href="https://www.npmjs.com/package/pagebyagent">pagebyagent on npm</a></li></ul></div>
 </footer>${page.path === "/" && raw(PLACE)}
 </body>
