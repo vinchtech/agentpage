@@ -15,6 +15,7 @@ import { ranged } from "./range.ts";
 import { isWords } from "./read.ts";
 import { SITE } from "./menu.ts";
 import { sponsors, withSponsors, type Later } from "./sponsors.ts";
+import { written, writtenPage } from "./written.ts";
 
 const answer = (body: string, status = 200, type = "text/html", more: Record<string, string> = {}) =>
   new Response(body, { status, headers: { "content-type": `${type}; charset=utf-8`, ...HEADERS, "cache-control": "no-store", ...more } });
@@ -126,6 +127,12 @@ export async function handle(request: Request, env: Env, open: Get = get, later?
   if (path === "/search") {
     const query = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
     return answer(searchPage(query, find(entries, query), query.length > 1 ? (await findListed(env.DB, query)).map((p) => ({ title: p.title, path: `/directory/${p.slug}`, site: p.host })) : []));
+  }
+  const slug = /^\/blog\/p\/([a-z0-9-]+)$/.exec(path)?.[1];
+  if (slug) {
+    const page = await written(slug);
+    if (page === "silent") return answer("This page can’t be shown right now. Try again in a minute.", 503, "text/plain", { "retry-after": "60" });
+    return page ? answer(writtenPage(slug, page), 200, "text/html", cached) : missing();
   }
   if (path === "/standard") return go("/standard/0.1", 302);
   // Someone who writes h16 means H16.
