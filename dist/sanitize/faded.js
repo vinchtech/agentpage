@@ -6,8 +6,10 @@
 import { slotClasses } from "../spec/index.js";
 import { blend } from "./blend.js";
 import { contrast, lightDark, over, parseColour } from "./colours.js";
-import { filterColour } from "./filter.js";
-import { aimsAtPart, pageElements } from "./hidden.js";
+import { filterColours } from "./filter.js";
+import { aimsAtPart, keyOf, pageElements } from "./hidden.js";
+import { isTooMuchToRead, readerFor } from "./values.js";
+import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 /** The second one wins where both are set. */
 const INK = ["color", "-webkit-text-fill-color"];
 const PASSING = new Set(["hover", "active", "focus", "focus-visible", "focus-within"]);
@@ -18,15 +20,23 @@ const UNREADABLE = 2;
 /** The browser gives these their own text colour, and all but links their own background. */
 const OWN_INK = new Set(["a", "button", "input", "select", "textarea", "mark"]);
 const [BLACK, WHITE, LINK_BLUE] = ["#000", "#fff", "#0000ee"].map((c) => parseColour(c));
+/** What the browser gives text, as lists of one or none. */
+const [NO_INK, BLACK_INK, LINK] = [[], [BLACK], [LINK_BLUE]];
 /** What makes an element a layer of its own, together with opacity and a z-index that counts: a blend mode stays inside. */
 const LAYERS = ["isolation", "transform", "translate", "scale", "rotate", "perspective", "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", "will-change", "mix-blend-mode", "contain"];
 /** What ends the place that a backdrop filter looks at, together with opacity. Less than the ones above: a transform does not. */
 const ROOTS = ["filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", "mix-blend-mode"];
 const PREFIXED = "-webkit-backdrop-filter";
-/** Everything else that this check reads of the elements around a part. */
-const READS = new Set([...INK, "background", "background-color", "background-image", ...LAYERS, "opacity", "z-index", "position", "display"]);
+/** Everything that this check reads. */
+const READS = new Set([...INK, "background", "background-color", "background-image", ...LAYERS, "opacity", "z-index", "position", "display", "backdrop-filter", PREFIXED]);
+/** What gives text and what is behind it another colour than was written. */
+const EFFECTS = new Set(["mix-blend-mode", "backdrop-filter", PREFIXED]);
+/** What a rule for the part itself has to set to count. */
+const OF_PART = new Set([...INK, "background", "background-color", ...EFFECTS]);
 const NOTHING = /^(?:none|normal|auto|initial|unset|size|style)$/;
 const TAKES_OVER = /^(?:inherit|unset|currentcolor)$/i;
+/** The variables that a text uses. */
+const NAMED = /var\(\s*(--[\w-]+)/g;
 const VAR = /var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/;
 /** Works each element out only once. */
 function once(look) {
@@ -50,37 +60,250 @@ function onto(top, under) {
 const solid = (c) => !!c && c.a > 0.995;
 /** How many ways to fill in variables are tried for one page. They multiply: seven that each hold twenty others are a billion. */
 const MOST_VALUES = 20_000;
-/** A longer value is not a colour. */
-const LONGEST = 2_000;
 /** With how many selectors that may find something of the site every combination is tried. */
 const MOST_UNSURE = 4;
 export function findFaded(outline, css, spec, scopeClass, inline, 
 /** The host's own styles, to know which parts have a background of their own. Without them `css` has it all. */
-host) {
+host, work = new Work()) {
     if (spec.protectedSlotNames.size === 0)
         return [];
     // Older versions of Safari only know this name, and other browsers do not.
     const prefixed = css.rules.some((r) => r.declarations.has(PREFIXED)) || outline.some((el) => el.style?.includes(PREFIXED));
-    const written = everyValue(css);
-    const { matches } = pageElements(outline, scopeClass, spec.isolation);
-    const unsure = new Set(css.rules.filter((r) => [...r.declarations.keys()].some((p) => READS.has(p) || p.endsWith("backdrop-filter")) && matches(r).includes(2)).map((r) => JSON.stringify(r.parts)));
-    const cases = unsure.size > MOST_UNSURE ? [] : [...unsure].reduce((list, selector) => [...list, ...list.map((on) => new Set([...on, selector]))], [new Set()]);
-    const findings = cases.flatMap((on) => schemes(css, host).flatMap((dark) => ["backdrop-filter", ...(prefixed ? [PREFIXED] : [])].flatMap((veil) => fadedIn(on, dark, veil, outline, css, spec, scopeClass, inline, host, written))));
+    const written = everyValue(css, work);
+    const page = around(outline, css, spec, scopeClass, inline, host, work);
+    refuseUnread(css);
+    if (page.unsure.size > MOST_UNSURE)
+        return [tooMany(outline, spec)];
+    // Every combination of the selectors that make a difference to a part.
+    const cases = [...page.unsure].filter(([, matters]) => matters).reduce((list, [selector]) => [...list, ...list.map((on) => new Set([...on, selector]))], [new Set()]);
+    const filter = filterColours(work);
+    const findings = new Map();
+    const sides = schemes(css, host);
+    const findIn = (on) => {
+        const looks = looksWith(page, on, work);
+        for (const dark of sides) {
+            for (const veil of ["backdrop-filter", ...(prefixed ? [PREFIXED] : [])]) {
+                for (const f of fadedIn({ on, looks, dark, veil }, page, spec, host, written, filter, work)) {
+                    const key = `${f.line} ${f.reason}`;
+                    if (!findings.has(key))
+                        findings.set(key, f);
+                }
+            }
+        }
+    };
+    // How the elements look in one case is not kept for the next one.
+    for (const on of cases)
+        work.apart(() => findIn(on));
+    return written.tooMany() ? [tooMany(outline, spec)] : [...findings.values()];
+}
+function tooMany(outline, spec) {
     const first = outline.findIndex((el) => el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)));
-    if (cases.length === 0 || written.tooMany())
-        return [{ code: "protected-slot-conditions", reason: "", line: outline[first]?.line ?? 0, column: outline[first]?.column ?? 0, inHtml: true, element: first + 1, cssLine: 0 }];
-    return findings.filter((f, i) => findings.findIndex((g) => g.line === f.line && g.reason === f.reason) === i);
+    return { code: "protected-slot-conditions", reason: "", line: outline[first]?.line ?? 0, column: outline[first]?.column ?? 0, inHtml: true, element: first + 1, cssLine: 0 };
+}
+const background = (look) => look.get("background-color") ?? look.get("background");
+function around(outline, css, spec, scopeClass, inline, host, work) {
+    const { elements, matches } = pageElements(outline, scopeClass, spec.isolation, work);
+    const known = new Map();
+    /** The declarations that this check reads. The selectors of a rule share them. */
+    const saidIn = (declarations) => {
+        let said = known.get(declarations);
+        if (!said) {
+            work.spend(1 + declarations.size / 10);
+            said = [...declarations].filter(([prop]) => READS.has(prop));
+            work.keep(KEPT.inMap + KEPT.object + said.length * KEPT.object);
+            known.set(declarations, said);
+        }
+        return said;
+    };
+    const selectors = new WeakMap();
+    const selectorOf = ({ parts }) => {
+        let key = selectors.get(parts);
+        if (key === undefined) {
+            selectors.set(parts, (key = parts.map(keyOf).join(" ")));
+            work.spend(toRead(key));
+        }
+        return key;
+    };
+    const placed = elements.flatMap((el, e) => (el.part?.text || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)) ? [e] : []));
+    /** Where the parts stand. One that the page leaves out is drawn above or below it, in the page's root. */
+    const spots = placed.length > 0 ? placed : [0];
+    const near = new Set();
+    for (const spot of spots)
+        for (let e = spot; e >= 0 && !near.has(e); e = elements[e].parent)
+            near.add(e);
+    work.spend(near.size / 5);
+    /** The rules that say something about those elements, with the ones of them that depend on what the site has around the page. */
+    const setting = [];
+    /** The selectors that may find something of the site, and whether that makes a difference to a part. */
+    const unsure = new Map();
+    /** For each of these properties whether an element has it: always, or with one of these selectors. */
+    const effects = new Map();
+    const effect = (said, when) => { for (const [prop] of said)
+        if (EFFECTS.has(prop))
+            effects.set(prop, (effects.get(prop) ?? new Set()).add(when)); };
+    const own = [];
+    /** Of the elements that a selector finds the ones around the parts. Rules with the same selector share them. */
+    const around = new Map();
+    const nearOf = (hits) => {
+        let out = around.get(hits);
+        if (!out) {
+            const { at, maybe } = hits;
+            const here = at.filter((e) => near.has(e));
+            const some = here.filter((e) => maybe.has(e));
+            out = { here, some, sure: some.length ? here.filter((e) => !maybe.has(e)) : here };
+            work.keep(KEPT.inMap + 2 * KEPT.object + here.length * (some.length ? 2 : 1) * KEPT.item);
+            around.set(hits, out);
+        }
+        return out;
+    };
+    for (const rule of css.rules) {
+        const said = saidIn(rule.declarations);
+        if (said.length === 0)
+            continue;
+        const hits = matches(rule);
+        const { at, maybe } = hits;
+        const key = maybe.size > 0 ? selectorOf(rule) : "";
+        if (maybe.size > 0 && !unsure.has(key))
+            unsure.set(key, false);
+        if (rule.print || rule.pseudo || rule.starting || rule.recent || (rule.states.length > 0 && rule.states.every((s) => PASSING.has(s))))
+            continue;
+        if (aimsAtPart(rule, spec))
+            own.push(rule);
+        if (rule.state || rule.screen)
+            continue;
+        if (rule.origin !== "host")
+            work.spend(1 + at.length / 10);
+        const { here, some, sure } = nearOf(hits);
+        if (at.length > maybe.size)
+            effect(said, true);
+        if (maybe.size > 0)
+            effect(said, key);
+        if (some.length > 0 || (maybe.size > 0 && said.some(([prop]) => EFFECTS.has(prop))))
+            unsure.set(key, true);
+        if (here.length > 0)
+            setting.push({ rule, said, sure, maybe: some, key });
+    }
+    const styles = new Map();
+    elements.forEach(({ style }, e) => {
+        if (!style)
+            return;
+        const said = saidIn(inline(style));
+        effect(said, true);
+        if (near.has(e))
+            styles.set(e, said);
+    });
+    const named = [...spec.protectedSlotNames].map((name) => ({ name, classes: new Set(slotClasses(spec.slots[name]).map((c) => c.toLowerCase())) }));
+    const slotsWith = (classes) => named.flatMap(({ name, classes: own }) => (classes.some((c) => own.has(c.toLowerCase())) ? [name] : []));
+    /** The slot that a place belongs to. A part in another slot goes by its class. */
+    const slotsAt = once((e) => {
+        const slot = elements[e].part?.slot ?? elements[e].slot ?? "";
+        return slot.startsWith(".") ? slotsWith([slot.slice(1)]) : [slot];
+    });
+    const places = new Map();
+    /** Where the part stands that a rule is for. */
+    const placesOf = (rule) => {
+        const slots = slotsWith(rule.parts.flatMap((p) => p.classes));
+        const key = slots.join();
+        if (!places.has(key)) {
+            work.spend(spots.length);
+            const there = spots.filter((e) => slotsAt(e).some((slot) => slots.includes(slot)));
+            places.set(key, there.length > 0 ? there : spots);
+        }
+        return places.get(key);
+    };
+    // Rules for the part itself, together with the others for the same selector.
+    const always = new Map();
+    for (const rule of own) {
+        if (rule.state || rule.screen)
+            continue;
+        const said = saidIn(rule.declarations);
+        if (rule.origin !== "host")
+            work.spend(said.length / 5);
+        const set = always.get(selectorOf(rule)) ?? always.set(selectorOf(rule), new Map()).get(selectorOf(rule));
+        for (const [prop, value] of said)
+            set.set(prop, value);
+    }
+    const parts = new Map();
+    const sheets = new Map();
+    for (const rule of own) {
+        const { declarations } = rule;
+        // One selector can be in a rule more than once, and says the same then.
+        const key = `${sheets.get(declarations) ?? sheets.set(declarations, sheets.size).get(declarations)} ${selectorOf(rule)}`;
+        if (parts.has(key) || !saidIn(declarations).some(([prop]) => OF_PART.has(prop)))
+            continue;
+        if (rule.origin !== "host")
+            work.spend(2 + rule.parts.length / 5);
+        const look = new Map([...(always.get(selectorOf(rule)) ?? []), ...saidIn(declarations)]);
+        work.keep(toKeep(key) + KEPT.map + KEPT.object + look.size * KEPT.inMap);
+        parts.set(key, { rule, look, at: placesOf(rule), sometimes: rule.state || rule.screen });
+    }
+    /** Whether the host gives a part a background of its own. */
+    const hostPaints = host?.rules.some((r) => aimsAtPart(r, spec) && background(r.declarations)) ?? false;
+    return { elements, spots, near, setting, styles, unsure, effects, parts: [...parts.values()], hostPaints };
+}
+/** How the elements around the parts look when these selectors find something of the site. */
+function looksWith({ elements, near, setting, styles }, on, work) {
+    const looks = [];
+    for (const e of near)
+        looks[e] = new Map();
+    const put = (e, [prop, value], specificity, line, around = false) => {
+        const now = looks[e].get(prop);
+        if (now && specificity < now.specificity)
+            return;
+        if (!now)
+            work.keep(KEPT.inMap + KEPT.object);
+        looks[e].set(prop, { value, specificity, line, around });
+        // The shorthand sets the longer ones too.
+        if (prop === "background")
+            for (const p of ["background-color", "background-image"])
+                if (specificity >= (looks[e].get(p)?.specificity ?? 0))
+                    looks[e].delete(p);
+    };
+    for (const { rule, said, sure, maybe, key } of setting) {
+        for (const at of on.has(key) ? [sure, maybe] : [sure]) {
+            if (rule.origin !== "host")
+                work.spend(0.2 + (at.length * said.length) / 2);
+            for (const e of at)
+                for (const one of said)
+                    put(e, one, rule.specificity, rule.line, rule.host);
+        }
+    }
+    for (const [e, said] of styles) {
+        work.spend(said.length);
+        for (const one of said)
+            put(e, one, Number.POSITIVE_INFINITY, elements[e].line);
+    }
+    return looks;
+}
+/** Refuses a page with a colour for its text or its background that is too long or too deep to read. */
+function refuseUnread(css) {
+    for (const { origin, declarations } of css.rules)
+        if (origin !== "host")
+            for (const prop of [...INK, "background-color"])
+                if (isTooMuchToRead(declarations.get(prop)?.text))
+                    throw new TooMuchWork();
+}
+/** Whether a variable is set to a text that has the variable itself in it. Browsers then take it to be not set at all. */
+function names(text, variable) {
+    return text.includes(variable) && [...text.matchAll(NAMED)].some(([, name]) => name === variable);
 }
 /** What a value with variables can be, with every value they have anywhere: which one holds inside a part is not certain. */
-function everyValue(css) {
+function everyValue(css, work) {
     const variables = new Map();
-    for (const rule of css.rules) {
-        if (!rule.recent)
-            for (const [prop, value] of rule.declarations)
-                if (prop.startsWith("--") && value.text)
-                    variables.set(prop, (variables.get(prop) ?? new Set()).add(value.text.replace(/\s+/g, " ").trim()));
+    // The selectors of one rule share its declarations.
+    for (const declarations of new Set(css.rules.filter((r) => !r.recent).map((r) => r.declarations))) {
+        work.spend(declarations.size / 10);
+        for (const [prop, { text }] of declarations) {
+            if (!prop.startsWith("--") || !text)
+                continue;
+            work.spend(toRead(text) / 3);
+            if (!names(text, prop))
+                (variables.get(prop) ?? variables.set(prop, new Set()).get(prop)).add(text.replace(/\s+/g, " ").trim());
+        }
     }
     const known = new Map();
+    /** The texts with a value that is not looked into. */
+    const unread = new Set();
     let tried = 0;
     const of = (text) => {
         const before = known.get(text);
@@ -90,23 +313,74 @@ function everyValue(css) {
         // Grows while it is read. A value that was there before is not tried again, so a circle ends.
         const values = new Set([text]);
         for (const value of values) {
-            if (++tried > MOST_VALUES)
+            // All of them would be tried, so more than this is too many already.
+            if (++tried > MOST_VALUES || values.size > MOST_VALUES) {
+                tried = MOST_VALUES + 1;
                 break;
+            }
+            work.spend(2 * toRead(value));
             const m = VAR.exec(value);
             if (!m)
                 out.push(value);
-            else if (value.length <= LONGEST)
-                for (const v of [...(variables.get(m[1]) ?? []), ...(m[2] === undefined ? [] : [m[2].trim()])])
-                    values.add(value.slice(0, m.index) + v + value.slice(m.index + m[0].length));
+            else if (isTooMuchToRead(value))
+                unread.add(text);
+            else {
+                for (const v of [...(variables.get(m[1]) ?? []), ...(m[2] === undefined ? [] : [m[2].trim()])]) {
+                    if (values.size > MOST_VALUES)
+                        break;
+                    work.spend(toRead(value));
+                    const next = value.slice(0, m.index) + v + value.slice(m.index + m[0].length);
+                    work.keep(toKeep(next) + KEPT.inSet);
+                    values.add(next);
+                }
+            }
         }
+        work.keep(toKeep(text) + KEPT.inMap + KEPT.object + out.length * KEPT.item);
         known.set(text, out);
         return out;
     };
-    return { of, tooMany: () => tried > MOST_VALUES };
+    // Mixed with the text colour around it, which is not known here: every one lies between what black and white give.
+    const mixedWithInk = (text) => {
+        const at = text.search(/color-mix\(/i);
+        return at >= 0 && /currentcolor/i.test(text.slice(at)) ? ["#000", "#fff"].map((c) => text.replace(/currentcolor/gi, c)) : [text];
+    };
+    const read = new Map();
+    /** The colours that a text can be, in this colour scheme. Many parts can ask for the same ones, so they are read once. */
+    const colours = (text, dark) => {
+        const known = read.get(dark) ?? read.set(dark, new Map()).get(dark);
+        let out = known.get(text);
+        if (!out) {
+            out = of(text).flatMap(mixedWithInk).flatMap((v) => {
+                work.spend(3 * toRead(v));
+                return parseColour(dark === null ? v : lightDark(v, dark)) ?? [];
+            });
+            work.keep(toKeep(text) + KEPT.inMap + KEPT.object + out.length * 2 * KEPT.object);
+            known.set(text, out);
+        }
+        return out;
+    };
+    const modes = new Map();
+    /** The blend mode in this text; null when it is not known, undefined for none. */
+    const mode = (text) => {
+        if (!modes.has(text)) {
+            const list = of(text);
+            const one = list[0]?.toLowerCase();
+            modes.set(text, list.length > 1 || !one ? null : /^(?:normal|initial|unset|inherit|revert|revert-layer)$/.test(one) ? undefined : one);
+        }
+        return modes.get(text);
+    };
+    const through = new WeakMap();
+    /** Whether one of these colours is mostly see-through. */
+    const seesThrough = (list) => {
+        if (!through.has(list))
+            through.set(list, list.some((c) => c.a < 0.5));
+        return through.get(list);
+    };
+    return { mode, colours, unread, seesThrough, tooMany: () => tried > MOST_VALUES };
 }
 /** Whether visitors get the dark side of light-dark(): some of them, all or none. Null when it is not certain. */
 function schemes(css, host) {
-    if (!css.rules.some((r) => [...r.declarations.values()].some((v) => v.text?.includes("light-dark("))))
+    if (![...new Set(css.rules.map((r) => r.declarations))].some((d) => [...d.values()].some((v) => v.text?.includes("light-dark("))))
         return [false];
     const set = [...css.rules, ...(host?.rules ?? [])].filter((r) => r.declarations.has("color-scheme"));
     const values = new Set(set.map((r) => r.declarations.get("color-scheme").text ?? ""));
@@ -118,63 +392,31 @@ function schemes(css, host) {
     const sides = [...(/\blight\b/i.test(value) ? [false] : []), ...(/\bdark\b/i.test(value) ? [true] : [])];
     return sides.length ? sides : /^normal$/i.test(value) ? [false] : [null];
 }
-function fadedIn(
-/** The selectors that find something of the site. */
-on, dark, 
-/** The name that counts for a backdrop-filter. */
-veiling, outline, css, spec, scopeClass, inline, host, written) {
-    const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && !r.recent && !(r.states.length > 0 && r.states.every((s) => PASSING.has(s))));
-    // Mixed with the text colour around it, which is not known here: every one lies between what black and white give.
-    const mixedWithInk = (text) => (/color-mix\(.*currentcolor/i.test(text) ? ["#000", "#fff"].map((c) => text.replace(/currentcolor/gi, c)) : [text]);
-    const colours = (value) => (value?.text ? written.of(value.text).flatMap(mixedWithInk).map((v) => parseColour(dark === null ? v : lightDark(v, dark))).filter((c) => c !== null) : []);
-    const background = (look) => look.get("background-color") ?? look.get("background");
+function fadedIn({ on, looks, dark, veil: veiling }, { elements, spots, effects: having, parts, hostPaints }, spec, host, written, filterColour, work) {
+    const read = readerFor(work);
+    const colours = (value) => (value?.text ? written.colours(value.text, dark) : NO_INK);
+    /** The same for text. An image behind it may be long, a colour for it is not. */
+    const inksIn = (value) => {
+        const out = colours(value);
+        if (value?.text && written.unread.has(value.text))
+            throw new TooMuchWork();
+        return out;
+    };
     const apart = (ink, behind) => contrast(over(ink, behind), behind);
     /** What is wrong with this ink; `behind` is null when that is not known. */
     const wrong = (look, behind) => {
         const prop = look.has("-webkit-text-fill-color") ? "-webkit-text-fill-color" : "color";
-        const ink = colours(look.get(prop));
-        if (ink.some((c) => c.a < 0.5))
+        const ink = inksIn(look.get(prop));
+        if (written.seesThrough(ink))
             return `${prop}: a see-through colour`;
-        return behind && ink.length > 0 && ink.every((c) => apart(c, behind) < SAME) ? `${prop}: the same colour as its background` : null;
+        return behind && ink.length > 0 && ink.every((c) => { work.spend(1); return apart(c, behind) < SAME; }) ? `${prop}: the same colour as its background` : null;
     };
-    // How the page looks where a part stands: the ink it passes on, and the colour behind it.
-    const { elements, matches } = pageElements(outline, scopeClass, spec.isolation);
-    const looks = elements.map(() => new Map());
-    const NEEDED = new Set([...READS, veiling]);
-    const put = (e, prop, value, specificity, line, around = false) => {
-        const now = looks[e].get(prop);
-        if (now && specificity < now.specificity)
-            return;
-        looks[e].set(prop, { value, specificity, line, around });
-        // The shorthand sets the longer ones too.
-        if (prop === "background")
-            for (const p of ["background-color", "background-image"])
-                if (specificity >= (looks[e].get(p)?.specificity ?? 0))
-                    looks[e].delete(p);
-    };
-    for (const rule of rules) {
-        if (rule.state || rule.screen || ![...rule.declarations.keys()].some((p) => NEEDED.has(p)))
-            continue;
-        const hit = matches(rule);
-        const holds = on.size > 0 && on.has(JSON.stringify(rule.parts)) ? 2 : 1;
-        for (let e = 0; e < elements.length; e++)
-            if (hit[e] && hit[e] <= holds)
-                for (const [p, v] of rule.declarations)
-                    if (NEEDED.has(p))
-                        put(e, p, v, rule.specificity, rule.line, rule.host);
-    }
-    elements.forEach((el, e) => {
-        if (el.style)
-            for (const [p, v] of inline(el.style))
-                if (NEEDED.has(p))
-                    put(e, p, v, Number.POSITIVE_INFINITY, el.line);
-    });
     /** The colour in this background. */
     const painted = (value) => {
-        const [colour, ...more] = colours(value);
-        if (/^none$/i.test(value.text ?? "") || colour?.a === 0)
+        const list = colours(value);
+        if (/^none$/i.test(value.text ?? "") || list[0]?.a === 0)
             return undefined;
-        return colour && !more.length ? colour : null;
+        return list.length === 1 ? list[0] : null;
     };
     /** The colour that an element itself lays down. */
     const ground = once((i) => {
@@ -185,9 +427,11 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
     });
     const backdrop = once((e) => {
         let seen;
-        for (let i = e; i >= 0 && !solid(seen); i = elements[i].parent)
+        for (let i = e; i >= 0 && !solid(seen); i = elements[i].parent) {
+            work.spend(0.2);
             if ((seen = onto(seen, ground(i))) === null)
                 return null;
+        }
         return solid(seen) ? seen : null;
     });
     const word = (i, prop) => looks[i].get(prop)?.value.words[0];
@@ -205,17 +449,12 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
         const placed = /^(?:relative|absolute)$/.test(word(i, "position") ?? "") || (parent >= 0 && /^(?:inline-)?(?:flex|grid)$/.test(word(parent, "display") ?? ""));
         return /^(?:sticky|fixed)$/.test(word(i, "position") ?? "") || (placed && !!looks[i].get("z-index")?.value.numbers.length);
     });
-    /** The blend mode in this value; null when it is not known, undefined for none. */
-    const modeIn = (value) => {
-        if (!value?.text)
-            return undefined;
-        const [mode, ...more] = written.of(value.text).map((v) => v.toLowerCase());
-        return more.length || !mode ? null : /^(?:normal|initial|unset|inherit|revert|revert-layer)$/.test(mode) ? undefined : mode;
-    };
+    const modeIn = (value) => (value?.text ? written.mode(value.text) : undefined);
     /** What a layer blends with: the colour behind it, as far as the layer around it goes. */
     const under = once((from) => {
         let seen;
         for (let i = from; i >= 0; i = elements[i].parent) {
+            work.spend(0.5);
             if (outside(i) && (spec.isolation === "shadow-dom" || layered(i)))
                 return seen;
             seen = onto(seen, ground(i));
@@ -224,17 +463,22 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
         }
         return spec.isolation === "shadow-dom" ? seen : null;
     });
+    /** Whether it is drawn on its own first, and a backdrop filter in it sees nothing of what is behind it. */
+    const alone = once((i) => {
+        const next = looks[i].get("will-change")?.value;
+        return ROOTS.some((p) => has(i, p)) || has(i, veiling) || opacity(i) !== 1 || (!!next && read.value("ends a backdrop", next, ({ words }) => words.some((w) => w === "opacity" || w === "backdrop-filter" || ROOTS.includes(w))));
+    });
     /** What a backdrop filter works on: everything behind it, up to an element that is drawn on its own first. */
     const beyond = once((from) => {
         let seen;
         for (let i = from; i >= 0; i = elements[i].parent) {
+            work.spend(0.5);
             if (outside(i) && spec.isolation === "shadow-dom")
                 return null;
-            const alone = ROOTS.some((p) => has(i, p)) || has(i, veiling) || opacity(i) !== 1 || !!looks[i].get("will-change")?.value.words.some((w) => w === "opacity" || w === "backdrop-filter" || ROOTS.includes(w));
-            if (alone && outside(i))
+            if (alone(i) && outside(i))
                 return seen;
             seen = onto(seen, ground(i));
-            if (seen === null || solid(seen) || alone)
+            if (seen === null || solid(seen) || alone(i))
                 return seen;
         }
         return null;
@@ -262,6 +506,8 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
         const parent = elements[e].parent;
         const rest = parent >= 0 ? steps(parent) : [];
         const own = stepOf(e);
+        work.spend(1 + rest.length / 10);
+        work.keep(4 * KEPT.object + (rest.length + 1) * KEPT.item);
         return own.paint === undefined && own.mode === undefined && own.veil === undefined ? rest : [own, ...rest];
     });
     /**
@@ -273,7 +519,9 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
         const before = solid(plain) ? apart(ink, plain) : Number.POSITIVE_INFINITY;
         let behind;
         let by;
-        for (const step of own ? [own, ...steps(e)] : steps(e)) {
+        const around = own ? [own, ...steps(e)] : steps(e);
+        work.spend(1 + around.length);
+        for (const step of around) {
             if (!solid(behind) && !step.far)
                 behind = onto(behind, step.paint);
             if (behind === null || step.mode === null)
@@ -319,21 +567,20 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
         return last;
     };
     const doing = ({ text }) => `${text}, which leaves the text unreadable on what is behind it`;
-    const effects = looks.some((l) => l.has("mix-blend-mode") || l.has(veiling));
+    /** Whether an element of the page has one. */
+    const effects = ["mix-blend-mode", veiling].some((prop) => [...(having.get(prop) ?? [])].some((when) => when === true || on.has(when)));
     const findings = [];
-    const placed = elements.flatMap((el, e) => (el.part?.text || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)) ? [e] : []));
-    // One that the page leaves out is drawn above or below it, in the page's root.
-    const spots = placed.length > 0 ? placed : [0];
     /** The text colour that holds in an element; null when no rule sets one. */
-    const inkAt = (e) => {
+    const inkAt = once((e) => {
+        work.spend(0.5);
         for (const prop of ["-webkit-text-fill-color", "color"]) {
             let at = e;
             const passes = (i) => {
                 const set = looks[i].get(prop)?.value.text;
                 return set === undefined ? prop !== "color" || !OWN_INK.has(elements[i].tag) : TAKES_OVER.test(set);
             };
-            while (at >= 0 && passes(at))
-                at = elements[at].parent;
+            for (; at >= 0 && passes(at); at = elements[at].parent)
+                work.spend(0.1);
             if (at >= 0 && looks[at].has(prop))
                 return { prop, ...looks[at].get(prop) };
             // The browser's own.
@@ -341,72 +588,70 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
                 return { prop, browser: elements[at].tag === "a" ? LINK_BLUE : null };
         }
         return null;
-    };
+    });
     /** The colours that text there can have. One that nobody set is the browser's: black, unless the host may set it. */
     const inksAt = once((e) => {
         const ink = inkAt(e);
         if (ink && "value" in ink)
-            return colours(ink.value);
+            return inksIn(ink.value);
         if (ink)
-            return ink.browser ? [ink.browser] : [];
+            return ink.browser ? LINK : NO_INK;
         const behind = backdrop(e);
-        return host || (spec.isolation === "scoped-css" && (!behind || contrast(BLACK, behind) < contrast(WHITE, behind))) ? [] : [BLACK];
+        return host || (spec.isolation === "scoped-css" && (!behind || contrast(BLACK, behind) < contrast(WHITE, behind))) ? NO_INK : BLACK_INK;
     });
+    /** Per place: what is around it, as one object for all that have the same there. */
+    const like = (e) => (layered(e) ? e : steps(e));
+    const ends = new Map();
+    /** What becomes of text of its own in this place. */
+    const endAt = (e) => {
+        const known = ends.get(steps(e)) ?? ends.set(steps(e), new Map()).get(steps(e));
+        if (!known.has(inksAt(e)))
+            known.set(inksAt(e), judgeAll(e, inksAt(e)));
+        return known.get(inksAt(e));
+    };
     for (const e of spots) {
+        work.spend(1);
         const { line, column } = elements[e];
         const ink = inkAt(e);
         const set = ink && "value" in ink ? ink : null;
         // What blend modes and filters make of it counts, and not the colours as they were written.
-        const end = effects ? judgeAll(e, inksAt(e)) : null;
+        const end = effects ? endAt(e) : null;
         const faded = set && wrong(new Map([[set.prop, set.value]]), end && !end.gone ? null : backdrop(e));
         const found = faded ? { reason: faded, line: set.line } : end?.gone && end.by ? { reason: doing(end.by), line: end.by.line } : null;
         if (found)
             findings.push({ reason: `${found.reason}, in line ${found.line} of the CSS`, line, column, inHtml: true, element: e, cssLine: found.line });
     }
-    // Rules for the part itself, together with the others for the same selector.
-    const own = rules.filter((r) => aimsAtPart(r, spec));
-    const always = new Map();
-    for (const rule of own) {
-        if (rule.state || rule.screen)
-            continue;
-        const key = JSON.stringify(rule.parts);
-        always.set(key, new Map([...(always.get(key) ?? []), ...rule.declarations]));
-    }
-    const named = [...spec.protectedSlotNames].map((name) => ({ name, classes: new Set(slotClasses(spec.slots[name]).map((c) => c.toLowerCase())) }));
-    const slotsWith = (classes) => named.flatMap(({ name, classes: own }) => (classes.some((c) => own.has(c.toLowerCase())) ? [name] : []));
-    /** The slot that a place belongs to. A part in another slot goes by its class. */
-    const slotsAt = once((e) => {
-        const slot = elements[e].part?.slot ?? elements[e].slot ?? "";
-        return slot.startsWith(".") ? slotsWith([slot.slice(1)]) : [slot];
-    });
-    const places = new Map();
-    /** Where the part stands that a rule is for, and one of the places that have the same around them. */
-    const placesOf = (rule) => {
-        const slots = slotsWith(rule.parts.flatMap((p) => p.classes));
-        const key = slots.join();
-        if (!places.has(key)) {
-            const there = spots.filter((e) => slotsAt(e).some((slot) => slots.includes(slot)));
-            const all = there.length > 0 ? there : spots;
-            places.set(key, { all, kinds: [...new Map(all.map((e) => [layered(e) ? e : steps(e), e])).values()] });
+    /** One of the places that have the same around them; `inked`: and the same colour of text. */
+    const kinds = new Map();
+    const kindsOf = (at, inked) => {
+        const known = kinds.get(at) ?? kinds.set(at, {}).get(at);
+        const name = inked ? "inked" : "all";
+        if (!known[name]) {
+            work.spend(at.length / 2);
+            const found = new Map();
+            for (const e of at)
+                (found.get(like(e)) ?? found.set(like(e), new Map()).get(like(e))).set(inked ? inksAt(e) : undefined, e);
+            known[name] = [...found.values()].flatMap((same) => [...same.values()]);
         }
-        return places.get(key);
+        return known[name];
     };
-    const hostPaints = host?.rules.some((r) => aimsAtPart(r, spec) && background(r.declarations)) ?? false;
-    for (const rule of own) {
+    // Rules for the part itself.
+    for (const { rule, look, at, sometimes } of parts) {
+        if (rule.origin !== "host")
+            work.spend(2);
         if (![...INK, "mix-blend-mode", veiling].some((p) => rule.declarations.has(p)) && !background(rule.declarations))
             continue;
-        const look = new Map([...(always.get(JSON.stringify(rule.parts)) ?? []), ...rule.declarations]);
         const back = background(look);
         const paint = back && painted(back);
-        const sometimes = rule.state || rule.screen;
         // Without one in the page's CSS it is the host's, or else what lies behind the part.
         const unknown = !back && (hostPaints || sometimes);
         const [mode, filter, ink] = [modeIn(look.get("mix-blend-mode")), look.get(veiling), look.get("-webkit-text-fill-color") ?? look.get("color")];
-        const inks = ink && colours(ink);
+        const inks = ink && inksIn(ink);
         let reason = wrong(look, null);
         if (!reason && !unknown && !sometimes && (effects || mode || filter)) {
             const seen = look.get("opacity")?.numbers[0];
-            for (const e of inks ? placesOf(rule).kinds : placesOf(rule).all) {
+            for (const e of kindsOf(at, !inks)) {
+                work.spend(1);
                 const own = {
                     paint, far: false, mode, line: rule.line, back: under(e),
                     veil: veil(filter, beyond(e), seen ? Math.min(1, seen.unit === "%" ? seen.value / 100 : seen.value) : 1),
@@ -419,7 +664,9 @@ veiling, outline, css, spec, scopeClass, inline, host, written) {
             }
         }
         else if (!reason && !unknown) {
-            reason = (solid(paint) || paint === null ? [paint] : placesOf(rule).all.map(backdrop).map((b) => (paint ? b && onto(paint, b) : b))).map((b) => wrong(look, b)).find((r) => r !== null) ?? null;
+            const behind = solid(paint) || paint === null ? [paint] : kindsOf(at, false).map(backdrop).map((b) => (paint ? b && onto(paint, b) : b));
+            work.spend(behind.length / 2);
+            reason = behind.map((b) => wrong(look, b)).find((r) => r !== null) ?? null;
         }
         if (reason)
             findings.push({ reason: back ? reason : reason.replace(/its background$/, "what is behind it. If the part has a background of its own, set that here too"), line: rule.line, column: 1, cssLine: rule.line });

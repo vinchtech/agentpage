@@ -1,5 +1,6 @@
 import type { PageSpec } from "../spec/index.js";
 import type { Condition } from "./conditions.js";
+import { Work } from "./work.js";
 /** One element or slot of the page, in document order. */
 export interface OutlineElement {
     tag: string;
@@ -105,6 +106,8 @@ export interface StyleValue {
     scales: number[];
     /** As written. */
     text?: string;
+    /** Where it is in the CSS, when it is longer than the checks on a whole page read. */
+    line?: number;
 }
 /** One selector of a rule with the declarations that can hide something. */
 export interface StyleRule {
@@ -147,15 +150,19 @@ export interface StyleRule {
     /** Whose CSS it is, when it is not the page's own. */
     origin?: "host" | "shared";
 }
+/** One step of an animation. */
+export interface KeyFrame {
+    last: boolean;
+    declarations: Map<string, StyleValue>;
+    /** The same with the values that some browsers drop, or that are too long to tell. Left out when there are none. */
+    unsure?: Map<string, StyleValue>;
+}
 export interface StyleOutline {
     rules: StyleRule[];
     /** Per @keyframes name: the properties it sets. */
     keyframes: Map<string, Set<string>>;
     /** Per @keyframes name: what each frame sets, and whether it is the last one. */
-    frames: Map<string, {
-        last: boolean;
-        declarations: Map<string, StyleValue>;
-    }[]>;
+    frames: Map<string, KeyFrame[]>;
     /** Every @layer in the order it was first named. */
     layers: string[];
 }
@@ -164,10 +171,16 @@ export declare const LAYER = 1000000000;
 /** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
 export declare function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline;
 export declare const HIDING_PROPERTIES: ReadonlySet<string>;
+/** The properties that an animation with one of the names in this value sets. */
+export declare function animatedBy(value: StyleValue | undefined, { keyframes }: StyleOutline, work: Work): ReadonlySet<string>;
 /** Whether a filter leaves too little to recognise, counted for the whole of it. */
-export declare function filtersAway(text: string): boolean;
-/** By its names alone, without its `tests` and `asks`. */
+export declare function filtersAway(text: string, work?: Work): boolean;
+/** By its names alone, without its `tests` and `asks`. What that takes is in `toCompare`. */
 export declare const partMatches: (p: SelectorPart, el: OutlineElement) => boolean;
+/** What comparing one element with the names of this part costs: it can have many. */
+export declare const toCompare: ({ ids, classes }: SelectorPart) => number;
+/** Which of these elements a part of a selector can be for: all with one of its names, or all of them when it has none. */
+export declare function endingIn(elements: readonly OutlineElement[]): (part: SelectorPart) => readonly number[];
 /**
  * What a selector may find around the page's root: per part whether something `above` the root, or `before` it, can match
  * the selector up to there. All of that is the site's own, so it can be anything, or not be there. Only what a shadow root
@@ -177,14 +190,26 @@ export declare function outside(parts: readonly SelectorPart[], root: OutlineEle
     above: boolean[];
     before: boolean[];
 };
+/** The elements that a rule is for, in the order of the page. */
+export interface Hits {
+    readonly at: readonly number[];
+    /** The ones of them for which that depends on what the site has around the page. */
+    readonly maybe: ReadonlySet<number>;
+}
+/** What a rule that is for none of them gives. */
+export declare const NOTHING: Hits;
+/** A part of a selector as text, to see that two of them are the same. */
+export declare function keyOf(part: SelectorPart): string;
 /** The page's elements behind its root, which goes first: a rule for the root applies to everything. */
 export interface PageElements {
     elements: readonly OutlineElement[];
-    /** Per element 1 for a rule that is for it, and 2 when that depends on what the site has around the page. */
-    matches: (rule: StyleRule) => Uint8Array;
+    /** The elements that a rule is for. */
+    matches: (rule: StyleRule) => Hits;
+    /** Per element whether it has the names of this part of a selector, whatever else that asks. */
+    named: (part: SelectorPart) => Uint8Array;
 }
-/** Shared by the checks of one page, because matching all its selectors is most of their work. */
-export declare function pageElements(outline: readonly OutlineElement[], scopeClass: string, isolation: PageSpec["isolation"]): PageElements;
+/** Shared by the checks of one page, which ask for the same selectors. The first of them says where to count the work. */
+export declare function pageElements(outline: readonly OutlineElement[], scopeClass: string, isolation: PageSpec["isolation"], work?: Work): PageElements;
 export interface HiddenFinding {
     reason: string;
     line: number;
@@ -195,5 +220,5 @@ export interface HiddenFinding {
 /** Whether a rule is for a protected part or something in it, by the classes the host named. */
 export declare function aimsAtPart<TContext>(rule: StyleRule, spec: PageSpec<TContext>): boolean;
 /** Text visitors cannot see. */
-export declare function findHidden(outline: readonly OutlineElement[], css: StyleOutline, scopeClass: string, isolation: PageSpec["isolation"], inline: (style: string) => Map<string, StyleValue>): HiddenFinding[];
+export declare function findHidden(outline: readonly OutlineElement[], css: StyleOutline, scopeClass: string, isolation: PageSpec["isolation"], inline: (style: string) => Map<string, StyleValue>, work?: Work): HiddenFinding[];
 //# sourceMappingURL=hidden.d.ts.map

@@ -1,8 +1,19 @@
 import type { CssNodePlain } from "css-tree";
 import type { StyleValue } from "./hidden.js";
+import { TooMuchWork, type Work } from "./work.js";
 type PlainNode = CssNodePlain & Record<string, unknown>;
 /** px per unit for absolute lengths. */
 export declare const ABSOLUTE_UNITS: Record<string, number>;
+/** A longer value counts as one that some browsers drop. */
+export declare const LONGEST = 2000;
+export declare const longestFor: (property: string) => number;
+/** A value that is longer than that once its variables are filled in. The check stops, and says which property it is. */
+export declare class TooLong extends TooMuchWork {
+    readonly property: string;
+    constructor(property: string);
+}
+/** Whether a colour is longer, or deeper in brackets, than what is read here. Nobody writes one like that for a reason. */
+export declare function isTooMuchToRead(text?: string): boolean;
 /**
  * Whether every browser takes this value; undefined for a property that is not in the table. One with var() only turns
  * out later, and then nothing before it holds either.
@@ -41,7 +52,33 @@ export interface Scale {
 }
 /** A value of one number, worked out: a length in px, an angle in degrees or a time in ms. Null for a word, and for what is not known. */
 export declare function measure(text: string, scale: Scale): number | null;
+/**
+ * Reads the values of one page. The same value is on many elements and in many situations, so whatever a check wants to
+ * know about one is worked out once, and that counts for as long as the value is. No check looks through a value itself
+ * for each element, each pair of elements or each situation.
+ */
+export declare class Reader {
+    private readonly work;
+    private readonly lists;
+    private readonly numbers;
+    /** Per question what the answer was, by the text or by the value that it is about. */
+    private readonly texts;
+    private readonly values;
+    constructor(work: Work);
+    /** `question` names what `look` works out: a word, or the object that it looks things up in. `cost` is for each stretch that `toRead` counts. */
+    text<T>(question: unknown, text: string, look: (text: string) => T, cost?: number): T;
+    /** The same about the numbers and words of a value. */
+    value<T>(question: unknown, value: StyleValue, look: (value: StyleValue) => T): T;
+    /** A long text as a short one that stands for it, to put in the name of something that is kept. */
+    mark(text: string | undefined): string | undefined;
+    private marks;
+    lower(text: string): string;
+    pieces(text: string): readonly string[];
+    measure(text: string, scale: Scale): number | null;
+}
+/** The checks of one page count their work together, and share what they read. */
+export declare const readerFor: (work: Work) => Reader;
 /** The text with its variables filled in; null when one of them has no value, and then the declaration does not count. */
-export declare function filledIn(text: string, valueOf: (name: string) => string | null): string | null;
+export declare function filledIn(property: string, text: string, valueOf: (name: string) => string | null, work: Work): string | null;
 export {};
 //# sourceMappingURL=values.d.ts.map

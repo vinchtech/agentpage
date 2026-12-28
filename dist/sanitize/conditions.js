@@ -1,4 +1,5 @@
 import { ABSOLUTE_UNITS, isKnown, valueText } from "./values.js";
+import { KEPT, toKeep, Work } from "./work.js";
 export const not = (c) => (typeof c === "boolean" ? !c : { not: c });
 export function all(...list) {
     const open = [...new Set(list.flatMap((c) => (typeof c === "object" && "all" in c ? c.all : [c])))].filter((c) => c !== true);
@@ -31,17 +32,38 @@ function given(c, answer) {
         return not(given(c.not, answer));
     return "all" in c ? all(...c.all.map((x) => given(x, answer))) : any(...c.any.map((x) => given(x, answer)));
 }
-/** What is left of a condition while nobody does anything to the page. */
-export const atRest = (c) => given(c, (q) => q.now);
 export function questionsIn(c, into = []) {
     if (typeof c === "boolean")
         return into;
     if ("about" in c)
         into.push(c);
     else
-        for (const x of "not" in c ? [c.not] : "all" in c ? c.all : c.any)
+        for (const x of partsOf(c))
             questionsIn(x, into);
     return into;
+}
+const partsOf = (c) => ("not" in c ? [c.not] : "all" in c ? c.all : c.any);
+const sizes = new WeakMap();
+/** How many questions and conditions there are in this one, also inside each other: what going through all of it costs. */
+export function sizeOf(c) {
+    if (typeof c === "boolean" || "about" in c)
+        return 1;
+    let size = sizes.get(c);
+    if (size === undefined)
+        sizes.set(c, (size = partsOf(c).reduce((sum, x) => sum + sizeOf(x), 1)));
+    return size;
+}
+const counts = new WeakMap();
+/** How many questionsIn() finds. */
+export function countQuestions(c) {
+    if (typeof c === "boolean")
+        return 0;
+    if ("about" in c)
+        return 1;
+    let count = counts.get(c);
+    if (count === undefined)
+        counts.set(c, (count = partsOf(c).reduce((sum, x) => sum + countQuestions(x), 0)));
+    return count;
 }
 /** Conditions as text, to see that two of them are the same. A question is the same when it is one object. */
 const ids = new WeakMap();
@@ -56,8 +78,11 @@ export function idOf(c) {
 }
 /** What to look at as well as what the page asks about: a phone and a laptop. A box can be narrow and wide too. */
 const USUAL = { width: [360, 1280], height: [640, 900], "aspect-ratio": [0.5, 1.6], resolution: [1, 2] };
-/** Every question in these conditions, with the answers that make a difference to them. How wide the screen is comes first. */
-export function answersTo(conditions) {
+/**
+ * Every question in these conditions, with the answers that make a difference to them. How wide the screen is comes first.
+ * `alone`: of the sizes that make the same rules hold, which one stands for all of them, where the size itself says nothing more.
+ */
+export function answersTo(conditions, alone = () => undefined) {
     const asked = new Map([["width", new Set()]]);
     for (const c of conditions)
         for (const q of questionsIn(c))
@@ -70,26 +95,134 @@ export function answersTo(conditions) {
         // Answers that make the same rules hold are one situation. Of sizes, the smallest and the largest still differ.
         const alike = new Map();
         const kind = (a) => [...questions].map((q) => (q.yes(a) ? 1 : 0)).join("");
-        for (const a of answers)
-            alike.set(kind(a), [...(alike.get(kind(a)) ?? []), a]);
-        const kept = [...alike.values()].flatMap((g) => (typeof g[0] === "number" && g.length > 1 ? [g[0], g[g.length - 1]] : [g[0]]));
+        for (const a of answers) {
+            const key = kind(a);
+            (alike.get(key) ?? alike.set(key, []).get(key)).push(a);
+        }
+        const one = alone(about);
+        const kept = [...alike.values()].flatMap((g) => (typeof g[0] !== "number" || g.length === 1 || one === "smallest" ? [g[0]] : one === "largest" ? [g.at(-1)] : [g[0], g.at(-1)]));
         const now = [...questions].find((q) => q.now !== undefined)?.now;
         return [about, { answers: kept, ...(now === undefined ? {} : { now: alike.get(kind(now))[0] }) }];
     }));
 }
+/** How many steps `answersTo` takes: every answer is tried on every question about the same thing. */
+export function toAnswer(conditions) {
+    const asked = new Map();
+    const seen = new Set();
+    let steps = 1;
+    for (const c of conditions) {
+        for (const q of questionsIn(c)) {
+            steps += 0.1;
+            if (seen.has(q))
+                continue;
+            seen.add(q);
+            const sum = asked.get(q.about) ?? { questions: 0, answers: 0 };
+            asked.set(q.about, { questions: sum.questions + 1, answers: sum.answers + q.answers.length });
+        }
+    }
+    for (const { questions, answers } of asked.values())
+        steps += (questions * answers) / 25;
+    return steps;
+}
 /** The widths to look at for something that has to hold: a phone's and a laptop's where it can, and where it starts and ends. */
 export const widthsWith = (c) => answersTo([c]).get("width").answers.map(Number).filter((width) => given(c, (q) => (q.about === "width" ? width : undefined)) !== false);
-/** A situation with every answer to one more question. A box is not wider than the screen it is on. */
-export const answered = (s, about, answers) => answers.filter((a, i) => i === 0 || !about.endsWith(" width") || Number(a) <= Number(s.get("width"))).map((a) => new Map([...s, [about, a]]));
-/** The questions of a condition under another name, for a box that is measured instead of the screen. */
-export function renamed(c, name) {
+/** The answers to one more question that can go with a situation. A box is not wider than the screen it is on. */
+const possible = (s, about, answers) => about.endsWith(" width") ? answers.filter((a, i) => i === 0 || Number(a) <= Number(s.get("width"))) : answers;
+/** A situation with every answer to one more question. */
+export const answered = (s, about, answers) => possible(s, about, answers).map((a) => new Map([...s, [about, a]]));
+/** How many situations these questions make of one. Look at it before making them: the numbers multiply. */
+export const countAnswered = (s, asked) => {
+    let count = 1;
+    for (const [about, { answers }] of asked)
+        count *= possible(s, about, answers).length;
+    return count;
+};
+/**
+ * Goes through every combination of answers to these questions, the last question first, without keeping them. `now` is
+ * called with each new answer, and says which question that is about. `s` changes while this goes on.
+ */
+export function eachSituation(asked, now, done) {
+    const s = new Map();
+    const go = (i) => {
+        if (i === asked.length)
+            return done();
+        const [about, { answers }] = asked[i];
+        for (const a of possible(s, about, answers)) {
+            s.set(about, a);
+            now(s, i);
+            go(i + 1);
+        }
+    };
+    go(0);
+}
+function renamed(c, box) {
     if (typeof c === "boolean")
         return c;
     if ("about" in c)
-        return { ...c, about: name(c.about) };
+        return { ...c, about: `${box} ${c.about}` };
     if ("not" in c)
-        return { not: renamed(c.not, name) };
-    return "all" in c ? { all: c.all.map((x) => renamed(x, name)) } : { any: c.any.map((x) => renamed(x, name)) };
+        return { not: renamed(c.not, box) };
+    return "all" in c ? { all: c.all.map((x) => renamed(x, box)) } : { any: c.any.map((x) => renamed(x, box)) };
+}
+/** The words of memory that a condition takes, with the names and numbers that go with it and without what is in it. */
+const CONDITION_KEPT = 40;
+/**
+ * Puts the conditions of one page together. A page has many elements that a selector finds in the same way, so the same
+ * conditions together are one object: it is made once, and takes the memory of one.
+ */
+export class Conditions {
+    work;
+    made = new Map();
+    numbers = new WeakMap();
+    last = 0;
+    constructor(work) {
+        this.work = work;
+    }
+    numberOf(c) {
+        if (typeof c === "boolean")
+            return c ? -1 : -2;
+        return this.numbers.get(c) ?? this.numbers.set(c, ++this.last).get(c);
+    }
+    /** `cost` is what making it takes, on top of what it takes to keep it, and `size` how many conditions there are in it. */
+    once(key, cost, size, make) {
+        let c = this.made.get(key);
+        if (c === undefined) {
+            this.work.spend(2 + key.length / 20 + cost);
+            this.work.keep(toKeep(key) + KEPT.inMap + CONDITION_KEPT + size * KEPT.object);
+            this.made.set(key, (c = make()));
+        }
+        return c;
+    }
+    together(way, list) {
+        const none = way === "&";
+        this.work.spend(list.length / 20);
+        if (list.includes(!none))
+            return !none;
+        const open = list.filter((c) => c !== none);
+        if (open.length < 2)
+            return open[0] ?? none;
+        this.work.spend(0.1 + open.length / 10);
+        const width = open.reduce((sum, c) => sum + (typeof c === "object" && (none ? "all" in c : "any" in c) ? partsOf(c).length : 1), 0);
+        return this.once(`${way}${open.map((c) => this.numberOf(c)).join()}`, width / 3, width / 3, () => (none ? all(...open) : any(...open)));
+    }
+    /** As all() and any(). */
+    all(...list) {
+        return this.together("&", list);
+    }
+    any(...list) {
+        return this.together("|", list);
+    }
+    not(c) {
+        return typeof c === "boolean" ? !c : this.once(`!${this.numberOf(c)}`, 0, 1, () => not(c));
+    }
+    /** What is left of a condition while nobody does anything to the page. */
+    atRest(c) {
+        return typeof c === "boolean" ? c : this.once(`.${this.numberOf(c)}`, sizeOf(c) / 2, sizeOf(c) / 2, () => given(c, (q) => q.now));
+    }
+    /** The questions of a condition asked of a box instead of the screen. */
+    askedOf(box, c) {
+        return typeof c === "boolean" ? c : this.once(`${this.numberOf(c)} ${box}`, sizeOf(c), 2 * sizeOf(c), () => renamed(c, box));
+    }
 }
 /** Whether a question is about the visitor's screen and what they set it to. */
 export const ofScreen = (about) => /^(?:theme|width|height|aspect-ratio|resolution|orientation|forced-colors|(?:prefers|any)-.+|hover|pointer)$|\s(?:width|height|aspect-ratio|orientation)$/.test(about);

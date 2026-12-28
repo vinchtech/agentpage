@@ -2,6 +2,7 @@ import { findFaded } from "./faded.js";
 import { mergeOutlines, PART } from "./hidden.js";
 import { addedElement, adder, isOverCopied, readPage, startTags } from "./parsed.js";
 import { findUnseen } from "./shown.js";
+import { Work } from "./work.js";
 /** Looked at per page. A slot that no longer fits is checked by its placeholder only. */
 const MAX_DRAWN = 4_000;
 /** The same for the check on readable text, which takes the first ones: the items of a long list look alike. */
@@ -67,10 +68,12 @@ function runsOf({ parts, outline, placed, icons, above, below }, spec, asWritten
  * - `parts`: each protected part whole, and around it only what a selector can reach it by;
  * - `all`: everything with its text, for the check on readable text.
  *
+ * `read` can keep what it read: these three often have the same HTML.
+ *
  * Null when a browser makes far more elements of the page than were written: it copies a <b> or an <a> that is still open
  * into every block after it.
  */
-export function pageOutline(page, spec, show) {
+export function pageOutline(page, spec, show, read = (html) => readPage(html, spec.isolation === "shadow-dom")) {
     const { outline } = page;
     const runs = runsOf(page, spec, show === "slots");
     const starts = [];
@@ -84,7 +87,7 @@ export function pageOutline(page, spec, show) {
         length += html.length;
     }
     const html = runs.map((r) => r.html).join("");
-    const nodes = readPage(html, spec.isolation === "shadow-dom");
+    const nodes = read(html);
     if (isOverCopied(nodes, startTags(html).length))
         return null;
     const runAt = (at) => {
@@ -233,17 +236,17 @@ export function pageOutline(page, spec, show) {
     return out;
 }
 /** What the page's CSS (`css`) does to the protected parts as the host draws and styles (`host`) them. */
-export function findDrawn(drawn, host, css, spec, scopeClass, inline) {
+export function findDrawn(drawn, host, css, spec, scopeClass, inline, work = new Work()) {
     if (!drawn.some((el) => el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot))))
         return [];
     const both = mergeOutlines(host, ...css);
     // The page's own elements without their styles.
     const bare = drawn.some((el) => !el.byHost && el.style) ? drawn.map((el) => (el.byHost || el.style === undefined ? el : { ...el, style: undefined })) : drawn;
-    const fadedBefore = new Set(findFaded(bare, host, spec, scopeClass, inline).map((f) => f.element));
-    const faded = findFaded(drawn, both, spec, scopeClass, inline).flatMap(({ element, ...f }) => (element === undefined || fadedBefore.has(element) ? [] : [{ ...f, code: f.code ?? "protected-slot-hidden" }]));
+    const fadedBefore = new Set(findFaded(bare, host, spec, scopeClass, inline, undefined, work).map((f) => f.element));
+    const faded = findFaded(drawn, both, spec, scopeClass, inline, undefined, work).flatMap(({ element, ...f }) => (element === undefined || fadedBefore.has(element) ? [] : [{ ...f, code: f.code ?? "protected-slot-hidden" }]));
     // One problem per placement is enough to act on.
     const seen = new Set();
-    return [...findUnseen(drawn, both, spec, scopeClass, inline), ...faded].filter(({ code, line, column }) => {
+    return [...findUnseen(drawn, both, spec, scopeClass, inline, work), ...faded].filter(({ code, line, column }) => {
         const place = `${line}:${column}:${code}`;
         return !seen.has(place) && seen.add(place);
     });

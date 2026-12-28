@@ -8,6 +8,7 @@ import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { CSS_RULES } from "../sanitize/css.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
 import { HEAD_LIMITS } from "../render/head.js";
+import { longestFor } from "../sanitize/values.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
 import { behaviourContract, resolveSlotCardinality } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
@@ -304,6 +305,8 @@ export function buildDesignGuide(spec, options = {}) {
     const l = CSS_RULES.limits;
     const limits = [
         `At most ${l.selectorsPerRule} selectors per rule. A selector has at most ${l.compoundsPerSelector} parts (.a .b > .c is 3) and ${l.simpleSelectorsPerSelector} names, states and attribute tests in all. Combinators: space, >, + and ~.`,
+        "Keep it simple enough to check. A page on which very many declarations hold for very many elements is refused: do not repeat rules, use a class instead of * or a common tag where you can, let conditions and attributes such as [data-open] set the same few properties, name the element in those rules (.plan[data-open] instead of [data-open]), and keep variables and selector lists short.",
+        `A value has at most ${longestFor("color")} characters, counted with its variables filled in. Sizes, distances and lists of filters, transforms, fonts and grid tracks have at most ${longestFor("filter")}, lists of animations and transitions, masks, clip-path and custom properties at most ${longestFor("transition")}, and backgrounds at most ${longestFor("background")}. A long list of shadows belongs in box-shadow itself, which may be longer, and not in a custom property.`,
         `Pseudo-classes: ${[...CSS_RULES.pseudoClasses].filter((p) => p !== "has").join(", ")}. A pseudo-element comes last. No * inside :not(). An attribute test compares with at most 100 characters.`,
         `At-rules nest at most ${l.atRuleDepth} deep. @keyframes stands at the top level, with a plain name and only from, to and percentages.`,
         `@media tests: ${[...CSS_RULES.mediaFeatures].join(", ")}.`,

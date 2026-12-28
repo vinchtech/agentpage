@@ -1,4 +1,5 @@
-import { inBrackets, measure, pieces } from "./values.js";
+import { inBrackets, measure, pieces, readerFor } from "./values.js";
+import { KEPT, toKeep, toRead, Work } from "./work.js";
 /** Marks the outermost elements of every protected part, with the name of its slot. An author cannot write it. */
 export const PART = "data-ap-part";
 /** How `states` lists a theme test. */
@@ -40,9 +41,28 @@ const GROUPS = {
 export const HIDING_PROPERTIES = new Set([...Object.values(GROUPS).flat(), "animation", "animation-name"]);
 const FAR = 900;
 const first = (v) => v?.numbers[0];
-const clipped = (get) => ["overflow", "overflow-x", "overflow-y"].some((p) => get(p)?.words.some((w) => w === "hidden" || w === "clip"));
+/** Whether a property has a value of which this is so. */
+const is = (read, question, value, look) => value !== undefined && read.value(question, value, look);
+const clipped = (get, read) => ["overflow", "overflow-x", "overflow-y"].some((p) => is(read, "clips", get(p), ({ words }) => words.some((w) => w === "hidden" || w === "clip")));
+/** A size of nothing, and a place far off the screen. */
+const small = (n) => Math.abs(n) < 0.01;
+const isFar = ({ numbers }) => numbers.some(({ value, unit }) => (unit === "px" ? value <= -FAR || value >= FAR * 5 : /^(?:vw|vh|em|rem)$/.test(unit) && value <= -100));
+/** The properties that an animation with one of the names in this value sets. */
+export function animatedBy(value, { keyframes }, work) {
+    if (!value || keyframes.size === 0)
+        return NONE;
+    return readerFor(work).value(keyframes, value, ({ words, names = [] }) => {
+        const sets = [...new Set([...words, ...names])].flatMap((name) => keyframes.get(name) ?? []);
+        if (sets.length === 0)
+            return NONE;
+        work.spend(sets.reduce((sum, set) => sum + set.size, 0) / 5);
+        return new Set(sets.flatMap((set) => [...set]));
+    });
+}
+const NONE = new Set();
 /** Whether a filter leaves too little to recognise, counted for the whole of it. */
-export function filtersAway(text) {
+export function filtersAway(text, work = new Work()) {
+    work.spend(4 * toRead(text));
     let seen = 1;
     for (const call of pieces(text.toLowerCase())) {
         const name = call.slice(0, Math.max(0, call.indexOf("(")));
@@ -57,9 +77,8 @@ export function filtersAway(text) {
     }
     return seen < 0.5;
 }
-/** Which declaration in this look hides the element, per group. */
-function hides(group, look) {
-    const get = (p) => look.get(p)?.value;
+/** Which declaration hides an element with these values, per group. */
+function hides(group, get, read) {
     switch (group) {
         case "display":
             return get("display")?.words[0] === "none" ? "display" : null;
@@ -73,14 +92,12 @@ function hides(group, look) {
             const n = first(get("font-size"));
             return n && (n.value <= 0 || (n.unit === "px" && n.value <= 1)) ? "font-size" : null;
         }
-        case "scale": {
-            const small = (n) => Math.abs(n) < 0.01;
-            if (get("transform")?.scales.some(small))
+        case "scale":
+            if (is(read, "scaled away", get("transform"), ({ scales }) => scales.some(small)))
                 return "transform";
-            return get("scale")?.numbers.some((n) => small(n.unit === "%" ? n.value / 100 : n.value)) ? "scale" : null;
-        }
+            return is(read, "small", get("scale"), ({ numbers }) => numbers.some((n) => small(n.unit === "%" ? n.value / 100 : n.value))) ? "scale" : null;
         case "box":
-            if (!clipped(get))
+            if (!clipped(get, read))
                 return null;
             return GROUPS.box.slice(0, 8).find((p) => { const n = first(get(p)); return n && n.value <= 0; }) ?? null;
         case "place": {
@@ -90,13 +107,51 @@ function hides(group, look) {
                     return false;
                 if ((/^(?:left|right|top|bottom|inset)/.test(p)) && !positioned)
                     return false;
-                return get(p)?.numbers.some(({ value, unit }) => (unit === "px" ? value <= -FAR || value >= FAR * 5 : /^(?:vw|vh|em|rem)$/.test(unit) && value <= -100));
+                return is(read, "far", get(p), isFar);
             }) ?? null;
         }
     }
 }
-/** By its names alone, without its `tests` and `asks`. */
-export const partMatches = (p, el) => !p.host && (p.tag === undefined || p.tag === el.tag) && (!p.root || el.parent < 0) && p.ids.every((id) => id === el.id) && p.classes.every((c) => el.classes.includes(c));
+/** What finding the elements for a selector costs: per stretch of its text, per part, per element that is compared with one, and per element in a pass over the page. */
+const MATCH = { selector: 1, part: 1, element: 0.1, pass: 0.01 };
+/** What a list with a yes or no for each element takes to keep. */
+const ofFlags = (elements) => KEPT.map + elements / 8;
+const classSets = new WeakMap();
+/** An element can have hundreds of classes, and a part of a selector too. */
+function hasClasses({ classes }, names) {
+    if (classes.length <= 8 || names.length === 1)
+        return names.every((name) => classes.includes(name));
+    let set = classSets.get(classes);
+    if (!set)
+        classSets.set(classes, (set = new Set(classes)));
+    return names.every((name) => set.has(name));
+}
+/** By its names alone, without its `tests` and `asks`. What that takes is in `toCompare`. */
+export const partMatches = (p, el) => !p.host && (p.tag === undefined || p.tag === el.tag) && (!p.root || el.parent < 0) && p.ids.every((id) => id === el.id) && (p.classes.length === 0 || hasClasses(el, p.classes));
+/** What comparing one element with the names of this part costs: it can have many. */
+export const toCompare = ({ ids, classes }) => MATCH.element * (1 + ids.length + classes.length);
+/** Which of these elements a part of a selector can be for: all with one of its names, or all of them when it has none. */
+export function endingIn(elements) {
+    const byName = new Map();
+    const add = (name, e) => void (byName.get(name)?.push(e) ?? byName.set(name, [e]));
+    elements.forEach(({ tag, id, classes }, e) => {
+        add(tag, e);
+        if (id)
+            add(`#${id}`, e);
+        for (const c of new Set(classes))
+            add(`.${c}`, e);
+    });
+    const all = elements.map((_, e) => e);
+    return ({ tag, ids, classes }) => {
+        let least = tag === undefined ? all : (byName.get(tag) ?? []);
+        for (const name of [...ids.map((id) => `#${id}`), ...classes.map((c) => `.${c}`)]) {
+            const those = byName.get(name) ?? [];
+            if (those.length < least.length)
+                least = those;
+        }
+        return least;
+    };
+}
 /** Whether this has `:host` in it, also within an :is() or a :not(). */
 const namesHost = (p) => p.host || [...(p.tests ?? []), ...(p.asks ?? [])].some((t) => "any" in t && t.any.some((inner) => inner.length === 1 && namesHost(inner[0])));
 /**
@@ -116,86 +171,202 @@ export function outside(parts, root, shadow) {
     return { above, before };
 }
 /** Whether it depends on what the site has around the page. */
-const looksOutside = (parts, root, shadow) => {
+const looksOutside = (parts, root, shadow, work) => {
+    work.spend(MATCH.part * parts.length);
     const { above, before } = outside(parts, root, shadow);
     return parts.some((p, i) => (i > 0 && (/[+~]/.test(p.combinator) ? before[i - 1] && partMatches(p, root) : above[i - 1] && !(shadow && parts[i - 1].host))) ||
-        p.tests?.some((t) => t.any.some((inner) => looksOutside(inner, root, shadow))));
+        p.tests?.some((t) => t.any.some((inner) => looksOutside(inner, root, shadow, work))));
 };
 const TURNED = { missing: "missing", certain: "possible", possible: "certain" };
-/** For each element, whether the selector matches it. One pass over the page: bit i means "matches the first i+1 parts". */
-function matchAll(parts, elements, shadow, site) {
-    const n = elements.length;
-    const own = new Uint32Array(n);
-    const around = new Uint32Array(n);
-    const before = new Uint32Array(n);
-    const out = new Uint8Array(n);
-    const done = 1 << (parts.length - 1);
-    const tests = parts.map((p) => p.tests?.map((t) => ({ not: t.not, hits: t.any.map((inner) => matchAll(inner, elements, shadow, t.not ? TURNED[site] : site)) })));
-    const { above, before: beside } = outside(parts, elements[0], shadow);
-    const bits = (list) => list.reduce((sum, yes, i) => (yes && (site === "possible" || (shadow && parts[i].host)) ? sum | (1 << i) : sum), 0);
-    const [over, next] = [bits(above), bits(beside)];
-    for (let e = 0; e < n; e++) {
-        const el = elements[e];
-        const isRoot = el.parent < 0;
-        const up = isRoot ? over : around[el.parent];
-        let mine = 0;
-        for (let i = 0; i < parts.length; i++) {
-            const p = parts[i];
-            if (i > 0) {
-                const from = p.combinator === " " ? up
-                    : p.combinator === ">" ? (isRoot ? over : own[el.parent])
-                        : isRoot ? next
-                            : el.previous < 0 ? 0
-                                : p.combinator === "+" ? own[el.previous] : before[el.previous];
-                if (!(from & (1 << (i - 1))))
-                    continue;
-            }
-            if (partMatches(p, el) && (tests[i]?.every((t) => t.hits.some((hit) => hit[e]) !== t.not) ?? true))
-                mine |= 1 << i;
-        }
-        own[e] = mine;
-        around[e] = mine | up;
-        before[e] = mine | (el.previous < 0 ? 0 : before[el.previous]);
-        if (mine & done)
-            out[e] = 1;
+/** What a rule that is for none of them gives. */
+export const NOTHING = { at: [], maybe: new Set() };
+const keys = new WeakMap();
+/** A part of a selector as text, to see that two of them are the same. */
+export function keyOf(part) {
+    let key = keys.get(part);
+    if (key === undefined)
+        keys.set(part, (key = JSON.stringify(part)));
+    return key;
+}
+const named = new WeakMap();
+/** The same without the states, attributes and places that it asks for, which make no difference to `partMatches`. */
+function namesOf(part) {
+    const { asks, ...names } = part;
+    if (!asks)
+        return keyOf(part);
+    let key = named.get(part);
+    if (key === undefined) {
+        // `outside` looks for `:host` in these.
+        const lists = asks.filter((ask) => "any" in ask);
+        named.set(part, (key = JSON.stringify(lists.length ? { ...names, asks: lists } : names)));
     }
-    return out;
+    return key;
+}
+/**
+ * Finds the elements of a page for its selectors, which often start in the same way. What was found for the first parts of
+ * one is used for the others, and only elements with the names in a part are compared with it.
+ */
+function finder(elements, shadow, work) {
+    const count = elements.length;
+    const root = elements[0];
+    const parents = Int32Array.from(elements, (el) => el.parent);
+    const previous = Int32Array.from(elements, (el) => el.previous);
+    const named = endingIn(elements);
+    const flags = (at) => { work.keepForAll(ofFlags(count)); const out = new Uint8Array(count); for (const e of at)
+        out[e] = 1; return out; };
+    /** Per beginning of a selector its number, so that longer ones are compared by the last part and that number. */
+    const numbers = new Map();
+    const known = new Map();
+    const lists = new Map();
+    /** The elements that match one of the selectors in a list. */
+    const inList = ({ any }, site) => {
+        const key = `${site} ${JSON.stringify(any)}`;
+        work.spend(MATCH.selector * toRead(key));
+        let out = lists.get(key);
+        if (!out) {
+            work.keepForAll(toKeep(key) + KEPT.inMap + ofFlags(count));
+            const is = new Uint8Array(count);
+            for (const inner of any)
+                for (const e of find(inner, site))
+                    is[e] = 1;
+            work.spend(MATCH.pass * count);
+            const at = [];
+            is.forEach((yes, e) => { if (yes)
+                at.push(e); });
+            work.keepForAll(at.length * KEPT.item);
+            // A copy has no spare room, which a list that grew does.
+            lists.set(key, (out = { at: at.slice(), is }));
+        }
+        return out;
+    };
+    /** For an element that is not the root: whether what is found stands there, seen from it. */
+    const from = (found, way) => {
+        const is = (found.is ??= flags(found.at));
+        if (way === ">")
+            return (e) => is[parents[e]] === 1;
+        if (way === "+")
+            return (e) => previous[e] >= 0 && is[previous[e]] === 1;
+        const [name, next] = way === " " ? ["around", parents] : ["before", previous];
+        let all = found[name];
+        if (!all) {
+            work.spend(MATCH.pass * count);
+            work.keepForAll(ofFlags(count));
+            all = is.slice();
+            if (way === " " && found.over)
+                all[0] = 1;
+            for (let e = 1; e < count; e++)
+                if (next[e] >= 0)
+                    all[e] |= all[next[e]];
+            found[name] = all;
+        }
+        return (e) => next[e] >= 0 && all[next[e]] === 1;
+    };
+    const next = (part, before, site, over, beside) => {
+        const { combinator } = part;
+        if (before && before.at.length === 0 && !before.over && !before.beside)
+            return { at: [], over, beside };
+        const tests = (part.tests ?? []).map((t) => ({ not: t.not, ...inList(t, t.not ? TURNED[site] : site) }));
+        let near = named(part);
+        for (const { not, at } of tests)
+            if (!not && at.length < near.length)
+                near = at;
+        const stands = before && from(before, combinator);
+        const onRoot = !before || (combinator === " " || combinator === ">" ? before.over : before.beside);
+        work.spend(MATCH.part + near.length * (toCompare(part) + (MATCH.element * tests.length) / 4));
+        return { at: near.filter((e) => (e === 0 ? onRoot : !stands || stands(e)) && partMatches(part, elements[e]) && tests.every((t) => (t.is[e] === 1) !== t.not)).slice(), over, beside };
+    };
+    const find = (parts, site) => {
+        if (named(parts.at(-1)).length === 0)
+            return [];
+        const { above, before: beside } = outside(parts, root, shadow);
+        let found = null;
+        let number = -1;
+        parts.forEach((part, i) => {
+            const counts = site === "possible" || (shadow && part.host === true);
+            const key = `${i ? number : site} ${namesOf(part)}`;
+            work.spend(MATCH.selector * toRead(key));
+            if (!numbers.has(key)) {
+                work.keepForAll(toKeep(key) + KEPT.inMap);
+                numbers.set(key, numbers.size);
+            }
+            number = numbers.get(key);
+            if (!known.has(number)) {
+                const now = next(part, found, site, counts && above[i], counts && beside[i]);
+                work.keepForAll(KEPT.inMap + KEPT.object + now.at.length * KEPT.item);
+                known.set(number, now);
+            }
+            found = known.get(number);
+        });
+        return found.at;
+    };
+    return find;
 }
 const pages = new WeakMap();
-/** Shared by the checks of one page, because matching all its selectors is most of their work. */
-export function pageElements(outline, scopeClass, isolation) {
+/** Shared by the checks of one page, which ask for the same selectors. The first of them says where to count the work. */
+export function pageElements(outline, scopeClass, isolation, work = new Work()) {
     const known = pages.get(outline)?.get(scopeClass);
     if (known)
         return known;
     const shadow = isolation === "shadow-dom";
     const root = { tag: "div", classes: [scopeClass], parent: -1, previous: -1, text: false, hidden: false, behaviour: false, line: 0, column: 0 };
     const elements = [root, ...outline.map((el) => ({ ...el, parent: el.parent + 1, previous: el.previous < 0 ? -1 : el.previous + 1 }))];
-    const names = new Set(elements.flatMap((el) => [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])]));
-    const nothing = new Uint8Array(elements.length);
-    const onlyRoot = Uint8Array.from(elements, (_, e) => (e === 0 ? 1 : 0));
-    const memo = new Map();
+    const onlyRoot = { at: [0], maybe: new Set() };
+    // A site knows what it has around the page, and does not write its own rules to hide anything. Those do not count as work.
+    const [byPage, bySite] = [finder(elements, shadow, work), finder(elements, shadow, work.forSite())];
+    const found = { page: new WeakMap(), site: new WeakMap() };
     const matches = (rule) => {
         if (rule.host)
             return onlyRoot;
-        // A site knows what it has around the page, and does not write its own rules to hide anything.
-        const byPage = rule.origin !== "host";
-        const isHere = rule.parts.every((p) => p.classes.every((c) => names.has(`.${c}`)) && p.ids.every((id) => names.has(`#${id}`)));
-        const unsure = byPage && looksOutside(rule.parts, root, shadow);
-        if (!isHere && !unsure)
-            return nothing;
-        const key = `${byPage} ${JSON.stringify(rule.parts)}`;
-        let m = memo.get(key);
-        if (!m) {
-            m = isHere ? matchAll(rule.parts, elements, shadow, byPage ? "certain" : "missing") : nothing;
-            if (unsure) {
-                const can = matchAll(rule.parts, elements, shadow, "possible");
-                m = m.map((yes, e) => (yes ? 1 : can[e] ? 2 : 0));
-            }
-            memo.set(key, m);
-        }
-        return m;
+        const before = found[rule.origin === "host" ? "site" : "page"];
+        let hits = before.get(rule.parts);
+        if (!hits)
+            before.set(rule.parts, (hits = rule.origin === "host" ? certain(bySite(rule.parts, "missing")) : find(rule.parts)));
+        return hits;
     };
-    const page = { elements, matches };
+    const same = new Map();
+    /** Rules with the same selector get the same answer, as one object. */
+    const certain = (at) => (at.length === 0 ? NOTHING : (same.get(at) ?? same.set(at, { at, maybe: NOTHING.maybe }).get(at)));
+    const unsure = new Map();
+    const find = (parts) => {
+        const sure = byPage(parts, "certain");
+        if (!looksOutside(parts, root, shadow, work))
+            return certain(sure);
+        const can = byPage(parts, "possible");
+        if (can === sure)
+            return certain(sure);
+        let known = unsure.get(sure);
+        if (!known)
+            unsure.set(sure, (known = new Map()));
+        let hits = known.get(can);
+        if (!hits) {
+            work.spend(MATCH.element * (can.length + sure.length));
+            work.keepForAll(KEPT.map + KEPT.object + can.length * (KEPT.inSet + KEPT.item));
+            const maybe = new Set(can);
+            for (const e of sure)
+                maybe.delete(e);
+            known.set(can, (hits = maybe.size === 0 ? certain(sure) : { at: [...sure, ...maybe].sort((a, b) => a - b), maybe }));
+        }
+        return hits;
+    };
+    const ending = endingIn(elements);
+    const flags = new Map();
+    const named = (part) => {
+        const { tag, ids, classes, root, host } = part;
+        const key = JSON.stringify([tag, ids, classes, root, host]);
+        work.spend(MATCH.selector * toRead(key));
+        let out = flags.get(key);
+        if (!out) {
+            const near = ending(part);
+            work.spend(MATCH.pass * elements.length + near.length * toCompare(part));
+            work.keepForAll(toKeep(key) + KEPT.inMap + ofFlags(elements.length));
+            flags.set(key, (out = new Uint8Array(elements.length)));
+            for (const e of near)
+                if (partMatches(part, elements[e]))
+                    out[e] = 1;
+        }
+        return out;
+    };
+    const page = { elements, matches, named };
     pages.set(outline, new Map([...(pages.get(outline) ?? []), [scopeClass, page]]));
     return page;
 }
@@ -209,13 +380,15 @@ export function aimsAtPart(rule, spec) {
     }
     return inside;
 }
+const ALONE = { visibility: ["visibility"], size: ["size"] };
 const WHOLE = ["display", "opacity", "place", "scale", "box"];
 const written = (value) => [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
 /** Text visitors cannot see. */
-export function findHidden(outline, css, scopeClass, isolation, inline) {
-    const { elements, matches } = pageElements(outline, scopeClass, isolation);
+export function findHidden(outline, css, scopeClass, isolation, inline, work = new Work()) {
+    const { elements, matches, named } = pageElements(outline, scopeClass, isolation, work);
     if (!elements.some((el) => el.text))
         return [];
+    const read = readerFor(work);
     // What each element looks like by the rules that always hold.
     const looks = elements.map(() => new Map());
     const sometimes = [];
@@ -226,14 +399,21 @@ export function findHidden(outline, css, scopeClass, isolation, inline) {
             sometimes.push(rule);
             continue;
         }
-        const hit = matches(rule);
-        if (hit.includes(2))
+        const hiding = [...rule.declarations].filter(([prop]) => HIDING_PROPERTIES.has(prop));
+        if (hiding.length === 0)
+            continue;
+        const { at, maybe } = matches(rule);
+        if (maybe.size)
             sometimes.push(rule);
-        for (let e = 0; e < hit.length; e++) {
-            if (hit[e] !== 1)
+        if (rule.origin !== "host")
+            work.spend(1 + (at.length * hiding.length) / 3);
+        for (const e of at) {
+            if (maybe.has(e))
                 continue;
-            for (const [prop, value] of rule.declarations) {
+            for (const [prop, value] of hiding) {
                 const now = looks[e].get(prop);
+                if (!now)
+                    work.keep(KEPT.inMap + KEPT.object);
                 if (!now || rule.specificity >= now.specificity)
                     looks[e].set(prop, { value, line: rule.line, specificity: rule.specificity });
             }
@@ -244,53 +424,60 @@ export function findHidden(outline, css, scopeClass, isolation, inline) {
             for (const [prop, value] of inline(el.style))
                 looks[e].set(prop, { value, line: 0, specificity: Number.POSITIVE_INFINITY });
     });
+    const valueOf = (e) => (p) => looks[e].get(p)?.value;
+    /** Per group the rules that set one of its properties now and then, with the elements that each may be for. */
+    const undoing = new Map();
     /** Whether a state, a screen size or an animation can undo this on the element. */
     const broughtBack = (e, group) => {
         const props = GROUPS[group];
-        const el = elements[e];
-        for (const { words = [], names = [] } of [looks[e].get("animation")?.value ?? {}, looks[e].get("animation-name")?.value ?? {}]) {
-            if ([...words, ...names].some((name) => props.some((p) => css.keyframes.get(name)?.has(p))))
+        for (const from of ["animation", "animation-name"]) {
+            const sets = animatedBy(valueOf(e)(from), css, work);
+            if (sets.size > 0 && props.some((p) => sets.has(p)))
                 return true;
         }
-        return sometimes.some((rule) => {
-            if (!props.some((p) => rule.declarations.has(p)) || !partMatches(rule.parts[rule.parts.length - 1], el))
+        if (!undoing.has(group)) {
+            work.spend((sometimes.length * props.length) / 20);
+            undoing.set(group, sometimes.filter((rule) => props.some((p) => rule.declarations.has(p))).map((rule) => ({ rule, at: named(rule.parts.at(-1)) })));
+        }
+        work.spend(undoing.get(group).length / 30);
+        return undoing.get(group).some(({ rule, at }) => {
+            if (at[e] !== 1)
                 return false;
-            const then = new Map(looks[e]);
-            for (const [p, value] of rule.declarations)
-                then.set(p, { value, line: rule.line, specificity: 0 });
-            return hides(group, then) === null;
+            if (rule.origin !== "host")
+                work.spend(props.length / 4);
+            return hides(group, (p) => rule.declarations.get(p) ?? valueOf(e)(p), read) === null;
         });
     };
     /** Why the element itself, as styled, is not visible; null when it is. */
     const own = new Map();
     const ownReason = (e, groups) => {
-        const key = `${e} ${groups.join()}`;
-        if (own.has(key))
-            return own.get(key);
+        const known = own.get(groups) ?? own.set(groups, []).get(groups);
+        if (known[e] !== undefined)
+            return known[e];
         let reason = null;
         for (const group of groups) {
-            const prop = hides(group, looks[e]);
+            const prop = hides(group, valueOf(e), read);
             // A behaviour can undo what is not displayed or see-through, not text without a size or off the screen.
             if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e].behaviour))
                 continue;
             if (broughtBack(e, group))
                 continue;
             const { value, line } = looks[e].get(prop);
-            reason = `${prop}: ${written(value)}${line ? ` in line ${line} of the CSS` : ""}`;
+            reason = `${prop}: ${read.value("written", value, written)}${line ? ` in line ${line} of the CSS` : ""}`;
             break;
         }
-        own.set(key, reason);
-        return reason;
+        return (known[e] = reason);
     };
     /** Properties an element inside can set back; the nearest element that sets them decides. */
     const inherited = (e, group) => {
         const prop = group === "size" ? "font-size" : "visibility";
         for (let i = e; i >= 0; i = elements[i].parent) {
+            work.spend(0.1);
             const value = looks[i].get(prop)?.value;
             if (!value)
                 continue;
-            if (hides(group, looks[i]))
-                return ownReason(i, [group]);
+            if (hides(group, valueOf(i), read))
+                return ownReason(i, ALONE[group]);
             if (!(group === "size" && ["em", "%"].includes(first(value)?.unit ?? "")) && value.words[0] !== "inherit")
                 return null;
         }
@@ -298,6 +485,7 @@ export function findHidden(outline, css, scopeClass, isolation, inline) {
     };
     const hiddenReason = (e) => {
         for (let i = e; i >= 0; i = elements[i].parent) {
+            work.spend(0.1);
             const reason = ownReason(i, WHOLE);
             if (reason)
                 return reason;
@@ -307,6 +495,7 @@ export function findHidden(outline, css, scopeClass, isolation, inline) {
     /** The `hidden` attribute, unless a behaviour here or one that names the element may take it off. */
     const byAttribute = (e) => {
         for (let i = e, hidden = false; i >= 0; i = elements[i].parent) {
+            work.spend(0.1);
             if (elements[i].behaviour)
                 return false;
             hidden ||= elements[i].hidden;

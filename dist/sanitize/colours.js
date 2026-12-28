@@ -25,7 +25,13 @@ const NAMES = new Map(`
     .map((pair) => pair.split(":")));
 const clamp = (n) => Math.min(1, Math.max(0, n));
 /** A number or percentage; `whole` is what 100% stands for. */
-const amount = (s, whole) => (s === undefined || s === "none" ? 0 : s.endsWith("%") ? (Number.parseFloat(s) / 100) * whole : Number.parseFloat(s));
+const amount = (s, whole) => {
+    if (s === undefined || s === "none")
+        return 0;
+    // Browsers hold on to the largest number they have. Infinity would make the colour one that is not a number.
+    const n = Math.min(1e6, Math.max(-1e6, Number.parseFloat(s)));
+    return s.endsWith("%") ? (n / 100) * whole : n;
+};
 const degrees = (s) => {
     const n = amount(s, 360);
     return s?.endsWith("turn") ? n * 360 : s?.endsWith("grad") ? n * 0.9 : s?.endsWith("rad") ? (n * 180) / Math.PI : n;
@@ -69,7 +75,8 @@ function mixed(text, inside) {
         return null;
     const read = parts.map((part) => {
         const share = /^(\d*\.?\d+)%\s*|\s*(?<=[\s)])(\d*\.?\d+)%$/.exec(part);
-        return { colour: parseColour(share ? part.replace(share[0], "") : part, inside + 1), share: share ? Number(share[1] ?? share[2]) / 100 : undefined };
+        // Cut out where it stands: a colour that is mixed itself can have the same share in it.
+        return { colour: parseColour(share ? part.slice(0, share.index) + part.slice(share.index + share[0].length) : part, inside + 1), share: share ? Number(share[1] ?? share[2]) / 100 : undefined };
     });
     const [a, b] = read;
     const first = a.share ?? 1 - (b.share ?? 0.5);
@@ -80,6 +87,8 @@ function mixed(text, inside) {
     const { v, alpha } = mix(space, { v: [a.colour.r, a.colour.g, a.colour.b], alpha: a.colour.a }, { v: [b.colour.r, b.colour.g, b.colour.b], alpha: b.colour.a }, second / sum, how?.[2] ?? "shorter");
     return { r: v[0], g: v[1], b: v[2], a: alpha * Math.min(1, sum) };
 }
+/** How deep color-mix() can stand in color-mix(). */
+const MOST_MIXES = 32;
 /** The colour this text is, or null for one that cannot be worked out here, such as currentcolor or one from calc(). */
 export function parseColour(text, inside = 0) {
     const value = text.trim().toLowerCase();
@@ -88,7 +97,7 @@ export function parseColour(text, inside = 0) {
     const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(value)?.[1] ?? NAMES.get(value);
     if (hex)
         return fromHex(hex);
-    if (inside < 8 && value.startsWith("color-mix(") && value.endsWith(")"))
+    if (inside < MOST_MIXES && value.startsWith("color-mix(") && value.endsWith(")"))
         return mixed(value.slice(10, -1), inside);
     const call = /^(rgba?|hsla?|hwb|oklch|oklab|lch|lab|color)\(([^()]*)\)$/.exec(value);
     if (!call)

@@ -1,3 +1,4 @@
+import { KEPT, toKeep, toRead } from "./work.js";
 const clamp = (n) => Math.min(1, Math.max(0, n));
 const each = (c, f) => c.map((n) => clamp(f(n)));
 const rows = (m, [r, g, b]) => [0, 3, 6].map((i) => clamp(m[i] * r + m[i + 1] * g + m[i + 2] * b));
@@ -25,9 +26,9 @@ const FUNCTIONS = {
     },
 };
 const ANGLES = { deg: Math.PI / 180, grad: Math.PI / 200, rad: 1, turn: 2 * Math.PI };
-function filtered(text, colour) {
-    let c = [colour.r, colour.g, colour.b];
-    let a = colour.a;
+/** The functions in this filter that change a flat colour, or null when that is not known. */
+function stepsIn(text) {
+    const steps = [];
     const CALL = /([a-z-]+)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g;
     if (text.replace(CALL, "").trim())
         return null;
@@ -40,25 +41,61 @@ function filtered(text, colour) {
             return null;
         const turns = name === "hue-rotate";
         const n = m[1] === undefined ? (turns ? 0 : 1) : Number(m[1]) * (m[2] === "%" ? 0.01 : (ANGLES[m[2] ?? ""] ?? 1));
+        const change = FUNCTIONS[name];
         if (name === "opacity")
-            a *= clamp(n);
-        else if (FUNCTIONS[name])
-            c = FUNCTIONS[name](c, n);
+            steps.push(clamp(n));
+        else if (change)
+            steps.push((c) => change(c, n));
         else
             return null;
+    }
+    return steps;
+}
+function filtered(steps, colour) {
+    let c = [colour.r, colour.g, colour.b];
+    let a = colour.a;
+    for (const step of steps) {
+        if (typeof step === "number")
+            a *= step;
+        else
+            c = step(c);
     }
     return { r: c[0], g: c[1], b: c[2], a };
 }
 const CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ r: i & 1, g: (i >> 1) & 1, b: i >> 2, a: 1 }));
 /**
- * This colour with the filter over it, or null when that cannot be worked out. Behind an unknown colour (null) it is
- * known only when the filter makes everything the same, as brightness(0) does.
+ * Gives a colour with a filter over it, or null when that cannot be worked out. Behind an unknown colour (null) it is
+ * known only when the filter makes everything the same, as brightness(0) does. Each filter is read once, and worked out
+ * once for each colour.
  */
-export function filterColour(text, colour) {
-    const lower = text.toLowerCase();
-    if (colour)
-        return filtered(lower, colour);
-    const [first, ...rest] = CORNERS.map((c) => filtered(lower, c));
-    return first && first.a === 1 && rest.every((c) => c && ["r", "g", "b"].every((k) => Math.abs(c[k] - first[k]) < 0.01)) ? first : null;
+export function filterColours(work) {
+    const filters = new Map();
+    const make = (steps, colour) => {
+        work.spend((steps.length * (colour ? 1 : CORNERS.length)) / 3);
+        if (colour)
+            return filtered(steps, colour);
+        const [first, ...rest] = CORNERS.map((c) => filtered(steps, c));
+        return first && first.a === 1 && rest.every((c) => ["r", "g", "b"].every((k) => Math.abs(c[k] - first[k]) < 0.01)) ? first : null;
+    };
+    return (text, colour) => {
+        work.spend(1);
+        let filter = filters.get(text);
+        if (!filter) {
+            work.spend(5 * toRead(text));
+            filter = { steps: stepsIn(text.toLowerCase()), known: new Map() };
+            work.keep(toKeep(text) + KEPT.inMap + KEPT.map + (filter.steps?.length ?? 0) * 2 * KEPT.object);
+            filters.set(text, filter);
+        }
+        const { steps, known } = filter;
+        if (!steps)
+            return null;
+        const key = colour ? `${colour.r} ${colour.g} ${colour.b} ${colour.a}` : "";
+        let out = known.get(key);
+        if (out === undefined) {
+            work.keep(toKeep(key) + KEPT.inMap + 2 * KEPT.object);
+            known.set(key, (out = make(steps, colour)));
+        }
+        return out;
+    };
 }
 //# sourceMappingURL=filter.js.map

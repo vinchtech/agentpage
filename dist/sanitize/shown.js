@@ -1,9 +1,10 @@
 import { parseColour } from "./colours.js";
-import { all, answered, answersTo, holds, idOf, maybe, ofScreen, questionsIn, RECENT, renamed, widthsWith } from "./conditions.js";
-import { aimsAtPart, filtersAway, pageElements, partMatches } from "./hidden.js";
-import { seen, seenFrom, shareLeft, times, transformed } from "./shapes.js";
+import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, widthsWith } from "./conditions.js";
+import { aimsAtPart, endingIn, filtersAway, pageElements } from "./hidden.js";
+import { seen, seenFrom, shareLeft, times, transformed, UNMOVED } from "./shapes.js";
 import { selectorStates, SITE } from "./states.js";
-import { filledIn, inBrackets, listed, measure, pieces } from "./values.js";
+import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor } from "./values.js";
+import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 const SIDES = ["top", "right", "bottom", "left"];
 const ANIMATION = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline"];
 const boxOf = (name) => [name, ...["top", "right", "bottom", "left", "inline", "inline-start", "inline-end", "block", "block-start", "block-end"].map((side) => `${name}-${side}`)];
@@ -18,6 +19,8 @@ export const SHOWING_PROPERTIES = new Set([
     "transform", "translate", "rotate", "scale", "transform-origin", "transform-style", "perspective", "backface-visibility",
     "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", ...ANIMATION, "transition", "transition-duration", "transition-delay",
 ]);
+/** What turns, moves or sizes an element where it stands. */
+const MOVING = ["transform", "translate", "rotate", "scale"];
 /** What an element takes from the one around it when nothing sets it, with what the browser starts from. */
 const INHERITED = {
     visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "word-spacing": "normal", "text-indent": "0", "text-align": "start", "pointer-events": "auto", "writing-mode": "horizontal-tb",
@@ -35,8 +38,22 @@ const [FAR_UP, FAR_DOWN] = [-900, 4_500];
 const FAINT = 0.5;
 /** The longest an animation may keep a part out of sight, in ms. */
 const LAST = 10_000;
+/** So many variables that use each other one after another are followed. */
+const MOST_LINKS = 500;
+/** The steps that one element takes on one screen, on top of its declarations. */
+const FRAME = 9;
+/** The words of memory that a frame takes with what it was worked out from, on top of its declarations; that of the page itself; and one place that cuts off. */
+const [FRAME_KEPT, EMPTY_KEPT, CUT_KEPT] = [160, 100, 40];
 /** Situations looked at at a time, and per page how much of this check may be done in all: about a third of a second. */
 const [MOST_SITUATIONS, MOST_WORK] = [10_000, 1_500_000];
+/** How many situations of one part to try on the others, before all of them are put together. */
+const MOST_TRIES = 20;
+const EMPTY_CUT = { left: [0, 0], top: [0, 0], height: null, rolls: [false, true] };
+/** The page itself, on whatever screen. */
+const EMPTY_PAGE = {
+    keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
+    align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null,
+};
 /** A declaration as the longer ones that it sets. */
 export function longhands(prop, text, upright) {
     const p = pieces(text);
@@ -89,35 +106,62 @@ export function longhands(prop, text, upright) {
         default: return [[prop, text]];
     }
 }
-/** The sizes in a list of grid tracks: px, or null for one that follows from what is in it. A track of 0fr is as small as that lets it. */
-function tracks(text, scale) {
-    return pieces(text ?? "").filter((t) => !/^(?:none|\[.*|\]|\/|".*")$/.test(t)).flatMap((t) => {
-        const name = t.endsWith(")") ? t.slice(0, t.indexOf("(")).toLowerCase() : "";
-        if (name === "repeat") {
-            const [times, ...of] = listed(inBrackets(t));
-            const inner = tracks(of.join(" "), scale);
-            return Array.from({ length: Math.min(50, Number(times) || 1) }, () => inner).flat();
-        }
-        const most = name === "minmax" ? listed(inBrackets(t))[1] : t;
+const setBy = new Map();
+/** Which ones those are, whatever its value is. */
+export function setsOf(prop, upright) {
+    if (prop.startsWith("--"))
+        return [prop];
+    const key = `${prop} ${upright}`;
+    return setBy.get(key) ?? setBy.set(key, longhands(prop, "0", upright).map(([name]) => name)).get(key);
+}
+/** A list of grid tracks as they are written, with what repeats written out. */
+function tracksIn(text, read, work) {
+    return read.pieces(text).filter((t) => !/^(?:none|\[.*|\]|\/|".*")$/.test(t)).flatMap((t) => {
+        if (!/^repeat\(/i.test(t))
+            return [t];
+        const [times, ...of] = listed(inBrackets(t));
+        const inner = tracksIn(of.join(" "), read, work);
+        const count = Math.min(50, Number(times) || 1);
+        work.spend((count * inner.length) / 20);
+        return Array.from({ length: count }, () => inner).flat();
+    });
+}
+/** Their sizes: px, or null for one that follows from what is in it. A track of 0fr is as small as that lets it. */
+function sizesOf(tracks, scale, read, work) {
+    work.spend(tracks.length / 5);
+    const known = new Map();
+    const sizeOf = (t) => {
+        const most = read.text("most", t, (track) => (/^minmax\(/i.test(track) ? listed(inBrackets(track))[1] : track));
         const share = /^([\d.]+)fr$/i.exec(most);
-        return [share ? (Number(share[1]) < 0.05 ? 0 : null) : measure(most, scale)];
+        return share ? (Number(share[1]) < 0.05 ? 0 : null) : read.measure(most, scale);
+    };
+    return tracks.map((t) => {
+        if (!known.has(t))
+            known.set(t, sizeOf(t));
+        return known.get(t);
     });
 }
 const say = (value) => (value.text?.includes("(") && !value.text.includes("calc(") ? value.text : [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" "));
 const told = (by) => "what" in by ? by.what : `${by.prop}: ${say(by.value)}${by.rule && by.rule.origin !== "host" ? ` in line ${by.rule.line} of the ${by.rule.origin === "shared" ? "shared " : ""}CSS` : ""}`;
 const faint = (by) => "prop" in by && by.prop === "opacity";
 /** The variables that one of these properties uses, also through another variable. */
-export function variablesFor(properties, sets) {
-    const namesIn = (text) => text.match(/--[\w-]+/g) ?? [];
+export function variablesFor(properties, sets, work) {
+    const namesIn = (text) => {
+        work.spend(toRead(text));
+        return text.match(/--[\w-]+/g) ?? [];
+    };
+    /** Per variable the texts it is set to, each once. */
     const values = new Map();
     const used = new Set();
-    for (const set of sets) {
+    // The selectors of one rule share its declarations.
+    for (const set of new Set(sets)) {
+        work.spend(set.size / 5);
         for (const [prop, { text }] of set) {
             if (text === undefined)
                 continue;
             if (prop.startsWith("--"))
-                values.set(prop, [...(values.get(prop) ?? []), text]);
-            else if (properties.has(prop))
+                (values.get(prop) ?? values.set(prop, new Set()).get(prop)).add(text);
+            else if (properties.has(prop) && text.includes("--"))
                 for (const name of namesIn(text))
                     used.add(name);
         }
@@ -130,89 +174,233 @@ export function variablesFor(properties, sets) {
     return used;
 }
 /** The variables of an element with its own on top of the ones around it. */
-export function variables(around, own) {
+export function variables(around, own, work) {
     if (own.size === 0)
         return around;
+    work.spend((around.size + own.size) / 5);
+    work.keep(KEPT.map + KEPT.inMap * (around.size + own.size));
     const out = new Map(around);
-    const busy = new Set();
+    const known = new Map();
+    /** The ones being worked out, in order, with the first of them that each leads `back` to. */
+    const open = new Map();
+    let inside;
     const valueOf = (name) => {
         const text = own.get(name);
         if (text === undefined || /^(?:inherit|unset|revert|revert-layer)$/i.test(text))
             return around.get(name) ?? null;
-        if (busy.has(name) || /^initial$/i.test(text))
+        if (known.has(name))
+            return known.get(name);
+        const busy = open.get(name);
+        if (busy) {
+            inside.back = Math.min(inside.back, busy.at);
             return null;
-        busy.add(name);
-        const value = filledIn(text, valueOf);
-        busy.delete(name);
-        return value;
+        }
+        if (/^initial$/i.test(text))
+            return null;
+        if (open.size > MOST_LINKS)
+            throw new TooMuchWork();
+        work.spend(1 + open.size / 20);
+        const [before, me] = [inside, { at: open.size, back: Number.POSITIVE_INFINITY }];
+        open.set(name, me);
+        inside = me;
+        const value = filledIn(name, text, valueOf, work);
+        inside = before;
+        if (me.back < me.at) {
+            before.back = Math.min(before.back, me.back);
+            return null;
+        }
+        // None of the variables in a circle has a value, as in browsers.
+        for (const [other, { at }] of open)
+            if (at >= me.at) {
+                open.delete(other);
+                known.set(other, null);
+            }
+        if (me.back > me.at)
+            known.set(name, value);
+        return known.get(name);
     };
     for (const name of own.keys()) {
         const value = valueOf(name);
         if (value === null)
             out.delete(name);
-        else
+        else {
+            work.keep(toKeep(value));
             out.set(name, value);
+        }
     }
     return out;
 }
 /** Whether the site has a container around the page. The page does not tell. */
 const AROUND = maybe("a container around the page");
-/** What the questions to a container are asked of. */
-const boxName = ({ tag, classes }) => `${tag}.${classes.join(".")}`;
 /** The page's rules as they work on the elements around its protected parts (`needed`). */
-function page(outline, css, spec, scopeClass, inline, needed) {
-    const { elements } = pageElements(outline, scopeClass, spec.isolation);
-    const states = selectorStates(elements, spec.behaviourPrefix, needed, spec.isolation);
+function page(outline, css, spec, scopeClass, inline, needed, work) {
+    const { elements, named } = pageElements(outline, scopeClass, spec.isolation, work);
+    const read = readerFor(work);
+    const names = new Map();
+    const boxNames = [];
+    /** What the questions to a container are asked of: a short name, the same for elements with the same tag and classes. */
+    const boxName = (e) => {
+        if (boxNames[e] !== undefined)
+            return boxNames[e];
+        const { tag, classes } = elements[e];
+        const whole = `${tag}.${classes.join(".")}`;
+        return (boxNames[e] = names.get(whole) ?? names.set(whole, `box ${names.size}`).get(whole));
+    };
+    const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, needed, spec.isolation, work);
     const styles = new Map();
     for (const e of needed) {
         const { style } = elements[e];
         if (style && !styles.has(style))
             styles.set(style, { known: inline(style), recent: inline(style, true) });
     }
-    const sets = [...css.rules.map((r) => r.declarations), ...[...styles.values()].flatMap((s) => [s.known, s.recent]), ...[...css.frames.values()].flatMap((frames) => frames.map((f) => f.declarations))];
-    const used = variablesFor(SHOWING_PROPERTIES, sets);
-    const rules = css.rules.flatMap((rule, n) => rule.print || rule.when === false || rule.pseudo === "before" || rule.pseudo === "after" || ![...rule.declarations.keys()].some((prop) => SHOWING_PROPERTIES.has(prop) || used.has(prop)) ? [] : [{ rule, n }]);
-    /** The rules that end in an element like this one, which a page often has many of. */
-    const ending = new Map();
+    // Only rules that end in one of these elements say something here.
+    const at = [...needed].sort((a, b) => a - b);
+    const ending = endingIn(at.map((e) => elements[e]));
+    const [placed, nearby] = [new Map(at.map((e, i) => [e, i])), css.rules.map((rule) => (rule.print || rule.when === false || rule.pseudo === "before" || rule.pseudo === "after" ? [] : rule.host ? [0] : ending(rule.parts.at(-1))))];
+    work.spend(css.rules.length / 5);
+    const sets = [...css.rules.filter((_, n) => nearby[n].length > 0).map((r) => r.declarations), ...[...styles.values()].flatMap((s) => [s.known, s.recent]), ...[...css.frames.values()].flatMap((frames) => frames.flatMap(({ declarations, unsure }) => (unsure ? [declarations, unsure] : [declarations])))];
+    const used = variablesFor(SHOWING_PROPERTIES, sets, work);
+    // Only with units such as vh and cqw does the size of what they are counted from say more than which rules hold. How wide
+    // the screen is always does.
+    const written = new Set(sets.flatMap((set) => [...set.values()].flatMap(({ text }) => (text === undefined ? [] : [text]))));
+    for (const text of written)
+        work.spend(toRead(text) / 5);
+    const asUnit = (unit) => [...written].some((text) => unit.test(text));
+    const sized = { screen: asUnit(/(?:v|cq)(?:h|b|min|max)/i), box: asUnit(/cq/i) };
+    /** What an element can take from the one around it because its CSS says so, and not because it always does. */
+    const inherited = new Set();
+    let [floats, gridMoves] = [false, false];
+    const layered = [...written].some((text) => /revert-layer/i.test(text));
+    /** Which side a declaration is about can then differ from one rule to the next. */
+    const turns = sets.some((set) => set.has("writing-mode"));
+    for (const set of new Set(sets)) {
+        for (const [prop, { text = "" }] of set) {
+            if (prop === "position")
+                floats ||= /absolute|fixed|var\(/i.test(text);
+            if (!prop.startsWith("--") && SHOWING_PROPERTIES.has(prop) && /inherit/i.test(text))
+                for (const upright of [false, true])
+                    for (const name of setsOf(prop, upright))
+                        if (!(name in INHERITED))
+                            inherited.add(name);
+        }
+    }
+    for (const frames of css.frames.values())
+        gridMoves ||= frames.some((f) => [...(f.unsure ?? f.declarations).keys()].some((prop) => prop.startsWith("grid")));
+    /** The rules by number, together with others whose selectors end in the same names: those are for the same elements. */
+    const endings = new Map();
+    css.rules.forEach((rule, n) => {
+        if (nearby[n].length === 0 || ![...rule.declarations.keys()].some((prop) => SHOWING_PROPERTIES.has(prop) || used.has(prop)))
+            return;
+        const has = rule.host ? null : named(rule.parts.at(-1));
+        (endings.get(has) ?? endings.set(has, { near: nearby[n], rules: [] }).get(has)).rules.push(n);
+    });
+    const groups = [...endings.values()];
+    const groupsFor = at.map(() => []);
+    [...endings].forEach(([has, { near }], g) => {
+        work.spend(near.length / 5);
+        work.keep(near.length * KEPT.item);
+        for (const i of near)
+            if (!has || has[at[i]] === 1)
+                groupsFor[i].push(g);
+    });
+    const lists = new Map();
+    /** Those that can be for an element, in their order, and the ones of them that can make it a container. Elements with the same names share them. */
     const rulesFor = (e) => {
-        const { tag, id, classes } = elements[e];
-        const key = `${tag}#${id}.${classes.join(".")} ${e === 0}`;
-        if (!ending.has(key))
-            ending.set(key, rules.filter(({ rule }) => (rule.host ? e === 0 : partMatches(rule.parts.at(-1), elements[e]))));
-        return ending.get(key);
+        const own = groupsFor[placed.get(e)];
+        const key = own.join();
+        let out = lists.get(key);
+        if (!out) {
+            const count = own.reduce((sum, g) => sum + groups[g].rules.length, 0);
+            work.spend(1 + count / 2);
+            work.keep(KEPT.map + toKeep(key) + count * KEPT.item);
+            const all = own.flatMap((g) => groups[g].rules).sort((a, b) => a - b);
+            lists.set(key, (out = { all, boxes: all.filter((n) => isBox(css.rules[n])) }));
+        }
+        return out;
     };
+    const isBox = ({ declarations }) => declarations.has("container") || declarations.has("container-name") || declarations.has("container-type");
+    /** Per element the rules that can make it a container, with when they hold: what is inside asks it again and again. */
+    const whens = new Map();
     /** When a rule holds for an element, from its selector and everything around it. */
     const whenFor = (rule, e) => {
+        work.spend(0.5);
+        if (!isBox(rule))
+            return conditionOf(rule, e);
+        const known = whens.get(e) ?? whens.set(e, new Map()).get(e);
+        let when = known.get(rule);
+        if (when === undefined) {
+            work.keep(KEPT.inMap);
+            known.set(rule, (when = conditionOf(rule, e)));
+        }
+        return when;
+    };
+    const conditionOf = (rule, e) => {
         const match = states(rule)(e);
         if (match === false)
             return false;
-        return all(rule.when, match, rule.recent ? RECENT : true, ...(rule.boxes ?? []).map(({ name, when }) => boxed(e, name, when)));
+        return conditions.all(rule.when, match, rule.recent ? RECENT : true, ...(rule.boxes ?? []).map(({ name, when }) => boxed(e, name, when)));
     };
     /** A question to a container is one about the nearest of them. */
     const boxed = (e, name, when) => {
         for (let i = elements[e].parent; i >= 0; i = elements[i].parent) {
-            for (const { rule: { declarations }, rule } of rulesFor(i)) {
+            const { boxes } = rulesFor(i);
+            work.spend(1 + boxes.length / 5);
+            for (const n of boxes) {
+                const rule = css.rules[n];
+                const { declarations } = rule;
                 const value = declarations.get("container") ?? declarations.get("container-name");
-                if (!(value || declarations.has("container-type")) || (name && ![...(value?.words ?? []), ...(value?.names ?? [])].includes(name)))
+                if ((name && !(value && read.value("names", value, ({ words, names = [] }) => new Set([...words, ...names])).has(name))))
                     continue;
                 const there = whenFor(rule, i);
                 if (there !== false)
-                    return all(there, renamed(when, (about) => `${boxName(elements[i])} ${about}`));
+                    return conditions.all(there, conditions.askedOf(boxName(i), when));
             }
         }
-        return all(AROUND, renamed(when, (about) => `${AROUND.about} ${about}`));
+        return conditions.all(AROUND, conditions.askedOf(AROUND.about, when));
     };
     const known = [];
+    /** Elements for which the same can hold share theirs. */
+    const shared = new Map();
     /** The declarations for an element that can hold, the strongest last; `starts` are those for the moment it appears. */
-    const sheets = (e) => {
-        if (known[e])
-            return known[e];
-        const out = { always: [], starts: [] };
-        for (const { rule, n } of rulesFor(e)) {
+    const sheets = (e) => (known[e] ??= sheetsFor(e));
+    const sheetsFor = (e) => {
+        const { style, byHost } = elements[e];
+        const { all } = rulesFor(e);
+        const can = [];
+        // The selectors of a rule come one after the other. Where some of them hold at the same moments, only the strongest counts.
+        const strongest = new Map();
+        all.forEach((n, i) => {
+            const rule = css.rules[n];
+            if (turns || i === 0 || css.rules[all[i - 1]].declarations !== rule.declarations)
+                strongest.clear();
             const when = whenFor(rule, e);
-            if (when !== false)
-                out[rule.starting ? "starts" : "always"].push({ n, rule, declarations: rule.declarations, when, weight: rule.specificity });
+            if (when === false)
+                return;
+            const at = rule.pseudo ? undefined : strongest.get(when);
+            if (at !== undefined && can[at].rule.specificity > rule.specificity)
+                return;
+            if (at !== undefined)
+                can[at] = { rule, n, when };
+            else {
+                if (!rule.pseudo)
+                    strongest.set(when, can.length);
+                can.push({ rule, n, when });
+            }
+        });
+        const key = `${byHost === true} ${can.map(({ n, when }) => `${n}:${idOf(when)}`).join(" ")} ${style ?? ""}`;
+        work.spend(can.length / 5 + toRead(key));
+        let out = shared.get(key);
+        if (!out) {
+            work.keep(toKeep(key) + KEPT.map + can.length * (KEPT.object + KEPT.item));
+            shared.set(key, (out = sheetsOf(e, can)));
         }
+        return out;
+    };
+    const sheetsOf = (e, can) => {
+        work.spend(can.length);
+        const out = { always: [], starts: [] };
+        for (const { rule, n, when } of can)
+            out[rule.starting ? "starts" : "always"].push({ n, rule, declarations: rule.declarations, when, weight: rule.specificity });
         const style = styles.get(elements[e].style ?? "");
         // Only the site's own `!important` is stronger.
         if (style?.known.size)
@@ -220,72 +408,272 @@ function page(outline, css, spec, scopeClass, inline, needed) {
         if (style?.recent.size)
             out.always.push({ n: -1, rule: null, declarations: style.recent, when: RECENT, weight: 1e13 });
         out.always.sort((a, b) => a.weight - b.weight);
-        return (known[e] = out);
+        return { ...out, always: telling(out.always, out.starts.length > 0, elements[e].byHost === true) };
     };
+    // What an animation is without a name in @keyframes makes no difference, unless an element takes it from the one around it.
+    const about = (kind) => sets.flatMap((set) => [...set].flatMap(([prop, { text }]) => (kind.test(prop) && text !== undefined ? [text] : [])));
+    const taken = { animation: about(/^animation/).some((text) => /inherit|var\(/i.test(text)), transition: about(/^transition/).some((text) => /inherit|var\(/i.test(text)) };
+    /** A colour, however it is written. A name such as red can also be that of an animation, and then it says more. */
+    const isColour = (text) => !css.frames.has(text.trim()) && read.text("a colour", text, (t) => /^\s*currentcolor\s*$/i.test(t) || (!isTooMuchToRead(t) && parseColour(t) !== null));
+    /** What a variable is set to. Which colour makes no difference here. */
+    const textOf = ({ text = "" }) => (isColour(text) ? "#000" : text);
+    /**
+     * These sheets without what makes no difference: an animation that is none in all of them, a transition where nothing
+     * appears, and a colour in a variable, which is the same here as any other one. So nobody has to ask when they hold.
+     */
+    const playsHere = (text) => read.text(css.frames, text, (t) => pieces(t).some((name) => css.frames.has(name.replace(/^["']|["']$/g, ""))), 8);
+    const telling = (sheets, appears, byHost) => {
+        /** What the site has without the page. */
+        const ofSite = ({ rule }) => (rule ? rule.origin === "host" : byHost);
+        const plays = taken.animation || sheets.some(({ declarations }) => [...declarations].some(([prop, { text }]) => /^animation(?:-name)?$/.test(prop) && playsHere(text ?? "")));
+        const first = new Map();
+        for (const sheet of sheets) {
+            work.spend(sheet.declarations.size / 5);
+            for (const [prop, value] of sheet.declarations) {
+                if (!prop.startsWith("--"))
+                    continue;
+                const before = first.get(prop);
+                if (!before)
+                    first.set(prop, { text: textOf(value), always: sheet.when === true, same: true, site: ofSite(sheet) });
+                else if (before.text !== textOf(value))
+                    before.same = false;
+            }
+        }
+        const seen = new Set();
+        return sheets.flatMap((sheet) => {
+            work.spend(sheet.declarations.size / 5);
+            const said = new Map([...sheet.declarations].filter(([prop]) => {
+                if (prop.startsWith("animation"))
+                    return plays;
+                if (prop.startsWith("transition"))
+                    return appears || taken.transition;
+                if (!prop.startsWith("--"))
+                    return SHOWING_PROPERTIES.has(prop);
+                const of = first.get(prop);
+                if (!used.has(prop))
+                    return false;
+                const again = seen.has(prop) && of.always && of.same && (of.site || !ofSite(sheet));
+                seen.add(prop);
+                return !again;
+            }));
+            if (said.size === 0)
+                return [];
+            if (said.size === sheet.declarations.size)
+                return [sheet];
+            work.keep(KEPT.map + said.size * KEPT.inMap);
+            return [{ ...sheet, declarations: said }];
+        });
+    };
+    /** What a text about animations or transitions says: which @keyframes it names, how long it takes in ms, and whether it goes on or leaves the element as its last frame has it. */
+    const says = {};
+    const played = (text) => read.text(says, text, (t) => {
+        const words = pieces(t);
+        return {
+            names: [...new Set(words.map((word) => word.replace(/^["']|["']$/g, "")))].filter((name) => css.frames.has(name)),
+            time: words.reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0),
+            goesOn: words.some((word) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/i.test(word)),
+            stays: words.some((word) => /^(?:forwards|both|infinite)$/i.test(word)),
+        };
+    }, 15);
     const inside = elements.map(() => []);
     /** Per element its place among the ones next to it, from 0. */
     const seats = [];
     elements.forEach((el, e) => { if (el.parent >= 0)
         seats[e] = inside[el.parent].push(e) - 1; });
-    return { elements, sheets, seats, frames: css.frames, work: { done: 0 } };
+    const splits = new Map();
+    /** As longhands(), once per text. */
+    const split = (prop, text, upright) => {
+        const key = `${prop} ${upright}`;
+        const known = splits.get(key) ?? splits.set(key, new Map()).get(key);
+        if (!known.has(text)) {
+            work.spend(3 * toRead(text));
+            const out = longhands(prop, text, upright);
+            work.keepForAll(toKeep(text) + KEPT.inMap + out.length * KEPT.object);
+            known.set(text, out);
+        }
+        return known.get(text);
+    };
+    const columns = new Map();
+    /** As tracksIn(), once per text. */
+    const tracks = (text) => {
+        if (text === undefined)
+            return [];
+        let out = columns.get(text);
+        if (!out) {
+            work.spend(2 * toRead(text));
+            out = tracksIn(text, read, work);
+            work.keepForAll(toKeep(text) + KEPT.inMap + out.length * KEPT.item);
+            columns.set(text, out);
+        }
+        return out;
+    };
+    return { elements, boxName, sheets, textOf, seats, frames: css.frames, played, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map() };
 }
+/** Whether a declaration says something here. What `font` sets besides is worked out with the frame. */
+const counted = (prop, text, rule) => text !== undefined && (prop.startsWith("--") || (SHOWING_PROPERTIES.has(prop) && text !== "calc()" && !(rule?.pseudo && !/^(?:font|line|letter)/.test(prop))));
 /** Works out the frames of a page's elements, with only the declarations that `counts` lets through. An element with less opacity than `faintest` is gone. */
 function framer(p, counts, faintest = FAINT) {
-    const { elements, seats } = p;
+    const { elements, seats, read, budget } = p;
+    const measure = (text, scale) => read.measure(text, scale);
     const memo = new Map();
+    let frames = 0;
     const own = [];
-    const sheetsOf = (e) => (own[e] ??= p.sheets(e).always.filter((s) => counts(s, elements[e])).map((s) => ({ ...s, id: idOf(s.when) })));
-    /** Elements that look the same go by the first of them. */
+    /** The same for elements that share their sheets. */
+    const sharing = new Map();
+    /** Per element what finding out which of them hold costs. */
+    const asked = [];
+    const sheetsOf = (e) => {
+        if (own[e])
+            return own[e];
+        const { always } = p.sheets(e);
+        const el = elements[e];
+        const known = sharing.get(always) ?? sharing.set(always, new Map()).get(always);
+        let out = known.get(el.byHost === true);
+        if (!out) {
+            budget.spend(always.length);
+            budget.keep(KEPT.map + always.length * (KEPT.object + 4));
+            known.set(el.byHost === true, (out = always.filter((s) => counts(s, el)).map((s, at) => ({ ...s, id: idOf(s.when), at }))));
+        }
+        return (own[e] = out);
+    };
+    /**
+     * What an element's place in this grid changes for it: nothing when all columns are written the same and nothing says how
+     * high the rows are. Null when this is no grid.
+     */
+    const grids = [];
+    const gridOf = (e) => {
+        if (grids[e] !== undefined)
+            return grids[e];
+        const said = sheetsOf(e).flatMap((s) => [...s.declarations]);
+        budget.spend(said.length / 10);
+        if (!said.some(([prop, { text }]) => prop === "display" && /grid/i.test(text ?? "")))
+            return (grids[e] = null);
+        const rounds = new Set();
+        const all = p.gridMoves || said.some(([prop, { text = "" }]) => /^grid(?:-template(?:-rows|-columns)?)?$/.test(prop) && (read.text("var or inherit", text, (t) => /var\(|inherit/i.test(t), 0.5) || p.split(prop, text, false).some(([name, t]) => {
+            if (/^(?:none|initial|unset|revert|revert-layer)$/i.test(t))
+                return false;
+            const tracks = p.tracks(t);
+            budget.spend(tracks.length / 20);
+            if (name !== "grid-template-columns")
+                return true;
+            if (tracks.some((track) => track !== tracks[0]))
+                rounds.add(tracks.length);
+            return false;
+        })));
+        return (grids[e] = (seat) => (all ? `${seat}` : [...rounds].map((n) => seat % n).join(",")));
+    };
+    /** Elements that are the same themselves have one number, whatever is around them. */
+    const kinds = new Map();
+    const kind = [];
+    const kindOf = (e) => {
+        if (kind[e] !== undefined)
+            return kind[e];
+        const el = elements[e];
+        const grid = el.parent >= 0 ? gridOf(el.parent) : null;
+        const mine = sheetsOf(e);
+        const box = mine.some((s) => s.declarations.has("container-type") || s.declarations.has("container")) ? p.boxName(e) : "";
+        const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0, grid?.(seats[e]), box, ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
+        budget.spend(toRead(key) / 2);
+        if (!kinds.has(key)) {
+            budget.keep(toKeep(key) + KEPT.inMap);
+            kinds.set(key, kinds.size);
+        }
+        return (kind[e] = kinds.get(key));
+    };
+    /** Those with the same around them as well go by the first of them. */
     const same = new Map();
     const first = [];
     const alike = (e) => {
         if (first[e] !== undefined)
             return first[e];
-        const { tag, style = "", text, attributes, parent, previous, byHost } = elements[e];
-        const up = parent < 0 ? -1 : alike(parent);
-        const inGrid = parent >= 0 && sheetsOf(parent).some((s) => /grid/i.test(s.declarations.get("display")?.text ?? ""));
-        const key = [up, tag, attributes?.get("dir"), style, text, byHost, previous < 0, inGrid && seats[e], ...sheetsOf(e).map((s) => `${s.n}:${s.id}`)].join(" ");
+        const { parent } = elements[e];
+        const key = `${parent < 0 ? -1 : alike(parent)} ${kindOf(e)}`;
         if (!same.has(key))
             same.set(key, e);
         return (first[e] = same.get(key));
     };
+    const numbers = new WeakMap();
+    let last = 0;
+    const numberOf = (of) => numbers.get(of) ?? numbers.set(of, ++last).get(of);
+    const filled = new Map();
+    /** As variables(), once for the same ones around it and the same ones of its own. */
+    const variablesIn = (around, on) => {
+        const own = new Map(on.flatMap((s) => [...s.declarations].flatMap(([prop, v]) => (prop.startsWith("--") ? [[prop, p.textOf(v)]] : []))));
+        // One that says what it was already changes nothing.
+        for (const [prop, text] of own)
+            if (around.get(prop) === text && !/var\(/i.test(text))
+                own.delete(prop);
+        if (own.size === 0)
+            return around;
+        const key = `${numberOf(around)} ${JSON.stringify([...own].map(([prop, text]) => [prop, read.mark(text)]))}`;
+        budget.spend(toRead(key) / 2);
+        let out = filled.get(key);
+        if (!out) {
+            budget.keep(toKeep(key) + KEPT.inMap);
+            filled.set(key, (out = variables(around, own, budget)));
+        }
+        return out;
+    };
+    const blamed = (by) => (!by ? "" : "what" in by ? by.what : `${by.prop} ${numberOf(by.value)} ${by.rule ? numberOf(by.rule) : ""}`);
+    const looks = new Map();
+    /**
+     * The first frame that is the same for all that is in it. Two states of an element often come to the same, and what is
+     * inside is then worked out once for both.
+     */
+    const settled = (f) => {
+        budget.spend(1 + f.cuts.length / 3);
+        const cuts = (list) => list.map(({ left, top, width, height, rolls }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]}`).join();
+        const key = [
+            blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
+            f.align, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
+            p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved),
+            ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
+            ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
+        ].join("|");
+        const before = looks.get(key);
+        if (before)
+            return before;
+        budget.keep(toKeep(key) + KEPT.inMap + f.keeps);
+        looks.set(key, f);
+        return f;
+    };
     const screenOf = (s) => ({ width: Number(s.get("width")), height: Number(s.get("height") ?? 800) });
-    /** The page itself on this screen. */
+    /** The page itself on this screen, for all framers the same one. */
     const start = (s) => {
         const { width, height } = screenOf(s);
         const [boxWidth, boxHeight] = s.get(AROUND.about) === "yes" ? ["width", "height"].map((axis) => s.get(`${AROUND.about} ${axis}`)) : [];
-        const key = `${width}x${height} ${boxWidth}x${boxHeight}`;
-        const before = memo.get(key);
+        const key = `${width}x${p.sized.screen ? height : ""} ${p.sized.box ? `${boxWidth}x${boxHeight}` : ""}`;
+        const before = p.starts.get(key);
         if (before)
             return before;
-        const cuts = [{ left: [0, 0], top: [0, 0], width, height: null, rolls: [false, true] }];
-        const frame = {
-            id: memo.size, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, vars: new Map(), font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-            align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", width, height: null, box: { width, height: null }, asked: { width: Number(boxWidth ?? width), height: Number(boxHeight ?? height) }, cuts, edge: cuts, holder: null, moved: null,
-        };
-        memo.set(key, frame);
+        const cuts = [{ ...EMPTY_CUT, width }];
+        // Its variables are a map of its own, also when there are none: `settled` tells screens apart by them.
+        const frame = { ...EMPTY_PAGE, id: -1 - p.starts.size, vars: new Map(), width, box: { width, height: null }, asked: { width: Number(boxWidth ?? width), height: Number(boxHeight ?? height) }, cuts, edge: cuts };
+        budget.keep(toKeep(key) + KEPT.inMap + EMPTY_KEPT);
+        p.starts.set(key, frame);
         return frame;
     };
     /** `still`: as one moment of an animation, which is in `on`. */
     const inside = (around, e, on, s, screen, still = false) => {
         p.work.done += 40;
+        budget.spend(FRAME + around.cuts.length / 4);
         const el = elements[e];
-        const vars = variables(around.vars, new Map(on.flatMap((s) => [...s.declarations].flatMap(([prop, v]) => (prop.startsWith("--") ? [[prop, v.text ?? ""]] : [])))));
+        const vars = variablesIn(around.vars, on);
         const set = new Map();
         let upright = around.upright;
         const put = (declarations, rule) => {
+            budget.spend(declarations.size);
             for (const [prop, value] of declarations) {
-                // What `font` sets besides is worked out below.
-                if (!SHOWING_PROPERTIES.has(prop) || value.text === undefined || value.text === "calc()" || (rule?.pseudo && !/^(?:font|line|letter)/.test(prop)))
+                if (prop.startsWith("--") || !counted(prop, value.text, rule))
                     continue;
-                const text = filledIn(value.text, (name) => vars.get(name) ?? null) ?? "unset";
+                const text = filledIn(prop, value.text, (name) => vars.get(name) ?? null, budget) ?? "unset";
                 if (/^revert-layer$/i.test(text))
                     continue;
                 if (prop === "writing-mode")
                     upright = /^(?:vertical|sideways)/i.test(text) || (around.upright && !/^horizontal/i.test(text));
-                for (const [p, t] of longhands(prop, text, upright)) {
-                    set.delete(p);
-                    set.set(p, { prop, value, rule, text: /^initial$/i.test(t) ? (INHERITED[p] ?? "initial") : t });
+                for (const [name, t] of p.split(prop, text, upright)) {
+                    set.delete(name);
+                    set.set(name, { prop, value, rule, text: /^initial$/i.test(t) ? (INHERITED[name] ?? "initial") : t });
                 }
             }
         };
@@ -295,7 +683,7 @@ function framer(p, counts, faintest = FAINT) {
             const text = set.get(prop)?.text;
             return text === undefined || /^(?:initial|unset|revert)$/i.test(text) ? undefined : /^inherit$/i.test(text) ? (prop in INHERITED ? undefined : around.get(prop)) : text;
         };
-        const word = (prop) => get(prop)?.toLowerCase() ?? "";
+        const word = (prop) => { const text = get(prop); return text === undefined ? "" : read.lower(text); };
         const by = (...props) => { for (const prop of props)
             if (get(prop) !== undefined)
                 return set.get(prop); return null; };
@@ -304,21 +692,21 @@ function framer(p, counts, faintest = FAINT) {
             gone = why ?? { what: "its styles" }; };
         // Animations: a part may come in out of nowhere, but not go away again or take long.
         if (!still && !around.gone) {
-            const moving = pieces(ANIMATION.map((prop) => get(prop) ?? "").join(" "));
-            const says = (words) => moving.some((t) => words.test(t));
-            const time = (...props) => pieces(props.map((prop) => get(prop) ?? "").join(" ")).reduce((sum, t) => sum + (/m?s$|\)$/i.test(t) ? Math.max(0, measure(t, { font: 16, ...screen, whole: null }) ?? 0) : 0), 0);
-            const goesOn = says(/^(?:infinite|reverse|alternate|alternate-reverse|paused)$/i) || !/^(?:|auto)$/.test(word("animation-timeline"));
+            const moving = ANIMATION.map((prop) => p.played(get(prop) ?? ""));
+            const time = (...props) => props.reduce((sum, prop) => sum + p.played(get(prop) ?? "").time, 0);
+            const goesOn = moving.some((said) => said.goesOn) || !/^(?:|auto)$/.test(word("animation-timeline"));
             const at = (declarations) => inside(around, e, [...on, { n: -1, rule: null, declarations, when: true, weight: 0 }], s, screen, true);
-            const hides = (declarations) => ["color", "-webkit-text-fill-color"].some((prop) => (parseColour(declarations.get(prop)?.text ?? "")?.a ?? 1) < 0.5) || outOfSight(at(declarations)) !== null;
-            for (const name of new Set(moving.map((t) => t.replace(/^["']|["']$/g, "")))) {
+            const hides = (declarations) => ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations)) !== null;
+            const names = [...new Set(moving.flatMap((said) => said.names))];
+            budget.spend(names.length);
+            const long = names.length > 0 && time("animation", "animation-duration", "animation-delay") > LAST;
+            const stays = names.length > 0 && moving.some((said) => said.stays);
+            for (const name of names) {
                 const frames = p.frames.get(name);
-                if (!frames)
-                    continue;
-                const long = time("animation", "animation-duration", "animation-delay") > LAST;
-                const hiding = frames.filter((f) => hides(f.declarations));
+                const hiding = frames.filter((f) => hides(f.declarations) || (f.unsure && hides(f.unsure)));
                 if (hiding.length && (goesOn || long || hiding.some((f) => f.last)))
                     lost({ what: `the animation ${name}` });
-                else if (!long && says(/^(?:forwards|both|infinite)$/i))
+                else if (!long && stays)
                     for (const f of frames)
                         if (f.last)
                             put(f.declarations, null);
@@ -345,7 +733,7 @@ function framer(p, counts, faintest = FAINT) {
         const opacity = around.opacity * share;
         if (share < faintest || opacity < 0.7 * faintest)
             lost(share < 1 ? by("opacity") : null);
-        if (filtersAway(get("filter") ?? ""))
+        if (get("filter") !== undefined && filtersAway(get("filter"), budget))
             lost(by("filter"));
         if (!/^(?:|none)$/.test(word("mask")))
             lost(by("mask"));
@@ -371,11 +759,11 @@ function framer(p, counts, faintest = FAINT) {
         const track = (prop, at) => {
             if (around.layout !== "grid" || out)
                 return null;
-            const list = tracks(around.get(prop), scale(prop.endsWith("rows") ? around.height : around.width));
-            const n = at(Math.max(1, tracks(around.get("grid-template-columns"), scale(around.width)).length));
+            const list = sizesOf(p.tracks(around.get(prop)), scale(prop.endsWith("rows") ? around.height : around.width), read, budget);
+            const n = at(Math.max(1, p.tracks(around.get("grid-template-columns")).length));
             if (placed)
                 return list.length > 0 && list.every((t) => t === 0) ? 0 : null;
-            return list.length > n ? list[n] : prop.endsWith("rows") ? (tracks(around.get("grid-auto-rows"), scale(null))[0] ?? null) : null;
+            return list.length > n ? list[n] : prop.endsWith("rows") ? (sizesOf(p.tracks(around.get("grid-auto-rows")).slice(0, 1), scale(null), read, budget)[0] ?? null) : null;
         };
         const place = seats[e] ?? 0;
         const [clipX, clipY] = [word("overflow-x"), word("overflow-y")];
@@ -384,7 +772,7 @@ function framer(p, counts, faintest = FAINT) {
         const extent = (name, whole, room, pads) => {
             const basis = flex === (name === "width" ? "row" : "column") && !out && !((length("flex-grow", 1) ?? 0) > 0) ? length("flex-basis", whole) : null;
             const bare = word("box-sizing") === "border-box" ? 0 : pads;
-            const ratio = pieces(word("aspect-ratio")).filter((t) => /^[\d.]+$/.test(t)).map(Number);
+            const ratio = read.pieces(word("aspect-ratio")).filter((t) => /^[\d.]+$/.test(t)).map(Number);
             let most = basis ?? length(name, whole);
             if (most === null && name === "height") {
                 if (ratio[0])
@@ -426,12 +814,18 @@ function framer(p, counts, faintest = FAINT) {
         }
         let size = around.size;
         let turned = null;
-        const turning = by("transform", "translate", "rotate", "scale");
+        const turning = by(...MOVING);
         /** What moves it, and how far. */
         const moves = [...[top, right, bottom, left].map((n, i) => [by(SIDES[i]), n ? Math.abs(n[0]) : 0]), ...[mt, mr, mb, ml].map((n, i) => [by(`margin-${SIDES[i]}`), Math.abs(n)])];
         if (turning || around.turned || around.eye) {
+            // `none` leaves it where it is, but counts as something that moves for what is placed in it.
+            const still = MOVING.every((prop) => /^(?:|none)$/.test(word(prop)));
+            if (!still)
+                for (const prop of [...MOVING, "transform-origin"])
+                    if (get(prop) !== undefined)
+                        budget.spend(3 + get(prop).length / 3);
             const ends = [[least, Math.min(height ?? HIGH, HIGH)], [width, height ?? 600]].map(([w, h]) => {
-                const m = transformed(get, w, h, scale(null));
+                const m = still ? UNMOVED : transformed(get, w, h, scale(null), read);
                 turned = around.turned ? times(around.turned, m) : around.eye ? times(seenFrom(around.eye), m) : m;
                 return seen(turned);
             });
@@ -446,11 +840,21 @@ function framer(p, counts, faintest = FAINT) {
         const [up, down] = [y[0], y[1]];
         if ((Number.isFinite(up) && up >= FAR_DOWN) || [mt, ...(top && !out ? top : [])].some((n) => n <= FAR_UP) || (out && down <= FAR_UP) || (turning && Number.isFinite(up) && up <= FAR_UP))
             lost(shift);
-        if (shareLeft(get("clip-path") ?? "", Math.min(width, screen.width), height ?? 200, scale(null)) < 0.25)
+        // Its points are each compared with many places in the box.
+        if (get("clip-path"))
+            budget.spend(30 * toRead(get("clip-path")));
+        if (shareLeft(get("clip-path") ?? "", Math.min(width, screen.width), height ?? 200, scale(null), read) < 0.25)
             lost(by("clip-path"));
         const base = out ? around.cuts.slice(0, holder.edge.length).map((cut, i) => (left || right ? holder.edge[i] : cut)).map((cut, i) => (top || bottom ? { ...cut, top: holder.edge[i].top } : cut)) : around.cuts;
-        const from = (cuts, [x0, x1], [y0, y1]) => cuts.map((cut) => ({ ...cut, left: [cut.left[0] + x0, cut.left[1] + x1], top: [cut.top[0] + y0, cut.top[1] + y1] }));
-        const edge = from(base, x, y);
+        /** How many places that cut off this frame has for itself. The others are those of what is around it. */
+        let ownCuts = base === around.cuts ? 0 : base.length;
+        const from = (cuts, [x0, x1], [y0, y1]) => {
+            if (x0 === 0 && x1 === 0 && y0 === 0 && y1 === 0)
+                return cuts;
+            ownCuts += cuts.length;
+            return cuts.map((cut) => ({ ...cut, left: [cut.left[0] + x0, cut.left[1] + x1], top: [cut.top[0] + y0, cut.top[1] + y1] }));
+        };
+        let edge = from(base, x, y);
         if (clips) {
             // It cuts off at the inner side of its borders.
             const within = { width: width - bl - br, height: height === null ? null : height - bt - bb };
@@ -463,16 +867,18 @@ function framer(p, counts, faintest = FAINT) {
             if (height !== null && height < SOME_HEIGHT)
                 lost(by("height", "max-height", "flex-basis", "aspect-ratio", "container-type", "top", "bottom") ?? around.by("grid-template-rows", "grid-auto-rows", "height") ?? by("overflow-y"));
             const rolls = (w) => /^(?:auto|scroll)$/.test(w);
-            edge.push({ left: [-bl, -bl], top: [-bt, -bt], ...within, rolls: [rolls(clipX), rolls(clipY)] });
+            ownCuts++;
+            edge = [...edge, { left: [-bl, -bl], top: [-bt, -bt], ...within, rolls: [rolls(clipX), rolls(clipY)] }];
         }
         const indent = get("text-indent") === undefined ? around.indent : { n: length("text-indent", width) ?? 0, by: by("text-indent") };
         const layout = /grid/.test(display) ? "grid" : /flex|-webkit-(?:inline-)?box/.test(display) ? (/^column/.test(word("flex-direction")) ? "column" : "row") : "";
         const holds = position === "relative" || position === "sticky" || out || turning !== null || get("filter") !== undefined || get("perspective") !== undefined;
         const contains = word("container-type");
-        const answer = (axis, other) => Number(s.get(`${boxName(el)} ${axis}`) ?? other);
+        const answer = (axis, other) => Number(s.get(`${p.boxName(e)} ${axis}`) ?? other);
         const inner = { width: Math.max(0, width - pl - pr), height: height === null ? null : Math.max(0, height - pt - pb) };
+        const cuts = from(edge, [pl, pl], [pt, pt]);
         const frame = {
-            id: memo.size, gone,
+            id: frames++, keeps: FRAME_KEPT + set.size * (KEPT.inMap + KEPT.object) + edge.length * KEPT.item + ownCuts * CUT_KEPT, gone,
             unseen: shows === "" ? around.unseen : shows === "hidden" || shows === "collapse" ? by("visibility") : null,
             dead: events === "" ? around.dead : events === "none" ? by("pointer-events") : null,
             get, by, vars, font, tiny: font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
@@ -481,22 +887,116 @@ function framer(p, counts, faintest = FAINT) {
             eye: length("perspective", null), layout,
             ...inner, box: { width, height },
             asked: /size/.test(contains) ? { width: answer("width", inner.width), height: contains === "size" ? answer("height", inner.height ?? around.asked.height) : around.asked.height } : around.asked,
-            cuts: from(edge, [pl, pl], [pt, pt]), edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
+            cuts, edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
         };
         frame.holder = holds ? frame : (around.holder ?? around);
         return frame;
     };
+    const LATER = /var\(|^\s*revert-layer\s*$/i;
+    const needed = new Map();
+    /** Those of these sheets that still count once the later ones have set the same again. Many situations then come to the same. */
+    const lasting = (kind, on, key, upright) => {
+        const all = `${kind} ${upright} ${key}`;
+        let out = needed.get(all);
+        if (out)
+            return out;
+        // Which sides a declaration is about can then differ from one sheet to the next.
+        if (on.some((x) => x.declarations.has("writing-mode")))
+            out = { on, key };
+        else {
+            const set = new Set();
+            const left = [];
+            for (const x of [...on].reverse()) {
+                budget.spend(x.declarations.size / 5);
+                const names = [...x.declarations.keys()].map((prop) => setsOf(prop, upright));
+                if (names.every((list) => list.every((name) => set.has(name))))
+                    continue;
+                left.unshift(x);
+                [...x.declarations].forEach(([prop, { text }], i) => {
+                    if (counted(prop, text, x.rule) && !read.text("later", text, (t) => LATER.test(t), 0.5))
+                        for (const name of names[i])
+                            set.add(name);
+                });
+            }
+            out = { on: left, key: left.map((x) => x.at).join() };
+        }
+        budget.keep(2 * toKeep(all) + KEPT.inMap + KEPT.object + out.on.length * KEPT.item);
+        needed.set(all, out);
+        return out;
+    };
+    const plain = new Map();
+    /**
+     * What these sheets come to in this frame, in one text: which declaration counts for each property. Without those that
+     * say what is so without them, such as `opacity: 1`. With the same text the frame of the element is the same.
+     */
+    const comesTo = (kind, on, key, around) => {
+        // With these it takes more than the last declaration to know what counts.
+        if (p.layered || on.length === 0)
+            return key;
+        const [flat, seen] = [!around.turned && !around.eye, !around.unseen];
+        const all = `${kind} ${around.upright} ${flat} ${seen} ${key}`;
+        let out = plain.get(all);
+        if (out !== undefined)
+            return out;
+        const last = new Map();
+        for (const { declarations, rule } of on) {
+            budget.spend(declarations.size / 2);
+            for (const [prop, value] of declarations) {
+                if (prop.startsWith("--"))
+                    last.set(prop, { value, rule: null });
+                else if (counted(prop, value.text, rule))
+                    for (const name of setsOf(prop, around.upright))
+                        last.set(name, { value, rule });
+            }
+        }
+        if (last.has("writing-mode") || on.some((x) => x.declarations.has("writing-mode")))
+            out = key;
+        else {
+            const text = (name) => { const own = last.get(name)?.value.text; return own === undefined ? undefined : read.lower(own).trim(); };
+            const sides = SIDES.some((side) => last.has(side));
+            const plays = [...last.keys()].some((name) => name.startsWith("animation"));
+            const still = flat && !plays && !p.floats && !sides && !last.has("transform-style") && !/[-(]/.test(text("margin-top") ?? "") && MOVING.every((name) => /^(?:|none)$/.test(text(name) ?? ""));
+            const says = (name) => {
+                const t = text(name);
+                if (p.inherited.includes(name))
+                    return true;
+                if (name === "opacity")
+                    return t !== "1";
+                if (name === "display")
+                    return t !== "block";
+                if (name === "visibility")
+                    return !(seen && t === "visible");
+                if (name === "position")
+                    return !(t === "relative" && !p.floats && !sides && !plays);
+                if (name === "max-width" || name === "max-height")
+                    return !(t === "none" && !plays && !last.has("overflow-x") && !last.has("overflow-y"));
+                return !(still && MOVING.includes(name));
+            };
+            out = `= ${[...last].filter(([name]) => says(name)).map(([name, { value, rule }]) => `${name} ${numberOf(value)} ${rule ? numberOf(rule) : ""}`).sort().join()}`;
+            budget.spend(last.size / 2);
+        }
+        budget.keep(toKeep(all) + toKeep(out) + KEPT.inMap);
+        plain.set(all, out);
+        return out;
+    };
     /** An element in the frame around it. The situation has an answer to all that its rules ask. */
     const step = (around, element, s) => {
+        // Nothing in it can be seen, whatever its own styles are.
+        if (around.gone && !faint(around.gone))
+            return around;
         const e = alike(element);
         const sheets = sheetsOf(e);
         p.work.done += 1 + sheets.length;
+        budget.spend(0.6 + (asked[e] ??= sheets.reduce((sum, x) => sum + 1 + sizeOf(x.when), 0)) / 25);
         const on = sheets.filter((x) => x.when === true || holds(x.when, s));
-        const box = on.some((x) => x.declarations.has("container-type") || x.declarations.has("container")) ? ["width", "height"].map((axis) => s.get(`${boxName(elements[e])} ${axis}`)).join() : "";
-        const key = `${around.id} ${e} ${on.length === sheets.length ? "all" : on.map((x) => x.n).join()} ${box}`;
-        let next = memo.get(key);
-        if (!next)
-            memo.set(key, (next = inside(around, e, on, s, screenOf(s))));
+        const box = p.sized.box && on.some((x) => x.declarations.has("container-type") || x.declarations.has("container")) ? ["width", "height"].map((axis) => s.get(`${p.boxName(e)} ${axis}`)).join() : "";
+        const { on: left, key } = lasting(kindOf(e), on, on.map((x) => x.at).join(), around.upright);
+        const place = `${around.id} ${kindOf(e)} ${comesTo(kindOf(e), left, key, around)} ${box}`;
+        let next = memo.get(place);
+        if (!next) {
+            budget.keep(toKeep(place) + KEPT.inMap);
+            memo.set(place, (next = settled(inside(around, e, left, s, screenOf(s)))));
+        }
         return next;
     };
     return { sheetsOf, alike, start, step };
@@ -520,7 +1020,7 @@ function outOfSight(f) {
     return null;
 }
 /** Protected parts, as the site draws them (`outline`), that `css` keeps out of sight; `css` has the site's own styles too. */
-export function findUnseen(outline, css, spec, scopeClass, inline) {
+export function findUnseen(outline, css, spec, scopeClass, inline, work = new Work()) {
     const slots = new Map();
     const needed = new Set();
     outline.forEach((el, i) => {
@@ -535,23 +1035,54 @@ export function findUnseen(outline, css, spec, scopeClass, inline) {
     });
     if (slots.size === 0)
         return [];
-    const p = page(outline, css, spec, scopeClass, inline, needed);
+    const p = page(outline, css, spec, scopeClass, inline, needed, work);
     const { elements } = p;
     const both = framer(p, () => true);
     // A site may fade its own button while it does not work. That excuses as much from the page, and no more.
     const site = framer(p, (s, el) => (s.rule ? s.rule.origin === "host" : el.byHost === true), 0.05);
+    const lostAs = (part, drawn, own) => {
+        const by = outOfSight(drawn);
+        if (by && !(faint(by) && drawn.opacity >= FAINT * own.opacity))
+            return outOfSight(own) ? undefined : { code: "protected-slot-hidden", by };
+        return (elements[part].part?.control ?? true) && drawn.dead && !own.dead ? { code: "protected-slot-disabled", by: drawn.dead } : null;
+    };
     const pathTo = (part) => { const path = []; for (let e = part; e >= 0; e = elements[e].parent)
         path.unshift(both.alike(e)); return path; };
-    const asks = [];
-    const asksOf = (e) => (asks[e] ??= new Set(both.sheetsOf(e).flatMap(({ when }) => questionsIn(when).map((q) => q.about))));
+    const asks = new Map();
+    /** What the rules for an element ask about, and what the page's own ones do. Elements that share their sheets share this. */
+    const asksBy = (e) => {
+        const sheets = both.sheetsOf(e);
+        let out = asks.get(sheets);
+        if (!out) {
+            work.spend(sheets.reduce((sum, { when }) => sum + sizeOf(when), 0) / 5);
+            out = { all: new Set(), byPage: new Set() };
+            for (const { rule, when } of sheets) {
+                for (const { about } of questionsIn(when)) {
+                    out.all.add(about);
+                    if (rule && rule.origin !== "host")
+                        out.byPage.add(about);
+                }
+            }
+            work.keep(2 * KEPT.map + KEPT.inSet * (out.all.size + out.byPage.size));
+            asks.set(sheets, out);
+        }
+        return out;
+    };
+    const asksOf = (e) => asksBy(e).all;
     const answersFor = (parts) => {
         const conditions = new Map();
-        for (const e of new Set(parts.flatMap(pathTo)))
-            for (const { id, when } of both.sheetsOf(e))
+        for (const sheets of new Set(parts.flatMap(pathTo).map(both.sheetsOf))) {
+            work.spend(sheets.length / 10);
+            for (const { id, when } of sheets)
                 conditions.set(id, when);
+        }
         p.work.done += conditions.size;
-        return answersTo(conditions.values());
+        work.spend(toAnswer(conditions.values()));
+        // Where the height of the screen or the size of a box says no more than which rules hold, one of each is enough.
+        return answersTo(conditions.values(), (about) => (about === "width" || (about === "height" ? p.sized.screen : p.sized.box && / (?:width|height)$/.test(about)) ? undefined : "smallest"));
     };
+    /** What has an answer before the first element: what lengths are counted from. */
+    const atStart = (about) => about === "width" || (about === "height" && p.sized.screen) || (about.startsWith(AROUND.about) && p.sized.box);
     /**
      * A part in every situation that makes a difference to it, or null when those are too many. Situations that come to
      * the same from some element on go on as one there, unless they differ in something that has to stay `apart`.
@@ -559,41 +1090,100 @@ export function findUnseen(outline, css, spec, scopeClass, inline) {
      * What only the site's own rules ask for, a page cannot do more with in two of them than in one. So those go one by
      * one, with the rest as it is written, unless the site shows the part in none of these (`every`).
      */
-    const fatesOf = (part, answers, apart, every = false) => {
+    const fatesOf = (part, answers, apart) => {
+        const fates = lookAtPart(part, answers, apart);
+        work.keep(keptIn(fates));
+        return fates;
+    };
+    const lookAtPart = (part, answers, apart, every = false) => {
         const path = pathTo(part);
-        const byPage = new Set(path.flatMap((e) => both.sheetsOf(e).flatMap(({ rule, when }) => (rule && rule.origin !== "host" ? questionsIn(when).map((q) => q.about) : []))));
+        const said = [...new Set(path.map((e) => asksBy(e).byPage))];
+        work.spend(said.reduce((sum, { size }) => sum + size, 0) / 10);
+        const byPage = new Set(said.flatMap((abouts) => [...abouts]));
         const theirs = new Set(every ? [] : [...answers].filter(([about, { now }]) => now !== undefined && !byPage.has(about)).map(([about]) => about));
         const open = new Set(answers.keys());
         const take = (wanted) => { const list = [...open].filter(wanted); for (const about of list)
             open.delete(about); return list; };
         const branch = (list, about) => list.flatMap((s) => answered(s, about, answers.get(about).answers));
-        let states = take((about) => /^(?:width|height)$/.test(about) || about.startsWith(AROUND.about)).reduce(branch, [new Map()]).map((s) => ({ s, moved: false, both: both.start(s), site: site.start(s) }));
+        /** Goes through the situations that these questions make of one, without a list of them. */
+        const eachOf = (s, abouts, now, i = 0) => {
+            if (i === abouts.length)
+                now(s);
+            else
+                for (const next of answered(s, abouts[i], answers.get(abouts[i]).answers))
+                    eachOf(next, abouts, now, i + 1);
+        };
+        const many = (list, abouts, times = 1) => {
+            const asked = abouts.map((about) => [about, answers.get(about)]);
+            work.spend((list.length * (1 + asked.length)) / 5);
+            return list.reduce((n, { s }) => n + times * countAnswered(s, asked), 0) > MOST_SITUATIONS;
+        };
+        // The questions in a fixed order, so that of situations that come to the same it is always the same one that is told.
+        const places = new Map();
+        const inOrder = (abouts) => { for (const about of abouts)
+            places.set(about, new Map(answers.get(about).answers.map((a, i) => [a, i]))); };
+        inOrder([...answers.keys()].filter((about) => /^(?:width|height)$/.test(about) || about.startsWith(AROUND.about)));
+        const compare = (a, b) => {
+            for (const [about, place] of places) {
+                const [x, y] = [a.get(about), b.get(about)];
+                if (x !== y) {
+                    const by = (x === undefined ? 0 : place.get(x)) - (y === undefined ? 0 : place.get(y));
+                    if (by)
+                        return by;
+                }
+            }
+            return 0;
+        };
+        const first = take(atStart);
+        if (many([{ s: new Map() }], first))
+            return null;
+        let states = first.reduce(branch, [new Map()]).map((s) => { work.spend(2); return { s, moved: false, both: both.start(s), site: site.start(s) }; });
+        let before = keptIn(states);
+        work.keep(before);
         const out = [];
+        /** How many of those are counted, and what they take. */
+        let [done, hidden] = [0, 0];
         for (const [i, e] of path.entries()) {
-            const asked = take((about) => asksOf(e).has(about) || about.startsWith(`${boxName(elements[e])} `));
+            const asked = take((about) => asksOf(e).has(about) || about.startsWith(`${p.boxName(e)} `));
             const free = asked.filter((about) => !theirs.has(about));
+            inOrder(free.filter((about) => !places.has(about)));
             // As it is written, and then with other answers to what one rule asks.
             const still = new Map(asked.flatMap((about) => (theirs.has(about) ? [[about, answers.get(about).now]] : [])));
             const moves = new Map([[JSON.stringify([...still]), still]]);
             for (const { when } of still.size ? both.sheetsOf(e) : [])
                 for (const s of [...new Set(questionsIn(when).map((q) => q.about))].filter((about) => still.has(about)).reduce(branch, [still]))
                     moves.set(JSON.stringify([...s]), s);
-            if (free.reduce((n, about) => n * answers.get(about).answers.length, states.length * moves.size) > MOST_SITUATIONS || p.work.done > MOST_WORK)
+            if (many(states, free, moves.size) || p.work.done > MOST_WORK) {
+                work.drop(before + hidden);
                 return null;
+            }
+            work.spend((answers.size * (path.length - i)) / 20);
             const later = [...answers.keys()].filter((about) => !open.has(about) && (apart.has(about) || path.slice(i + 1).some((inner) => asksOf(inner).has(about))));
             const next = new Map();
+            let kept = 0;
             for (const state of states) {
-                for (const from of free.reduce(branch, [state.s])) {
+                eachOf(state.s, free, (from) => {
                     for (const move of state.moved ? [still] : moves.values()) {
+                        work.spend(1 + (state.s.size + move.size + later.length) / 8);
                         const s = move.size ? new Map([...from, ...move]) : from;
                         const now = { s, moved: state.moved || move !== still, both: both.step(state.both, e, s), site: site.step(state.site, e, s) };
                         const key = `${now.both.id} ${now.site.id} ${later.map((about) => s.get(about)).join("|")}`;
                         const same = next.get(key);
-                        if (!same || (same.moved && !now.moved))
+                        if (same)
+                            work.spend(places.size / 10);
+                        if (!same) {
+                            const more = toKeep(key) + KEPT.inMap + keptFor(s);
+                            work.keep(more);
+                            kept += more;
+                        }
+                        if (!same || (same.moved === now.moved ? compare(now.s, same.s) < 0 : same.moved))
                             next.set(key, now);
                     }
-                }
+                });
             }
+            // Those before this element are not needed any more.
+            work.drop(before);
+            before = kept;
             states = [];
             // What the site hides stays hidden, whatever is in it.
             for (const state of next.values())
@@ -601,27 +1191,55 @@ export function findUnseen(outline, css, spec, scopeClass, inline) {
                     out.push({ s: state.s, lost: undefined });
                 else
                     states.push(state);
+            const more = keptIn(out.slice(done));
+            done = out.length;
+            work.keep(more);
+            hidden += more;
         }
-        const used = elements[part].part?.control ?? true;
-        for (const { s, both, site } of states) {
-            const by = outOfSight(both);
-            if (by && !(faint(by) && both.opacity >= FAINT * site.opacity))
-                out.push({ s, lost: outOfSight(site) ? undefined : { code: "protected-slot-hidden", by } });
-            else
-                out.push({ s, lost: used && both.dead && !site.dead ? { code: "protected-slot-disabled", by: both.dead } : null });
-        }
-        return theirs.size && out.every(({ lost }) => lost === undefined) ? fatesOf(part, answers, apart, true) : out;
+        work.spend(states.length * (1 + places.size / 5));
+        states.sort((a, b) => compare(a.s, b.s));
+        for (const { s, both, site } of states)
+            out.push({ s, lost: lostAs(part, both, site) });
+        work.drop(before + hidden);
+        return theirs.size && out.every(({ lost }) => lost === undefined) ? lookAtPart(part, answers, apart, true) : out;
     };
+    /**
+     * Whether one of the situations in which the first of these parts is out of sight does the same to all of them, as when
+     * something around them all goes away. That takes one look at each, where all their situations together can be too many.
+     */
+    const together = (parts, fates) => {
+        const answers = answersFor(parts);
+        return fates.filter(({ lost }) => lost).slice(0, MOST_TRIES).some(({ s }) => {
+            const whole = new Map([...[...answers].map(([about, { now, answers: [first] }]) => [about, now ?? first]), ...s]);
+            work.spend(whole.size / 5);
+            return parts.every((part) => {
+                let [drawn, own] = [both.start(whole), site.start(whole)];
+                for (const e of pathTo(part)) {
+                    work.spend(1);
+                    [drawn, own] = [both.step(drawn, e, whole), site.step(own, e, whole)];
+                    if (own.gone)
+                        return true;
+                }
+                return lostAs(part, drawn, own) !== null;
+            });
+        });
+    };
+    /** What a situation takes to keep. */
+    const keptFor = (s) => KEPT.object + KEPT.map + KEPT.inMap * s.size;
+    const keptIn = (list) => (list ?? []).reduce((sum, { s }) => sum + keptFor(s), 0);
     const alike = (part) => `${both.alike(part)} ${elements[part].part?.control ?? true}`;
     const alone = new Map();
     /** Whether these parts, each in another place, can all be out of sight at once with the page's own rules to blame; null when that is too much to say. */
     const nowhere = (parts) => {
         const answers = answersFor(parts);
-        const asked = parts.map((part) => new Set(pathTo(part).flatMap((e) => [...asksOf(e)])));
-        const shared = [...answers.keys()].filter((about) => asked.filter((of) => of.has(about)).length > 1 || /^(?:width|height)$/.test(about) || about.startsWith(AROUND.about));
+        const asked = parts.map((part) => new Set([...new Set(pathTo(part).map(asksOf))].flatMap((abouts) => { work.spend(abouts.size / 10); return [...abouts]; })));
+        work.spend((answers.size * parts.length) / 20);
+        const shared = [...answers.keys()].filter((about) => asked.filter((of) => of.has(about)).length > 1 || atStart(about));
         let open = new Map([["", { s: new Map(), ours: false }]]);
+        let before = 0;
         for (const part of parts) {
             const next = new Map();
+            let kept = 0;
             const fates = fatesOf(part, answers, new Set(shared));
             if (!fates)
                 return null;
@@ -629,15 +1247,27 @@ export function findUnseen(outline, css, spec, scopeClass, inline) {
                 for (const before of lost === null ? [] : open.values()) {
                     if (++p.work.done > MOST_WORK)
                         return null;
+                    work.spend(0.5 + shared.length / 20);
                     if (shared.some((about) => s.has(about) && before.s.has(about) && s.get(about) !== before.s.get(about)))
                         continue;
+                    work.spend(shared.length / 2);
                     const now = new Map(shared.flatMap((about) => (s.has(about) || before.s.has(about) ? [[about, (s.get(about) ?? before.s.get(about))]] : [])));
                     const ours = before.ours || !!lost;
-                    next.set(`${shared.map((about) => now.get(about)).join("|")} ${ours}`, { s: now, ours });
+                    const key = `${shared.map((about) => now.get(about)).join("|")} ${ours}`;
+                    if (!next.has(key)) {
+                        const more = toKeep(key) + KEPT.inMap + keptFor(now);
+                        work.keep(more);
+                        kept += more;
+                    }
+                    next.set(key, { s: now, ours });
                 }
             }
+            // The part's own situations are only needed here, and so are the ones before it.
+            work.drop(before + keptIn(fates));
+            before = kept;
             open = next;
         }
+        work.drop(before);
         return [...open.values()].some(({ ours }) => ours);
     };
     const findings = [];
@@ -667,9 +1297,10 @@ export function findUnseen(outline, css, spec, scopeClass, inline) {
         let missing;
         for (let n = 0; !unsure && !missing && looks.some(({ list }) => n < list.length); n++) {
             const parts = same(n);
+            work.spend(looks.length);
             if (parts.some(({ fates }) => fates.every(({ lost }) => lost === null)) || !parts.some(({ fates }) => fates.some(({ lost }) => lost)))
                 continue;
-            const gone = parts.length === 1 || nowhere(parts.map(({ part }) => part));
+            const gone = parts.length === 1 || together(parts.map(({ part }) => part), parts[0].fates) || nowhere(parts.map(({ part }) => part));
             if (gone)
                 missing = parts;
             unsure = gone === null;
@@ -687,6 +1318,7 @@ export function findUnseen(outline, css, spec, scopeClass, inline) {
                 return;
             const { s, lost: { code, by } } = found;
             const own = "rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {};
+            work.spend(fates.length * (1 + s.size / 5));
             const reason = `${told(by)}${where(s, fates.filter(({ lost }) => lost === null).map((f) => f.s))}`;
             const spots = new Map([part, ...also].map((e) => [`${elements[e].line}:${elements[e].column}`, elements[e]]));
             for (const { line, column } of spots.values())
@@ -708,7 +1340,7 @@ function where(s, others) {
     return about.every(ofScreen) ? ", on some screens" : ", in some states";
 }
 /** Rules for the classes of a protected part that take it out of sight, also when nothing of it is drawn here. */
-export function findPartRules(css, spec, scopeClass) {
+export function findPartRules(css, spec, scopeClass, work = new Work()) {
     const rules = css.rules.filter((r) => !r.print && !r.pseudo && !r.starting && r.when !== false && !r.states.some((s) => /^(?:hover|active|focus|focus-visible|focus-within)$/.test(s)) && aimsAtPart(r, spec));
     if (rules.length === 0)
         return [];
@@ -716,14 +1348,24 @@ export function findPartRules(css, spec, scopeClass) {
     const el = { tag: "div", classes: [], parent: -1, previous: -1, text: true, hidden: false, behaviour: false, line: 0, column: 0 };
     const found = new Map();
     const always = new Map();
-    const empty = page([el], css, spec, scopeClass, () => new Map(), new Set([0, 1]));
+    const empty = page([el], css, spec, scopeClass, () => new Map(), new Set([0, 1]), work);
     const sheet = (rule) => ({ n: 0, rule, declarations: rule.declarations, when: true, weight: 0 });
     // Every part is lifted, which gives it a position.
     const lift = css.rules.filter((r) => r.origin === "host").map(sheet);
+    /** Rules in the same @media ask the same. */
+    const widths = new Map();
+    const widthsFor = (when) => {
+        const id = idOf(when);
+        if (!widths.has(id)) {
+            work.spend(toAnswer([when]));
+            widths.set(id, widthsWith(when));
+        }
+        return widths.get(id);
+    };
     const look = (sheets, only) => {
         const p = { ...empty, sheets: (e) => ({ always: e === 0 ? [] : [...lift, ...sheets], starts: [] }) };
         // Only as wide as this rule is for. In a container, that is how wide the box is that the part stands in.
-        for (const width of widthsWith(only ? (only.boxes?.at(-1)?.when ?? only.when) : true)) {
+        for (const width of widthsFor(only ? (only.boxes?.at(-1)?.when ?? only.when) : true)) {
             const s = new Map([["width", width]]);
             const { start, step } = framer(p, () => true);
             const by = outOfSight(step(step(start(s), 0, s), 1, s));
@@ -740,10 +1382,10 @@ export function findPartRules(css, spec, scopeClass) {
             always.set(key, [...(always.get(key) ?? []), sheet(rule)]);
         }
     for (const sheets of always.values())
-        look(sheets);
+        work.apart(() => look(sheets));
     for (const rule of rules)
         if (rule.state || rule.screen || rule.recent)
-            look([...(always.get(JSON.stringify(rule.parts)) ?? []), sheet(rule)], rule);
+            work.apart(() => look([...(always.get(JSON.stringify(rule.parts)) ?? []), sheet(rule)], rule));
     return [...found.values()];
 }
 //# sourceMappingURL=shown.js.map
