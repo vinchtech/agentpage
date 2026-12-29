@@ -19,6 +19,7 @@ Checked on 29 December 2026 with pagebyagent 0.15.1. `test/standard.test.ts` run
 | H22, H23, H24 | Reporting, who may edit, and private previews |
 | H26 | Give people a way to take a page down themselves. For going back, keep earlier versions and add `listVersions` and `getVersion` |
 | H27 | Give the adapter a `beforePublish` that has a model or a person read the page. pagebyagent can't judge what a page says. Without one it logs a warning, and pages go live unread |
+| H28 | Optional: when your site offers ephemeral pages (for a deal, pot or event), send `noindex`, keep them out of the sitemap, return `410 Gone` after expiry, and never reuse their address |
 
 ## Limits of the check on hidden content
 
