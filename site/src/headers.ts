@@ -11,5 +11,3 @@ export const HEADERS: Record<string, string> = {
 };
 /** The example pages bring their own CSS, as an agent page does, and no script at all. */
 export const EXAMPLE_POLICY = policy("style-src 'unsafe-inline'; font-src 'self'");
-/** The posts of the blog bring their own CSS, and their pictures are kept at cmsfor.app. */
-export const POST_POLICY = policy("style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'").replace("img-src 'self'", "img-src 'self' https://media.cmsfor.app");

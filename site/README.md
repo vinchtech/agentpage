@@ -11,6 +11,7 @@ pnpm test
 - `scripts/build.ts` makes every page that is the same for everyone: from `../standard/`, `content/` and the made-up places of the films. It stops when a menu item or link leads nowhere, or when something is missing in `content/requirements/`. Each page also gets a Markdown version.
 - `content/requirements/` has one file for each requirement, and `scripts/requirements.ts` reads it. It starts with what the requirement means. Then `## Example`, with at least one `### Breaks it: …` and one `### Follows it: …`; `## How to follow it`; `## With pagebyagent` where the package does something; `## Tests`, with a reason for every test page; `## Goes with`, for related requirements; and `## Check: small`, `medium` or `large`, with the steps for the agent that checks it, or `decision, medium` when a decision model goes first. A requirement without a test must have that last one.
 - `src/index.ts` is the Cloudflare Worker for the rest: the checker, the directory and the search.
+- `src/blog.ts` passes `/blog` and everything under it on to cmsfor.app, which makes and serves the blog in the look of this site. The posts and the look are changed there, never here.
 - `src/sponsors.ts` puts the sponsors on the last line of the home page. The list is kept at cmsfor.app and moves on by itself. Without an answer, that line isn't there.
 - `src/directory.ts` looks at the listed sites and pages again, a few every hour.
 
