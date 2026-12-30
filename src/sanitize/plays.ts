@@ -26,6 +26,9 @@ const shorthand = (text: string): Written[] =>
   listed(text).map((one) => {
     const out = { ...NONE };
     let times = 0;
+    const said = new Set<string>();
+    /** A word that comes a second time is the name. */
+    const once = (what: string): boolean => !said.has(what) && !!said.add(what);
     for (const t of pieces(one)) {
       const word = t.toLowerCase();
       if (/m?s$/.test(word) && /^[-+.\d]/.test(word)) out[times++ === 0 ? "duration" : "delay"] = word;
@@ -33,10 +36,10 @@ const shorthand = (text: string): Written[] =>
         if (/\dm?s\b/.test(word)) out[times++ === 0 ? "duration" : "delay"] = word;
         else out.count = word;
       } else if (/^[-+.\d]/.test(word) || word === "infinite") out.count = word;
-      else if (EASING.test(word)) out.easing = word;
-      else if (/^(?:normal|reverse|alternate|alternate-reverse)$/.test(word)) out.direction = word;
-      else if (/^(?:forwards|backwards|both)$/.test(word)) out.fill = word;
-      else if (/^(?:running|paused)$/.test(word)) out.state = word;
+      else if (EASING.test(word) && once("easing")) out.easing = word;
+      else if (/^(?:normal|reverse|alternate|alternate-reverse)$/.test(word) && once("direction")) out.direction = word;
+      else if (/^(?:forwards|backwards|both)$/.test(word) && once("fill")) out.fill = word;
+      else if (/^(?:running|paused)$/.test(word) && once("state")) out.state = word;
       else if (word !== "none") out.name = t.replace(/^["']|["']$/g, "");
     }
     return out;

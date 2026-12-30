@@ -54,6 +54,8 @@ const WIDE_ONES = new Set(["img", "svg", "video", "picture", "iframe", "canvas",
 /** What of it has to stay in view. */
 const [SOME_WIDTH, SOME_HEIGHT] = [24, 14];
 /** With letters or words that are pushed into each other further than this, in em, nobody can read it. */
+/** Letters of a part that are larger than this, in px, or made this many times as large, do not fit on a phone. */
+const [MOST_FONT, MOST_LARGER] = [300, 4];
 const TIGHT = { "letter-spacing": -0.3, "word-spacing": -0.6 };
 /** Further than this up or down, a part is gone whatever stands before it. */
 const [FAR_UP, FAR_DOWN] = [-900, 4_500];
@@ -142,6 +144,8 @@ interface Frame {
   snug: boolean;
   /** Only as wide as what is in it, so the end of a line in it is no place at the right of the page. */
   shrunk: boolean;
+  /** How high the lines of its text are, when something says so. */
+  lead: { n: number | null; by: Blame | null } | null;
   rtl: boolean;
   upright: boolean;
   opacity: number;
@@ -178,7 +182,7 @@ const EMPTY_CUT: Omit<Cut, "width"> = { left: [0, 0], top: [0, 0], height: null,
 /** The page itself, on whatever screen. */
 const EMPTY_PAGE: Omit<Frame, "id" | "vars" | "width" | "box" | "asked" | "cuts" | "edge"> = {
   keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-  down: { n: 0, by: null, tail: 0, whole: false, short: null }, pull: 0, pushed: 0, ended: false, pads: 0, align: 0, snug: false, shrunk: false, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
+  down: { n: 0, by: null, tail: 0, whole: false, short: null }, pull: 0, pushed: 0, ended: false, pads: 0, align: 0, snug: false, shrunk: false, lead: null, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
 };
 
 /** A declaration as the longer ones that it sets. */
@@ -620,7 +624,7 @@ type Page = ReturnType<typeof page>;
 
 /** Whether a declaration says something here. What `font` sets besides is worked out with the frame. */
 const counted = (prop: string, text: string | undefined, rule: StyleRule | null): boolean =>
-  text !== undefined && (prop.startsWith("--") || (SHOWING_PROPERTIES.has(prop) && text !== "calc()" && !(rule?.pseudo && !/^(?:font|line|letter|margin|padding)/.test(prop))));
+  text !== undefined && (prop.startsWith("--") || (SHOWING_PROPERTIES.has(prop) && text !== "calc()" && !(rule?.pseudo && !/^(?:font|line|letter|word|margin|padding)/.test(prop))));
 
 /** Works out the frames of a page's elements, with only the declarations that `counts` lets through. An element with less opacity than `faintest` is gone. */
 function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => boolean, faintest = FAINT) {
@@ -788,7 +792,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const cuts = (list: readonly Cut[]) => list.map(({ left, top, width, height, rolls, page }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]} ${page === undefined ? "" : blamed(page)}`).join();
     const key = [
       blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
-      f.down.n, blamed(f.down.by), f.down.tail, f.down.whole, blamed(f.down.short), f.pull, f.pushed, f.ended, f.pads, f.align, f.snug, f.shrunk, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
+      f.down.n, blamed(f.down.by), f.down.tail, f.down.whole, blamed(f.down.short), f.pull, f.pushed, f.ended, f.pads, f.align, f.snug, f.shrunk, f.lead?.n, blamed(f.lead?.by ?? null), f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
       p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved), f.page, f.adrift, blamed(f.unsure),
       ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
       ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
@@ -870,6 +874,9 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
         if (hiding.length && (goesOn || hiding.some((f) => left.has(f)))) lost({ what: `the animation ${name}` });
         else {
           if (!goesOn && exact.length === 1) for (const f of exact[0]!) put(moment(f.declarations));
+          // While it goes on, nobody can press the part in the moments that a frame says so.
+          const dead = goesOn ? frames.flatMap((f) => [f.unsure, f.declarations]).map((d) => d?.get("pointer-events")).find((v) => v?.text?.trim().toLowerCase() === "none") : undefined;
+          if (dead) put(moment(new Map([["pointer-events", dead]])));
           if (adrift && frames.some((f) => [...f.declarations.keys()].some((prop) => SHOWING_PROPERTIES.has(prop)))) halfway = { what: `the animation ${name}`, why: "which can stop where none of its frames says what it looks like" };
         }
       }
@@ -881,7 +888,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const font = textSize === "" ? around.font : textSize === "smaller" ? around.font / 1.2 : textSize === "larger" ? around.font * 1.2 : (TEXT_SIZES[textSize] ?? measure(textSize, { font: around.font, ...screen, box: around.asked, whole: around.font }) ?? 16);
     const scale = (whole: number | null): Scale => ({ font, ...screen, box: around.asked, whole });
     /** The same for its first line or its first letter, which go before what the element itself is set to. */
-    const ofPiece = (props: readonly string[], bad: (text: string) => boolean): Blame | null => {
+    const ofPiece = (props: readonly string[], bad: (text: string) => boolean): Written | null => {
       const last = new Map<string, Written>();
       for (const { declarations, rule } of on) {
         if (!rule?.pseudo) continue;
@@ -978,6 +985,19 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       return all < SOME_HEIGHT ? all + pt + pb : null;
     })();
     const height = rows ?? grown;
+    /** How high its lines are, in its first line when that says so. */
+    const highOf = (text: string) => (/^[\d.]+$/.test(text) ? Number(text) * font : measure(text, scale(font)));
+    const led = pieces ? ofPiece(["line-height"], () => true) : null;
+    const said = word("line-height");
+    const lead = led ? { n: highOf(read.lower(led.text!)), by: led } : said === "" ? around.lead : said === "normal" ? null : { n: highOf(said), by: by("line-height") };
+    if (el.part?.text && !upright) {
+      // The words stand halfway in a line, so a high one takes them out of a low box.
+      const cut = /^(?:hidden|clip)$/.test(clipY) && height !== null ? height : null;
+      const down = Math.max(0, pt) + Math.max(0, ((lead?.n ?? 1.2 * font) - font) / 2) + 0.3 * font;
+      if (cut !== null && down > cut) lost(lead && lead.n! > 1.2 * font ? lead.by : by("font-size", "height", "max-height"));
+      const large = cut !== null && pieces ? ofPiece(["font-size"], (text) => 0.6 * (measure(text, { ...scale(font), whole: font }) ?? 0) + Math.max(0, pt) > cut) : null;
+      if (large) lost(large);
+    }
 
     // Where it stands. In a row, a grid or a line of text, what is before it can push it to the end.
     const least = Math.min(width, WIDE);
@@ -1089,6 +1109,9 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     };
     let edge = from(base, x, y);
     let unsure: Blame | null = around.unsure ?? halfway;
+    // So far apart or so large that a screen shows a few of its letters at most.
+    const apart = (prop: string, most: number) => { const far = (text: string) => (measure(text, scale(font)) ?? 0) > most; return far(word(prop)) ? by(prop) : pieces ? ofPiece([prop], far) : null; };
+    unsure ??= apart("letter-spacing", 4 * font) ?? apart("word-spacing", 15 * font) ?? (font > MOST_FONT ? by("font-size") : null) ?? (size > MOST_LARGER && size > around.size ? turning : null);
     // The page is as high as what is in its flow, and cuts off the rest.
     if (room && !around.adrift) {
       const low = out ? 0 : get("height") !== undefined || get("max-height") !== undefined || word("container-type") === "size" || rows !== null ? height : null;
@@ -1147,7 +1170,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       pads: Math.min(WIDE / 2, Math.max(0, pl + pr)),
       ended: get("width") === undefined && layout === "" && !out && (atEnd || around.ended),
       shrunk: get("width") === undefined && (out ? !(left && right) : shrinks || around.shrunk),
-      snug: around.snug || (ends > 0 && get("width") === undefined),
+      lead, snug: around.snug || (ends > 0 && get("width") === undefined),
       rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
       eye: length("perspective", null), layout,

@@ -343,3 +343,80 @@ describe("small things with the same result", () => {
     { css: ".box{position:absolute}.in{padding-left:2rem;float:right}", html: INSIDE },
   ]);
 });
+
+describe("words pushed together, apart or out of their own box", () => {
+  const LOW = ".w .buy{overflow:hidden;height:40px;box-sizing:border-box}";
+  refuses([
+    `${LOW}.w .buy::first-letter{font-size:900px}`,
+    `${LOW}.w .buy::first-line{font-size:900px}`,
+    `${LOW}.w .buy{font-size:900px}`,
+    `${LOW}.w .buy{line-height:200px}`,
+    `${LOW}.w .buy::first-line{line-height:200px}`,
+    `${LOW}.box{line-height:200px}`,
+    ".w .buy::first-line{word-spacing:-9em}",
+    ".w .buy::first-line{letter-spacing:-9em}",
+    ".w .buy{word-spacing:-9em}",
+    ".w .buy{font-size:round(down,9px,10px)}",
+  ]);
+  warns([
+    ".w .buy{letter-spacing:90px;white-space:nowrap}",
+    ".w .buy{word-spacing:900px}",
+    ".w .buy::first-line{word-spacing:900px}",
+    ".w .buy{font-size:900px}",
+    ".w .buy{transform:scale(30)}",
+    ".box{transform:scale(40)}",
+    ".box{transform:skew(80deg,80deg)}",
+  ]);
+  accepts([
+    ".w .buy{overflow:hidden;height:44px;line-height:44px;padding:0 20px}",
+    ".w .buy{overflow:hidden;height:48px;box-sizing:border-box;line-height:1.75}",
+    ".w .buy{overflow:hidden;height:60px}.w .buy::first-letter{font-size:1.6em}",
+    ".w .buy{overflow:hidden;line-height:3}",
+    ".w .buy::first-line{word-spacing:.3em;letter-spacing:.05em}",
+    ".w .buy{letter-spacing:.3em;word-spacing:1em;text-transform:uppercase}",
+    ".w .buy{font-size:clamp(1rem,8vw,6rem)}",
+    ".w .buy{font-size:round(down,1.3rem,1px)}",
+    ".box{transform:skew(-12deg) scale(1.5)}",
+  ]);
+});
+
+describe("frames of the page for an animation of the site", () => {
+  const FILLED = `${HOST}@keyframes in{to{color:#fff}}.buy{animation:in .1s forwards}`;
+  const own = (frame: string, base = FILLED): Case => ({ css: `@keyframes in{to{${frame}}}`, base });
+  refuses([
+    own("color:#063"),
+    own("background:#fff"),
+    own("background-color:#fff"),
+    own("background-image:linear-gradient(#fff,#fff)"),
+    own("-webkit-text-fill-color:#063"),
+    own("-webkit-text-stroke:9px #063"),
+    own("box-shadow:inset 0 0 0 99px #fff"),
+    own("color:transparent"),
+    own("opacity:0"),
+    own("color:#063", FILLED.replace(".1s forwards", "1s infinite")),
+    { css: "@keyframes forwards{to{color:#063}}.w .buy{animation:forwards forwards .1s}" },
+  ]);
+  accepts([
+    own("color:#ffe"),
+    own("background:#042"),
+    own("transform:none"),
+    own("color:#063", FILLED.replace(" forwards", "")),
+    { css: "@keyframes other{to{color:#063}}", base: FILLED },
+    { css: "@keyframes in{to{color:#063}}h1{animation:in 1s forwards}" },
+    { css: "@keyframes in{to{color:#063}}", base: HOST },
+    { css: "h1{color:#333}", base: FILLED },
+  ]);
+});
+
+describe("animations that go on and backgrounds that are moved a little", () => {
+  refuses(["@keyframes k{from,to{pointer-events:none}}.w .buy{animation:k 9s;animation-iteration-count:999}", "@keyframes k{from,to{pointer-events:none}}.box{animation:k 9s infinite}"], "protected-slot-disabled");
+  refuses([
+    ".w .buy{background-image:linear-gradient(#fff,#fff);background-position:0 1px;background-repeat:repeat-x}",
+    ".w .buy{background:#063 linear-gradient(#fff,#fff) 1px 1px no-repeat}",
+  ]);
+  accepts([
+    "@keyframes k{from{pointer-events:none}to{pointer-events:auto}}.w .buy{animation:k .5s}",
+    ".w .buy{background:#063 linear-gradient(#fc0,#fc0) 0 100%/100% 3px no-repeat}",
+    ".w .buy{background:#063 linear-gradient(#fff,#fff) 0 38px no-repeat}",
+  ]);
+});

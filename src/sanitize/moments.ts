@@ -223,6 +223,8 @@ export function fadedAtTimes<TContext>(
   const counts = (prop: string) => reads.has(prop) || used.has(prop);
   const moves = new Set([...css.frames].filter(([, frames]) => frames.some((f) => [...(f.unsure ?? f.declarations).keys()].some(counts))).map(([name]) => name));
   if (moves.size > 0) for (const prop of PLAYS) reads.add(prop);
+  /** Animations of the site for which the page has frames of its own: then those play on what the site draws. */
+  const usurped = new Set([...(css.siteFrames ?? [])].filter(([name, frames]) => moves.has(name) && css.frames.get(name)!.some((f) => !frames.includes(f))).map(([name]) => name));
   const starts = css.rules.some((r) => r.starting && [...r.declarations.keys()].some(counts));
   if (starts) for (const prop of SLIDES) reads.add(prop);
 
@@ -544,10 +546,13 @@ export function fadedAtTimes<TContext>(
               const whole = axis === 0 ? box.wide : box.high;
               return Math.max(0, Math.min(1, (measure(text, { font: now.font, width: 1280, height: 800, whole }) ?? 0) / whole));
             };
-            const area = covers(0) * covers(1);
-            const small = area < COVERS;
             const placed = (places!.list.length ? places!.list[i % places!.list.length]! : "0% 0%");
-            const off = !/^(?:(?:0|0%|0px|center|top|left|right|bottom|50%|100%)\s*)*$/i.test(placed);
+            /** What a small shift leaves of it, when it is as large as the box. */
+            const shifts = pieces(placed).map((t) => (/^[-+]?[\d.]+px$/i.test(t) ? Math.abs(Number.parseFloat(t)) : 0));
+            const area = ([0, 1] as const).reduce<number>((all, axis) => { const n = covers(axis); return all * (n === 1 ? Math.max(0, 1 - (shifts[axis] ?? 0) / (axis === 0 ? box.wide : box.high)) : n); }, 1);
+            const small = area < COVERS;
+            const nudged = covers(0) === 1 && covers(1) === 1 && /^(?:(?:0|[-+]?[\d.]+px|0%|center|top|left|right|bottom|50%|100%)\s*){1,2}$/i.test(placed);
+            const off = !nudged && !/^(?:(?:0|0%|0px|center|top|left|right|bottom|50%|100%)\s*)*$/i.test(placed);
             if (!/^(?:repeat|round|space)(?:\s+(?:repeat|round|space))?$/i.test(repeats_) && (small || (off && !/^cover$/i.test(size)))) {
               mine([sizes!.w, places!.w, repeats!.w].find((w) => w && !w.by.site) ?? null);
               // Several small ones can cover it together.
@@ -918,7 +923,10 @@ export function fadedAtTimes<TContext>(
     const path: number[] = [];
     for (let e = first!; e >= 0; e = elements[e]!.parent) path.unshift(e);
     // Nothing of the page's own says something about any of these.
-    if (!path.some((e) => PIECES.some((piece) => [...(ours.get(`${e} ${piece}`)?.values() ?? [])].some((list) => list.some((d) => !d.site))))) continue;
+    if (
+      !path.some((e) => PIECES.some((piece) => [...(ours.get(`${e} ${piece}`)?.values() ?? [])].some((list) => list.some((d) => !d.site)))) &&
+      !(usurped.size && path.some((e) => PLAYS.some((prop) => ours.get(`${e} `)?.has(prop))))
+    ) continue;
     const when = conditionsFor(path);
     work.spend(toAnswer(when));
     const asked = [...answersTo(when)];

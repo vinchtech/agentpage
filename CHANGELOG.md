@@ -28,9 +28,9 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
   - selectors with very many parts weigh what they weigh in a browser;
   - the parts of a shorthand such as `background` each keep their own weight;
   - lines around letters, backgrounds with several layers, inner shadows and outlines that lie over the words count for what is seen;
-  - the first line and the first letter of a part are looked at apart;
+  - the first line and the first letter of a part are looked at apart, also for how large and how close together their letters are in a low box;
   - an animation counts for how it ends, and for all of it when it is long or goes on;
-  - an animation is read as browsers read it: its percentages, its number of rounds, and which of several animations wins;
+  - an animation is read as browsers read it: its percentages, its number of rounds, which of several animations wins, and what a page's own frames do in an animation of your site;
   - values that a browser drops, such as a colour or a length that is not written well, no longer count;
   - how backgrounds blend, filters inside each other, and backgrounds that are drawn only in part or run out of their box count for what is seen;
   - layers that CSS draws right behind the words of a part count as its background, and those over it count in every colour;

@@ -435,15 +435,19 @@ export function measure(text: string, scale: Scale): number | null {
   let i = 0;
   let depth = 0;
   const sign = (...signs: string[]) => { const t = tokens[i]?.[0]; return t !== undefined && signs.includes(t) ? tokens[i++]![0] : null; };
+  /** How `round()` goes, when it says so. */
+  const ROUND: Record<string, (n: number) => number> = { up: Math.ceil, down: Math.floor, "to-zero": Math.trunc };
   const one = (): number => {
     const t = tokens[i++];
     if (t?.[1] !== undefined) return Number(t[1]) * perUnit((t[2] ?? "").toLowerCase(), scale);
     if (t?.[3] === undefined) return Number.NaN;
     const n: number[] = [];
+    const way = /^round$/i.test(t[3]) ? ROUND[tokens[i]?.[0].toLowerCase() ?? ""] : undefined;
     if (++depth > DEEPEST) throw new TooMuchWork();
     do n.push(sum()); while (sign(","));
     depth--;
     sign(")");
+    if (way) return way(n[1]! / (n[2] ?? 1)) * (n[2] ?? 1);
     return MATH[t[3].toLowerCase()]?.(n) ?? Number.NaN;
   };
   const product = (): number => {
