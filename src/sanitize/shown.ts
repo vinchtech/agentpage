@@ -61,6 +61,10 @@ const [FAR_UP, FAR_DOWN] = [-900, 4_500];
 const LOW = 400;
 /** So high at least is a line of text with the space around it, and an image or a video. */
 const [LINE_HIGH, IMAGE_HIGH] = [24, 100];
+/** A declaration that makes something at least 200px high, or as high as a share of the screen. */
+const HAS_HEIGHT = /(?:height|block-size|aspect-ratio|padding[a-z-]*|margin[a-z-]*|grid[a-z-]*)\s*:[^;]*?(?:[2-9]\d\d+|\d{4,}|(?:1[2-9]|[2-9]\d)r?em|\d[sld]?v(?:h|b|min|max)|\d\s*\/\s*\d|var\()/i;
+/** So many letters fit on the widest line. */
+const WIDEST_LINE = 150;
 /** With less of its opacity than this, an element is too faint. */
 const FAINT = 0.5;
 /** The same while a visitor points at it. */
@@ -124,11 +128,13 @@ interface Frame {
   /** Where on a line text starts, from 0 to 1. */
   align: number;
   /** How far down it was moved without making the page higher, by what, and how much room there is under it anyway. */
-  down: { n: number; by: Blame | null; tail: number };
+  down: { n: number; by: Blame | null; tail: number; /** From the top of the page. */ whole: boolean };
   /** How far its last line is pushed along by where its text stands. */
   pull: number;
   /** How far along its own line it was taken to stand at most, in boxes that are as wide as what is in them: what is in it cannot take that room again. */
   pushed: number;
+  /** It floats at the right end and is as wide as what is in it, so margins and padding at the right in it push that back. */
+  ended: boolean;
   /** It is only as wide as what is in it, and it was put at the end of its line as if that is short. */
   snug: boolean;
   rtl: boolean;
@@ -167,7 +173,7 @@ const EMPTY_CUT: Omit<Cut, "width"> = { left: [0, 0], top: [0, 0], height: null,
 /** The page itself, on whatever screen. */
 const EMPTY_PAGE: Omit<Frame, "id" | "vars" | "width" | "box" | "asked" | "cuts" | "edge"> = {
   keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-  down: { n: 0, by: null, tail: 0 }, pull: 0, pushed: 0, align: 0, snug: false, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
+  down: { n: 0, by: null, tail: 0, whole: false }, pull: 0, pushed: 0, ended: false, align: 0, snug: false, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
 };
 
 /** A declaration as the longer ones that it sets. */
@@ -570,7 +576,18 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     }
     return out;
   };
-  return { elements, boxName, sheets, textOf, seats, frames: css.frames, siteFrames: css.siteFrames ?? new Map<string, never>(), timeIn, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
+  let floaters: StyleRule[] | undefined;
+  /** Whether any element can float at some moment, also one that is not around a part. */
+  const floating = (e: number): boolean => {
+    floaters ??= css.rules.filter((rule) => rule.declarations.has("float"));
+    work.spend(0.2 + floaters.length / 2);
+    return /float/i.test(elements[e]!.style ?? "") || floaters.some((rule) => states(rule)(e) !== false);
+  };
+  let tall: boolean | undefined;
+  /** Whether the page gives something a height of its own, so that its text does not say how high it is. */
+  const isTall = (): boolean => (tall ??= [...css.rules.filter((rule) => rule.origin !== "host").map((rule) => rule.declarations), ...elements.map((el) => el.style)].some((own) =>
+    own && (typeof own === "string" ? HAS_HEIGHT.test(own) : [...own].some(([prop, { text }]) => HAS_HEIGHT.test(`${prop}:${text}`)))));
+  return { elements, boxName, floating, tall: isTall, sheets, textOf, seats, frames: css.frames, siteFrames: css.siteFrames ?? new Map<string, never>(), timeIn, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
 }
 type Page = ReturnType<typeof page>;
 
@@ -661,6 +678,15 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const { previous, parent } = elements[e]!;
     return previous < 0 && !nexts.has(e) && !(parent >= 0 && (elements[parent]!.text || elements[parent]!.filled));
   };
+  /** Whether this floats with nothing beside it that floats too, so that it stands at the end of the line itself. */
+  const alone = (e: number): boolean => {
+    if (!sheetsOf(e).some((s) => s.declarations.has("float"))) return false;
+    let steps = 0;
+    for (let i = elements[e]!.previous; i >= 0; i = elements[i]!.previous) {
+      if (++steps > 20 || p.floating(i)) return false;
+    }
+    return true;
+  };
   /** Elements that are the same themselves have one number, whatever is around them. */
   const kinds = new Map<string, number>();
   const kind: number[] = [];
@@ -670,7 +696,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const grid = el.parent >= 0 ? gridOf(el.parent) : null;
     const mine = sheetsOf(e);
     const box = mine.some((s) => s.declarations.has("container-type") || s.declarations.has("container")) ? p.boxName(e) : "";
-    const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0 && `first ${el.parent >= 0 && elements[el.parent]!.filled ? elements[el.parent]!.textLength : 0}`, only(e), lengthOf(e), mine.some((s) => s.declarations.has("grid-auto-rows") || s.declarations.has("grid-template-rows") || s.declarations.has("grid-template") || s.declarations.has("grid")) ? childrenOf(e) : "", grid?.(seats[e]!), box, p.low.has(e) ? `low ${e}` : "", ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
+    const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0 && `first ${el.parent >= 0 && elements[el.parent]!.filled ? elements[el.parent]!.textLength : 0}`, only(e), alone(e), lengthOf(e), mine.some((s) => s.declarations.has("grid-auto-rows") || s.declarations.has("grid-template-rows") || s.declarations.has("grid-template") || s.declarations.has("grid")) ? childrenOf(e) : "", grid?.(seats[e]!), box, p.low.has(e) ? `low ${e}` : "", ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
     budget.spend(toRead(key) / 2);
     if (!kinds.has(key)) {
       budget.keep(toKeep(key) + KEPT.inMap);
@@ -727,7 +753,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const cuts = (list: readonly Cut[]) => list.map(({ left, top, width, height, rolls, page }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]} ${page === undefined ? "" : blamed(page)}`).join();
     const key = [
       blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
-      f.down.n, blamed(f.down.by), f.down.tail, f.pull, f.pushed, f.align, f.snug, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
+      f.down.n, blamed(f.down.by), f.down.tail, f.down.whole, f.pull, f.pushed, f.ended, f.align, f.snug, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
       p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved), f.page, f.adrift, blamed(f.unsure),
       ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
       ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
@@ -945,7 +971,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const floats = /^(?:right|inline-end)$/.test(word("float")) && around.layout === "";
       const reverse = /reverse/.test(around.get("flex-direction") ?? "") && around.layout === "row";
       const at = around.layout === "row" ? said("justify-content", "place-content") : around.layout === "column" ? said("align-self", "align-items", "place-items") : `${said("justify-self", "place-self", "justify-items", "place-items")} ${said("justify-content", "place-content")}`;
-      const share = floats ? (first ? 1 : 0)
+      const share = floats ? (alone(e) ? 1 : 0)
         : around.layout === "" ? (get("width") === undefined && side !== "" ? Math.min(around.align, align) : around.align)
         : around.rtl || (around.layout !== "column" && !only(e)) ? 0
         : word("margin-left") === "auto" ? (word("margin-right") === "auto" ? 0.5 : 1)
@@ -962,6 +988,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     /** Lower than the line it stands on. Higher only makes the line higher. */
     const sunk = around.layout === "" && !out && inline && word("vertical-align") !== "" ? Math.max(0, -(measure(word("vertical-align"), scale(font * 1.2)) ?? 0)) : 0;
     const autoLeft = word("margin-left") === "auto";
+    const atEnd = around.layout === "" && !around.upright && !out && /^(?:right|inline-end)$/.test(word("float"));
     let x: [number, number];
     let y: [number, number];
     if (out) {
@@ -973,6 +1000,12 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const from = autoLeft ? (roomX - width - mr) / (word("margin-right") === "auto" ? 2 : 1) : rtl ? across - mr - width : ml;
       const by = left ? left : right ? [-right[1], -right[0]] : [0, 0];
       x = [from * (autoLeft && ends > 0 ? 0 : 1) + by[0]! + dent + ends, from + by[1]! + dent + (loose ? Math.max(ends, start ?? spare) : 0)];
+      // At the right end its margin there pushes it back, and a negative one pushes it on.
+      if (around.ended) x = [Math.min(x[0]!, x[1]! - mr - pr), x[1]! - Math.max(0, mr) - pr];
+      if (atEnd) {
+        const last = across - mr - (get("width") === undefined ? WIDE + pl + pr : least);
+        x = [Math.min(last, alone(e) ? Math.max(ends, ml) - Math.min(0, mr) : ml) + by[0]!, last + by[1]!];
+      }
       const down = top ? top : bottom ? [-bottom[1], -bottom[0]] : [0, 0];
       const room = around.layout === "" && !around.upright ? 0 : around.height === null ? Number.POSITIVE_INFINITY : Math.max(0, around.height - HIGH);
       y = [mt + down[0]! + sunk, first ? mt + down[1]! + sunk + room : Number.POSITIVE_INFINITY];
@@ -1057,6 +1090,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const answer = (axis: "width" | "height", other: number) => Number(s.get(`${p.boxName(e)} ${axis}`) ?? other);
     const inner = { width: Math.max(0, width - pl - pr), height: height === null ? null : Math.max(0, height - pt - pb) };
     const cuts = from(edge, [pl, pl], [pt, pt]);
+    const fromTop = out && holder.page && top !== null && !p.tall();
     /** Whether it is only as wide as what is in it. */
     const shrinks = get("width") === undefined && get("min-width") === undefined && !around.upright && ((line && /^inline-/.test(display)) || out || /^(?:left|right|inline-start|inline-end)$/.test(word("float")));
     const frame: Frame = {
@@ -1069,6 +1103,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       align: line && start !== null && /^inline-/.test(display) && get("width") === undefined && side === "" ? 0 : align,
       pull: align * Math.max(0, (shrinks && lengthOf(e) !== null ? Math.min(inner.width, lengthOf(e)!) : inner.width) - WIDE),
       pushed: out || get("width") !== undefined ? 0 : around.pushed + (shrinks && loose ? Math.max(ends, start ?? spare) : 0),
+      ended: get("width") === undefined && layout === "" && !out && (atEnd || around.ended),
       snug: around.snug || (ends > 0 && get("width") === undefined),
       rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
@@ -1076,7 +1111,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       ...inner, box: { width, height },
       asked: /size/.test(contains) ? { width: answer("width", inner.width), height: contains === "size" ? answer("height", inner.height ?? around.asked.height) : around.asked.height } : around.asked,
       cuts, edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
-      down: { n: (out ? 0 : around.down.n) + lower, by: lower >= SOME_HEIGHT ? (shift ?? by("top", "bottom")) : around.down.by, tail: around.down.tail + (e === 0 ? 0 : Math.max(0, mb)) + pb + Math.max(length("min-height", 800) ?? 0, get("height") === undefined ? 0 : (height ?? 0)) },
+      down: { n: fromTop ? Math.max(0, top![0] + mt) : (out ? 0 : around.down.n) + lower, whole: fromTop || (!out && around.down.whole), by: fromTop ? by("top") : lower >= SOME_HEIGHT ? (shift ?? by("top", "bottom")) : out ? null : around.down.by, tail: around.down.tail + (e === 0 ? 0 : Math.max(0, mb)) + pb + Math.max(length("min-height", 800) ?? 0, get("height") === undefined ? 0 : (height ?? 0)) },
       page: e === 0, adrift: around.adrift || out, unsure,
     };
     frame.holder = holds ? frame : (around.holder ?? around);
@@ -1258,7 +1293,7 @@ export function findUnseen<TContext>(
       work.spend(elements.length / 10);
       before = elements.map((el) => {
         const now = sum;
-        if (!el.absent && !el.hidden) sum += /^(?:img|svg|video|iframe|picture|canvas|table)$/.test(el.tag) ? IMAGE_HIGH : el.text || el.filled || el.part ? LINE_HIGH : 0;
+        if (!el.absent && !el.hidden) sum += /^(?:img|svg|video|iframe|picture|canvas|table)$/.test(el.tag) ? IMAGE_HIGH : el.text || el.filled || el.part ? LINE_HIGH * Math.ceil(Math.max(1, el.textLength ?? 0) / WIDEST_LINE) : 0;
         return now;
       });
       total = sum;
@@ -1303,7 +1338,7 @@ export function findUnseen<TContext>(
         const [up, site] = [drawn, own].map((f) => f.cuts[0]?.top[0] ?? 0) as [number, number];
         if (drawn.moved && !drawn.adrift && Number.isFinite(up) && up < site && HIGH + up + heightBefore(part) <= SOME_HEIGHT) { doubts.set(part, drawn.moved); raised.add(part); }
         // And lower than the last of what is in the page it is cut off, because this does not make the page higher.
-        else if (drawn.down.by && drawn.down.n > own.down.n + HIGH - SOME_HEIGHT + heightAfter(part) + drawn.down.tail) doubts.set(part, { ...drawn.down.by, why: "which moves it down further than what comes after it may be high" });
+        else if (drawn.down.by && drawn.down.n > own.down.n + (drawn.down.whole ? 2 * heightBefore(part) : HIGH - SOME_HEIGHT) + (drawn.down.whole ? 2 : 1) * heightAfter(part) + drawn.down.tail) doubts.set(part, { ...drawn.down.by, why: drawn.down.whole ? "which puts it lower than the page may be high" : "which moves it down further than what comes after it may be high" });
       }
     }
     return (elements[part]!.part?.control ?? true) && drawn.dead && !own.dead ? { code: "protected-slot-disabled", by: drawn.dead } : null;
