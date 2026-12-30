@@ -49,14 +49,18 @@ const TYPES = {
   shadow: "inset? && <length>{2,4} && <colour>?",
   "filter-step": `blur( <length [0,∞]>? ) | brightness( <share>? ) | contrast( <share>? ) | grayscale( <share>? ) | invert( <share>? ) | opacity( <share>? )
     | saturate( <share>? ) | sepia( <share>? ) | hue-rotate( <turn>? ) | drop-shadow( [ <colour>? && <length>{2,3} ] ) | <url>`,
-  stops: "[ <colour> <move>{0,2} | <move> ]#",
+  stop: "<colour> <move>{0,2}",
+  stops: "<stop> [ , [ <move> , ]? <stop> ]+",
+  "turning-stop": "<colour> [ <turn> | <percentage> ]{0,2}",
   image: `<url> | linear-gradient( [ [ <angle> | to [ [ left | right ] || [ top | bottom ] ] ] , ]? <stops> )
     | radial-gradient( [ [ [ [ circle | ellipse ] || <reach>{1,2} ] [ at <place> ]? | at <place> ] , ]? <stops> )
     | repeating-linear-gradient( [ [ <angle> | to [ [ left | right ] || [ top | bottom ] ] ] , ]? <stops> )
     | repeating-radial-gradient( [ [ [ [ circle | ellipse ] || <reach>{1,2} ] [ at <place> ]? | at <place> ] , ]? <stops> )
-    | conic-gradient( [ [ from <turn> [ at <place> ]? | at <place> ] , ]? [ <colour> [ <turn> | <percentage> ]{0,2} | <turn> | <percentage> ]# )`,
+    | conic-gradient( [ [ from <turn> [ at <place> ]? | at <place> ] , ]? <turning-stop> [ , [ [ <turn> | <percentage> ] , ]? <turning-stop> ]+ )`,
   "background-part": `none | <image> || <place> [ / [ cover | contain | [ <size> | auto ]{1,2} ] ]? || [ repeat | repeat-x | repeat-y | no-repeat | space | round ]{1,2}
     || [ scroll | fixed | local ] || [ border-box | padding-box | content-box ]{1,2} || <colour>`,
+  "line-drawn": "solid | double | dotted | dashed | wavy",
+  thick: "auto | from-font | <move>",
   "line-width": "thin | medium | thick | <length [0,∞]>",
   "line-style": "none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset",
   track: "<size> | <flex [0,∞]> | min-content | max-content | auto | minmax( [ <size> | <flex> | min-content | max-content | auto ]#{2} ) | fit-content( <size> )",
@@ -69,6 +73,10 @@ const TYPES = {
   "text-size": "<size> | xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large | smaller | larger",
 };
 
+const BLENDS = `normal | multiply | screen | overlay | darken | lighten | color-dodge | color-burn | hard-light | soft-light | difference | exclusion
+  | hue | saturation | color | luminosity`;
+const PLACED = `auto | normal | stretch | anchor-center | [ first | last ]? baseline | space-between | space-around | space-evenly
+  | [ safe | unsafe ]? [ center | start | end | self-start | self-end | flex-start | flex-end | left | right ]`;
 const LONG = "auto | <size> | min-content | max-content | fit-content";
 const SPACE = "[ <move> | auto ]";
 /** What every browser takes, for the properties that can put a part out of sight. The notation is that of the CSS specifications. */
@@ -104,8 +112,26 @@ const GRAMMAR: Record<string, string> = {
   "transform-style": "flat | preserve-3d",
   "filter backdrop-filter -webkit-backdrop-filter": "none | <filter-step>+",
   "clip-path": "none | <url> | <shape> || <shape-box>",
-  "mix-blend-mode": `normal | multiply | screen | overlay | darken | lighten | color-dodge | color-burn | hard-light | soft-light | difference | exclusion
-    | hue | saturation | color | luminosity | plus-lighter`,
+  "mix-blend-mode": `${BLENDS} | plus-lighter`,
+  "background-blend-mode": `[ ${BLENDS} ]#`,
+  "background-size": "[ cover | contain | [ <size> | auto ]{1,2} ]#",
+  "background-repeat": "[ repeat-x | repeat-y | [ repeat | space | round | no-repeat ]{1,2} ]#",
+  "background-position": "<place>#",
+  "background-clip -webkit-background-clip": "[ border-box | padding-box | content-box | text ]#",
+  "text-align": "start | end | left | right | center | justify | match-parent | -webkit-left | -webkit-right | -webkit-center",
+  "text-align-last": "auto | start | end | left | right | center | justify",
+  "text-decoration": "none | [ [ underline || overline || line-through ] || <line-drawn> || <thick> || <colour> ]",
+  "text-decoration-line": "none | [ underline || overline || line-through ]",
+  "text-decoration-thickness": "<thick>",
+  "text-decoration-color -webkit-text-stroke-color": "<colour>",
+  "-webkit-text-stroke-width border-top-width border-right-width border-bottom-width border-left-width": "<line-width>",
+  "-webkit-text-stroke": "<line-width> || <colour>",
+  "vertical-align": "baseline | sub | super | text-top | text-bottom | middle | top | bottom | <move>",
+  "justify-content align-content justify-items align-items justify-self align-self": PLACED,
+  "place-content place-items place-self": `[ ${PLACED} ]{1,2}`,
+  "color-scheme": "normal | [ light | dark | only | <custom-ident> ]+",
+  order: "<integer>",
+  "word-spacing": "normal | <move>",
   isolation: "auto | isolate",
   "writing-mode": "horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr",
   "color -webkit-text-fill-color background-color outline-color": "<colour>",
@@ -182,6 +208,83 @@ export function isTooMuchToRead(text = ""): boolean {
   for (const c of text) if ((depth += c === "(" ? 1 : c === ")" ? -1 : 0) > DEEPEST_COLOUR) return true;
   return false;
 }
+/** What a calculation comes to: a plain number, or one of these. */
+type Kind = "number" | "length" | "angle" | "time" | "%" | "length and %";
+const SAMPLES: Record<Kind, string> = { number: "1", length: "1px", angle: "1deg", time: "1s", "%": "1%", "length and %": "1%" };
+const kindOfUnit = (unit: string): Kind => (unit === "" ? "number" : unit === "%" ? "%" : /^(?:deg|grad|rad|turn)$/i.test(unit) ? "angle" : /^m?s$/i.test(unit) ? "time" : "length");
+/** What two of them come to together; null when a browser drops that. */
+const together = (a: Kind | null, b: Kind | null): Kind | null =>
+  a === b ? a : a && b && [a, b].every((k) => k === "length" || k === "%" || k === "length and %") ? "length and %" : null;
+/** How many values each calculation takes. */
+const TAKES: Record<string, readonly [least: number, most: number]> = { calc: [1, 1], "": [1, 1], min: [1, 1e9], max: [1, 1e9], clamp: [3, 3], round: [1, 3], mod: [2, 2], rem: [2, 2] };
+/**
+ * The text with one plain value in the place of each calculation, of the kind that it comes to. Null when one of them
+ * comes to nothing, as in 40px+2px without spaces or max(40px 2px). The syntax of the properties says nothing about that.
+ */
+function withoutMath(text: string): string | null {
+  const start = /(?<![\w-])(?:calc|min|max|clamp|round|mod|rem)\(/gi;
+  if (!start.test(text)) return text;
+  let out = "";
+  let from = 0;
+  start.lastIndex = 0;
+  for (let m = start.exec(text); m; m = start.exec(text)) {
+    const tokens = [...text.slice(m.index).matchAll(/\s+|([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?|([a-z-]*)\(|[a-z-]+|[^\s]/gi)];
+    let i = 0;
+    let depth = 0;
+    const gap = () => { let some = false; while (tokens[i] && !tokens[i]![0].trim()) { i++; some = true; } return some; };
+    const value = (): Kind | null => {
+      gap();
+      const t = tokens[i++];
+      if (!t) return null;
+      if (t[1] !== undefined) return kindOfUnit(t[2] ?? "");
+      if (t[3] === undefined) return /^(?:pi|e|infinity|-infinity|nan)$/i.test(t[0]) ? "number" : null;
+      const name = t[3].toLowerCase();
+      if (name === "env") {
+        for (let open = 1; open > 0 && i < tokens.length; i++) open += tokens[i]![0].endsWith("(") ? 1 : tokens[i]![0] === ")" ? -1 : 0;
+        return "length";
+      }
+      const takes = Object.hasOwn(TAKES, name) ? TAKES[name]! : null;
+      if (!takes || ++depth > DEEPEST) return null;
+      if (name === "round") { gap(); if (/^(?:nearest|up|down|to-zero)$/i.test(tokens[i]?.[0] ?? "")) { i++; gap(); if (tokens[i++]?.[0] !== ",") return null; } }
+      let kind = sum();
+      let count = 1;
+      for (; tokens[i]?.[0] === ","; count++) { i++; kind = together(kind, sum()); }
+      depth--;
+      if (tokens[i++]?.[0] !== ")" || count < takes[0] || count > takes[1]) return null;
+      return kind;
+    };
+    const product = (): Kind | null => {
+      let kind = value();
+      for (gap(); /^[*/]$/.test(tokens[i]?.[0] ?? ""); gap()) {
+        const by = tokens[i++]![0];
+        const other = value();
+        if (other === null || (by === "/" ? other !== "number" : other !== "number" && kind !== "number")) return null;
+        kind = kind === "number" ? other : kind;
+      }
+      return kind;
+    };
+    const sum = (): Kind | null => {
+      let kind = product();
+      for (;;) {
+        gap();
+        if (!/^[+-]$/.test(tokens[i]?.[0] ?? "")) return kind;
+        const before = !tokens[i - 1]?.[0].trim();
+        i++;
+        // Without a space on both sides it is a sign.
+        if (!before || !gap()) return null;
+        kind = together(kind, product());
+      }
+    };
+    const kind = value();
+    if (kind === null) return null;
+    const end = m.index + (tokens[i]?.index ?? text.length - m.index);
+    out += `${text.slice(from, m.index)}${SAMPLES[kind]}`;
+    from = end;
+    start.lastIndex = end;
+  }
+  return out + text.slice(from);
+}
+
 /** Functions that some browsers in use still drop. */
 const RECENT = /(?:^|[^\w-])(?:abs|sign)\(/i;
 
@@ -192,7 +295,9 @@ const RECENT = /(?:^|[^\w-])(?:abs|sign)\(/i;
 export function isKnown(property: string, text: string): boolean | undefined {
   if (!Object.hasOwn(properties, property)) return undefined;
   if (text.length > LONGEST || RECENT.test(text)) return false;
-  return /var\(/i.test(text) || !grammar.matchProperty(property, text).error;
+  if (/var\(/i.test(text)) return true;
+  const plain = withoutMath(text);
+  return plain !== null && !grammar.matchProperty(property, plain).error;
 }
 
 const listChildren = (node: PlainNode | null | undefined): PlainNode[] => (Array.isArray(node?.children) ? (node.children as PlainNode[]) : []);
