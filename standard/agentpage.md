@@ -30,7 +30,19 @@ Hidden text (H20) gives a warning, and a hidden protected part (H16) an error. T
 
 What the site draws in a protected slot also stands above what is around it (`z-index: 1`). `renderPage()` takes care of that, and a site that joins the parts of a page itself does it with `markPart()` and `liftCss()`. Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
 
-`scripts/compare-with-browser.mjs` measures how well this works. Of 4,500 random pages whose blocks are moved, stretched and painted over each other, the first check alone lets 329 through on which visitors cannot see and press at least half of the button, 85 of them with a warning. With the browser that is 16. Six pages are refused by the first check although the button is fine. For rules that disagree about colours, on some screens, in dark mode, in layers and through variables, it let none of 1,600 random pages through on which the words cannot be read, apart from three with a warning.
+`scripts/compare-with-browser.mjs` measures how well this works, with random pages in Chromium and Firefox:
+
+| Random pages | Pages | Passed without a warning, though the button is lost | The same, with a warning | Refused, though the button is fine |
+| --- | --- | --- | --- | --- |
+| Blocks that are moved, stretched and painted over each other | 4,500 | 191 | 130 | 11 |
+| The same with the browser as well, in Chromium | 4,500 | 14 | 4 | 13 |
+| Rules that disagree about colours, on some screens, in dark mode, in layers and through variables | 4,500 | 0 | 3 | 575 |
+| The same with `!important`, in Chromium | 3,000 | 0 | 6 | 439 |
+| Rules of every kind at once: sizes, places, colours, layers, animations and values that a browser drops | 4,500 | 20 | 110 | 545 |
+
+Lost means that visitors cannot see and press at least half of it, or cannot read its words. "Fine" is about the moments that were measured, while the check also counts other states, screens and browsers that the CSS asks about.
+
+So a page that passes without a warning can still have a part that cannot be seen or read. For colours that is rare but not never. A second program that makes other random pages found 6 in 2,490: on one the words were gone, and on five their contrast was below 2. Two of those five had the warning `contrast-low`.
 
 ### What the check on the HTML and CSS can't see
 
