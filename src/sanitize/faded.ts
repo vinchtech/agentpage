@@ -6,8 +6,10 @@
 import { slotClasses, type PageSpec } from "../spec/index.js";
 import { blend } from "./blend.js";
 import { contrast, lightDark, over, parseColour, type Colour } from "./colours.js";
+import { answersTo, countAnswered, eachSituation, holds, idOf, RECENT, sizeOf, toAnswer, type Condition } from "./conditions.js";
 import { filterColours } from "./filter.js";
-import { aimsAtPart, keyOf, pageElements, type Hits, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { aimsAtPart, inlineLayers, isImportant, keyOf, pageElements, type Hits, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { selectorStates } from "./states.js";
 import { isTooMuchToRead, readerFor } from "./values.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 
@@ -85,6 +87,8 @@ interface Effect {
 const MOST_VALUES = 20_000;
 /** With how many selectors that may find something of the site every combination is tried. */
 const MOST_UNSURE = 4;
+/** In how many situations the colours are looked at, for a page that may use `!important`. */
+const MOST_SITUATIONS = 5_000;
 
 export interface FadedFinding {
   /** Left out, the part cannot be seen. */
@@ -105,7 +109,7 @@ export function findFaded<TContext>(
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string) => Map<string, StyleValue>,
+  inline: ReadStyle,
   /** The host's own styles, to know which parts have a background of their own. Without them `css` has it all. */
   host?: StyleOutline,
   work = new Work(),
@@ -138,6 +142,93 @@ export function findFaded<TContext>(
   return written.tooMany() ? [tooMany(outline, spec)] : [...findings.values()];
 }
 
+/**
+ * What a rule does to the colours of a part, or of what is around it, on some screens or in some states only. Not what the
+ * host's own styles (`host`) do to it at the same moment, with the elements as they are without the page's styles (`bare`).
+ */
+export function fadedAtTimes<TContext>(
+  outline: readonly OutlineElement[], bare: readonly OutlineElement[], css: StyleOutline, host: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, work = new Work(),
+): FadedFinding[] {
+  const { elements } = pageElements(outline, scopeClass, spec.isolation, work);
+  const near = new Set<number>();
+  elements.forEach((el, spot) => {
+    if (el.part?.text || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot))) for (let e = spot; e >= 0 && !near.has(e); e = elements[e]!.parent) near.add(e);
+  });
+  // Without a blend mode or a filter only the colours themselves count.
+  const effects = [...css.rules.map((r) => r.declarations), ...elements.flatMap(({ style }) => (style ? inlineLayers(style, inline).map(([set]) => set) : []))].some((set) => [...EFFECTS].some((p) => set.has(p)));
+  const matter = effects ? [...READS] : [...INK, "background", "background-color", "background-image"];
+  const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, near, spec.isolation, work);
+  const boxes = css.rules.filter((r) => !r.print && ["container", "container-name", "container-type"].some((p) => r.declarations.has(p)));
+  /** The elements around this one that can be the container that a rule asks about. The same ones are the same question. */
+  const boxesAround = once((e: number): string => {
+    const found: number[] = [];
+    for (let i = elements[e]!.parent; i >= 0; i = elements[i]!.parent) {
+      work.spend(1 + boxes.length);
+      if (elements[i]!.style?.includes("container") || boxes.some((rule) => states(rule)(i) !== false)) found.push(i);
+    }
+    return found.join();
+  });
+  const rules = css.rules.flatMap((rule) => {
+    work.spend(0.2);
+    if (rule.print || rule.pseudo || rule.starting || rule.when === false || !matter.some((p) => rule.declarations.has(p))) return [];
+    const match = states(rule);
+    const at: { e: number; when: Condition }[] = [];
+    for (const e of near) {
+      const here = match(e);
+      if (here === false) continue;
+      const asked = (rule.boxes ?? []).map(({ name, when }) => conditions.askedOf(`box ${boxesAround(e)} ${name ?? ""}`, when));
+      at.push({ e, when: conditions.all(rule.when, here, rule.recent ? RECENT : true, ...asked) });
+    }
+    work.keep(at.length * KEPT.object);
+    return at.length > 0 ? [{ rule, at }] : [];
+  });
+  const when = [...new Map(rules.flatMap(({ at }) => at.map((a) => [idOf(a.when), a.when] as const))).values()].filter((c) => typeof c !== "boolean");
+  // What always holds, by its names alone, was looked at before.
+  if (!rules.some(({ rule }) => rule.origin !== "host" && (rule.state || rule.screen || rule.recent || rule.when !== true))) return [];
+  work.spend(toAnswer(when));
+  const asked = [...answersTo(when)];
+  if (countAnswered(new Map(), asked) > MOST_SITUATIONS) return [tooMany(outline, spec)];
+
+  const size = when.reduce<number>((sum, c) => sum + sizeOf(c), 0);
+  const filter = filterColours(work);
+  const sides = schemes(css, undefined);
+  const veils = ["backdrop-filter", ...(css.rules.some((r) => r.declarations.has(PREFIXED)) || elements.some((el) => el.style?.includes(PREFIXED)) ? [PREFIXED] : [])];
+  /** What cannot be seen while these conditions hold, with all of the CSS or with only the host's. */
+  const look = (byPage: boolean, on: ReadonlySet<Condition>): FadedFinding[] => {
+    const [list, sheet, written] = byPage ? [outline, css, byAll] : [bare, host, byHost];
+    const holding = rules.filter(({ rule }) => byPage || rule.origin === "host").map(({ rule, at }) => ({ rule, at: at.filter((a) => a.when === true || on.has(a.when)).map((a) => a.e) })).filter(({ at }) => at.length > 0);
+    const hits = new Map<StyleRule, Hits>(holding.map(({ rule, at }) => [rule, { at, maybe: new Set<number>() }]));
+    const page = around(list, { ...sheet, rules: holding.map(({ rule }) => rule) }, spec, scopeClass, inline, undefined, work, (rule) => hits.get(rule)!);
+    const none = new Set<string>();
+    const looks = looksWith(page, none, work);
+    return sides.flatMap((dark) => veils.flatMap((veil) => fadedIn({ on: none, looks, dark, veil }, page, spec, undefined, written, filter, work)));
+  };
+  const [byAll, byHost] = [everyValue(css, work), everyValue(host, work)];
+  const findings = new Map<number, FadedFinding>();
+  const seen = new Set<string>();
+  let situation: Parameters<typeof holds>[1] = new Map();
+  eachSituation(asked, (s) => { situation = s; }, () => {
+    work.spend(size / 5);
+    const on = when.filter((c) => holds(c, situation));
+    const key = on.map(idOf).join();
+    if (seen.has(key)) return;
+    work.keep(toKeep(key) + KEPT.inSet);
+    seen.add(key);
+    // A rule keeps its own condition object, and two that say the same are one here.
+    const same = new Set(on.map(idOf));
+    const holding = new Set<Condition>();
+    for (const { at } of rules) for (const a of at) if (typeof a.when !== "boolean" && same.has(idOf(a.when))) holding.add(a.when);
+    work.apart(() => {
+      const found = look(true, holding).filter((f) => f.element !== undefined && !findings.has(f.element));
+      if (found.length === 0) return;
+      const before = new Set(look(false, holding).map((f) => f.element));
+      for (const f of found) if (!before.has(f.element)) findings.set(f.element!, f);
+    });
+  });
+  if (byAll.tooMany()) return [tooMany(outline, spec)];
+  return [...findings.values()];
+}
+
 function tooMany<TContext>(outline: readonly OutlineElement[], spec: PageSpec<TContext>): FadedFinding {
   const first = outline.findIndex((el) => el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)));
   return { code: "protected-slot-conditions", reason: "", line: outline[first]?.line ?? 0, column: outline[first]?.column ?? 0, inHtml: true, element: first + 1, cssLine: 0 };
@@ -161,8 +252,8 @@ interface Way {
 /** What is the same in all of them. */
 type Around = ReturnType<typeof around>;
 
-function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string) => Map<string, StyleValue>, host: StyleOutline | undefined, work: Work) {
-  const { elements, matches } = pageElements(outline, scopeClass, spec.isolation, work);
+function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, host: StyleOutline | undefined, work: Work, now?: (rule: StyleRule) => Hits) {
+  const { elements, matches: anyTime } = pageElements(outline, scopeClass, spec.isolation, work);
   const known = new Map<ReadonlyMap<string, StyleValue>, Said>();
   /** The declarations that this check reads. The selectors of a rule share them. */
   const saidIn = (declarations: ReadonlyMap<string, StyleValue>): Said => {
@@ -214,6 +305,7 @@ function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline,
     }
     return out;
   };
+  const matches = now ?? anyTime;
   for (const rule of css.rules) {
     const said = saidIn(rule.declarations);
     if (said.length === 0) continue;
@@ -221,9 +313,9 @@ function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline,
     const { at, maybe } = hits;
     const key = maybe.size > 0 ? selectorOf(rule) : "";
     if (maybe.size > 0 && !unsure.has(key)) unsure.set(key, false);
-    if (rule.print || rule.pseudo || rule.starting || rule.recent || (rule.states.length > 0 && rule.states.every((s) => PASSING.has(s)))) continue;
-    if (aimsAtPart(rule, spec)) own.push(rule);
-    if (rule.state || rule.screen) continue;
+    if (rule.print || rule.pseudo || rule.starting || (!now && rule.recent) || (!now && rule.states.length > 0 && rule.states.every((s) => PASSING.has(s)))) continue;
+    if (!now && aimsAtPart(rule, spec)) own.push(rule);
+    if (!now && (rule.state || rule.screen)) continue;
     if (rule.origin !== "host") work.spend(1 + at.length / 10);
     const { here, some, sure } = nearOf(hits);
     if (at.length > maybe.size) effect(said, true);
@@ -231,12 +323,12 @@ function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline,
     if (some.length > 0 || (maybe.size > 0 && said.some(([prop]) => EFFECTS.has(prop)))) unsure.set(key, true);
     if (here.length > 0) setting.push({ rule, said, sure, maybe: some, key });
   }
-  const styles = new Map<number, Said>();
+  const styles = new Map<number, (readonly [Said, weight: number])[]>();
   elements.forEach(({ style }, e) => {
     if (!style) return;
-    const said = saidIn(inline(style));
-    effect(said, true);
-    if (near.has(e)) styles.set(e, said);
+    const layers = inlineLayers(style, inline).map(([set, weight]) => [saidIn(set), weight] as const);
+    for (const [said] of layers) effect(said, true);
+    if (near.has(e)) styles.set(e, layers);
   });
 
   const named = [...spec.protectedSlotNames].map((name) => ({ name, classes: new Set(slotClasses(spec.slots[name]!).map((c) => c.toLowerCase())) }));
@@ -261,12 +353,20 @@ function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline,
 
   // Rules for the part itself, together with the others for the same selector.
   const always = new Map<string, Map<string, StyleValue>>();
-  for (const rule of own) {
+  /** What of that has `!important`, with its weight. */
+  const strong = new Map<string, number>();
+  const weightOf = ({ specificity }: StyleRule) => (isImportant(specificity) ? specificity : 0);
+  for (const rule of [...own].sort((a, b) => weightOf(a) - weightOf(b))) {
     if (rule.state || rule.screen) continue;
     const said = saidIn(rule.declarations);
     if (rule.origin !== "host") work.spend(said.length / 5);
     const set = always.get(selectorOf(rule)) ?? always.set(selectorOf(rule), new Map()).get(selectorOf(rule))!;
-    for (const [prop, value] of said) set.set(prop, value);
+    for (const [prop, value] of said) {
+      set.set(prop, value);
+      if (weightOf(rule)) strong.set(`${prop} ${selectorOf(rule)}`, weightOf(rule));
+      // The shorthand sets the longer one too.
+      if (prop === "background" && weightOf(rule)) set.delete("background-color");
+    }
   }
   const parts = new Map<string, { rule: StyleRule; look: ReadonlyMap<string, StyleValue>; at: readonly number[]; sometimes: boolean }>();
   const sheets = new Map<ReadonlyMap<string, StyleValue>, number>();
@@ -276,7 +376,10 @@ function around<TContext>(outline: readonly OutlineElement[], css: StyleOutline,
     const key = `${sheets.get(declarations) ?? sheets.set(declarations, sheets.size).get(declarations)!} ${selectorOf(rule)}`;
     if (parts.has(key) || !saidIn(declarations).some(([prop]) => OF_PART.has(prop))) continue;
     if (rule.origin !== "host") work.spend(2 + rule.parts.length / 5);
-    const look = new Map([...(always.get(selectorOf(rule)) ?? []), ...saidIn(declarations)]);
+    const look = new Map([...(always.get(selectorOf(rule)) ?? []), ...saidIn(declarations).filter(([prop]) => {
+      const most = (p: string) => strong.get(`${p} ${selectorOf(rule)}`) ?? 0;
+      return weightOf(rule) >= Math.max(most(prop), prop === "background-color" ? most("background") : 0);
+    })]);
     work.keep(toKeep(key) + KEPT.map + KEPT.object + look.size * KEPT.inMap);
     parts.set(key, { rule, look, at: placesOf(rule), sometimes: rule.state || rule.screen });
   }
@@ -303,9 +406,11 @@ function looksWith({ elements, near, setting, styles }: Around, on: ReadonlySet<
       for (const e of at) for (const one of said) put(e, one, rule.specificity, rule.line, rule.host);
     }
   }
-  for (const [e, said] of styles) {
-    work.spend(said.length);
-    for (const one of said) put(e, one, Number.POSITIVE_INFINITY, elements[e]!.line);
+  for (const [e, layers] of styles) {
+    for (const [said, weight] of layers) {
+      work.spend(said.length);
+      for (const one of said) put(e, one, weight, elements[e]!.line);
+    }
   }
   return looks;
 }

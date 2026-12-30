@@ -6,8 +6,8 @@
 // the page's CSS on top. Only what the page's CSS changed for the worse is reported, so a field that the host itself keeps
 // out of sight is no problem.
 import type { PageSpec } from "../spec/index.js";
-import { findFaded } from "./faded.js";
-import { mergeOutlines, PART, type OutlineElement, type StyleOutline, type StyleValue } from "./hidden.js";
+import { fadedAtTimes, findFaded } from "./faded.js";
+import { mergeOutlines, PART, type OutlineElement, type ReadStyle, type StyleOutline } from "./hidden.js";
 import type { DesignPart } from "./html.js";
 import { addedElement, adder, isOverCopied, readPage, startTags } from "./parsed.js";
 import { findUnseen } from "./shown.js";
@@ -276,7 +276,7 @@ export function findDrawn<TContext>(
   css: readonly StyleOutline[],
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string, recent?: boolean) => Map<string, StyleValue>,
+  inline: ReadStyle,
   work = new Work(),
 ): DrawnFinding[] {
   if (!drawn.some((el) => el.part || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)))) return [];
@@ -285,6 +285,10 @@ export function findDrawn<TContext>(
   const bare = drawn.some((el) => !el.byHost && el.style) ? drawn.map((el) => (el.byHost || el.style === undefined ? el : { ...el, style: undefined })) : drawn;
   const fadedBefore = new Set(findFaded(bare, host, spec, scopeClass, inline, undefined, work).map((f) => f.element));
   const faded = findFaded(drawn, both, spec, scopeClass, inline, undefined, work).flatMap(({ element, ...f }) => (element === undefined || fadedBefore.has(element) ? [] : [{ ...f, code: f.code ?? ("protected-slot-hidden" as const) }]));
+  // With `!important` a rule that holds now and then goes before the site's own, so every moment has to be looked at.
+  if (spec.css.allowImportant && faded.length === 0) {
+    faded.push(...fadedAtTimes(drawn, bare, both, host, spec, scopeClass, inline, work).map((f) => ({ ...f, code: f.code ?? ("protected-slot-hidden" as const) })));
+  }
   // One problem per placement is enough to act on.
   const seen = new Set<string>();
   return [...findUnseen(drawn, both, spec, scopeClass, inline, work), ...faded].filter(({ code, line, column }) => {

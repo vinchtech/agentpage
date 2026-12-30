@@ -43,6 +43,17 @@ media: {
 
 The agent reads your reason and fixes the page with it, so write it as an instruction.
 
+## Styling
+
+`css` decides what the page’s own styling may do. The check on [your own parts](/build/parts) follows all of it.
+
+| Option | What it does |
+| --- | --- |
+| `allowInlineStyles` | `style` attributes in the HTML, checked by the same rules as the CSS. |
+| `allowImportant` | Keeps `!important`, for `shadow-dom` only. Without it, it is taken out and the agent gets a warning. A page that hides, covers or fades one of your parts with it is refused. |
+| `allowHas` | The selector `:has()`. |
+| `contentStrings` | Text drawn by CSS. That text is not in what your review reads. |
+
 ## Limits
 
 Every page has limits, also when you set none. These are the ones people ask about, as they are until you set your own:

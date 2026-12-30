@@ -2,6 +2,23 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
+## Unreleased
+
+### New
+
+- **A page can keep `!important`.** Set `css: { allowImportant: true }` with `isolation: "shadow-dom"`, and rules such as `.art-phone { display: none !important }` come out as they were written. The checks on hidden and covered parts, on faded parts, on hidden text and on contrast weigh it as browsers do: above styles in the HTML, above animations, and with layers the other way around. It is taken out with the new warning `css-important-not-here` where it could undo what your site does: in `:host` rules, `@keyframes` and layers named `ap-…`, with `revert-layer`, and on animations, transitions and `scroll-behavior`. The guide says all this to the agent.
+- **With that option, colours are checked at every moment.** A protected part whose text only gets the colour of its background on some screens or in some states is refused too.
+
+### Fixed
+
+- **`!IMPORTANT` in capitals, or with a CSS escape in it, is taken out like any other.** It stayed in the page's CSS, and the checks did not see it. It could hide a protected part.
+- **A declaration with another word after the `!` is refused** with `css-invalid-value`. Browsers drop such a declaration, while the check counted it: `visibility: visible !ie` after `visibility: hidden` passed, and the part stayed hidden.
+- **`!important` in layers of your own `baseCss`** counts in the order that browsers use, so the first layer wins.
+
+### When you update
+
+- Do you have translations of your own? Add `css-important-not-here`.
+
 ## 0.15.1, 29 December 2026
 
 **Do pages on your site come from people or agents you don't know? Update soon.** A small page could keep the checks busy for minutes or use up the memory, and a colour with a very large number in it could hide a protected part or make `checkPage()` throw.

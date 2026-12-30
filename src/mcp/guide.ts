@@ -485,7 +485,9 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
     `Lengths: at most ${l.px}px, ${l.viewport}vw/vh and ${l.fontRelative}em/rem, also negative. text-indent not below ${CSS_RULES.textIndent}.`,
     `No var() in ${[...CSS_RULES.noVarProperties].join(", ")}.`,
     `Quoted text only in custom properties, ${[...CSS_RULES.stringProperties].join(", ")}${css.contentStrings ? " and content" : ""}, at most ${l.stringLength} characters.`,
-    "!important is taken out, with a warning.",
+    css.allowImportant
+      ? "!important stays, and the checks follow it as browsers do: a page that hides, covers or fades a part of the site with it is refused. In layers it works the other way around: the first layer wins, and a rule outside every layer loses. It is taken out, with a warning, in :host rules, @keyframes and layers whose name starts with ap-, with revert-layer, and on animations, transitions and scroll-behavior. An important display also shows what is closed or hidden: write .panel:not([hidden]) for something that opens."
+      : "!important is taken out, with a warning.",
     "Vertical text, such as writing-mode: vertical-rl for Japanese: give longer text a height, max-width: 100% and overflow-x: auto, or it grows past the page and is cut off.",
   ];
 

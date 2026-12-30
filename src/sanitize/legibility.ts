@@ -7,7 +7,7 @@
 import type { IssueParams } from "../i18n/index.js";
 import type { PageSpec } from "../spec/index.js";
 import { contrast, over, parseColour, readable, toHex, type Colour } from "./colours.js";
-import { animatedBy, LAYER, NOTHING, pageElements, THEME_STATE, type Hits, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { animatedBy, inlineLayers, isImportant, LAYER, NOTHING, pageElements, THEME_STATE, type Hits, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { variablesFor } from "./shown.js";
 import { isTooMuchToRead, longestFor, readerFor, TooLong } from "./values.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
@@ -102,7 +102,7 @@ function pageReader<TContext>(
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string) => Map<string, StyleValue>,
+  inline: ReadStyle,
   work: Work,
 ) {
   const { elements, matches: hits } = pageElements(outline, scopeClass, spec.isolation, work);
@@ -126,8 +126,9 @@ function pageReader<TContext>(
     return found;
   };
 
-  const styles = elements.map((el) => (el.style ? inline(el.style) : null));
-  const used = readingVariables([...rules.map((r) => r.declarations), ...styles.filter((d) => d !== null)], work);
+  const styles = elements.map((el) => (el.style ? inlineLayers(el.style, inline) : []));
+  const inStyles = styles.flatMap((layers) => layers.map(([declarations]) => declarations));
+  const used = readingVariables([...rules.map((r) => r.declarations), ...inStyles], work);
   /** A declaration as the ones that it sets. A page has the same one for many elements. */
   const parted = (prop: string, text: string): readonly [string, string][] => {
     if (prop !== "background") return [[prop, text]];
@@ -204,8 +205,10 @@ function pageReader<TContext>(
       }
     }
     for (const e of firsts) {
-      work.spend(styles[e]?.size ?? 0);
-      for (const [prop, value] of styles[e] ?? []) set(e, prop, value, Number.POSITIVE_INFINITY);
+      for (const [declarations, specificity] of styles[e]!) {
+        work.spend(declarations.size);
+        for (const [prop, value] of declarations) set(e, prop, value, specificity);
+      }
     }
     return forAll(looks);
   };
@@ -222,6 +225,24 @@ function pageReader<TContext>(
   // What a state that is not the visitor's own, such as :nth-child or [open], may change, or a rule that depends on what
   // the site has around the page: not certain, so left alone.
   const unsureOf = elements.map(() => new Set<string>());
+  // Nothing weaker changes what always has `!important`.
+  const fixed = new Map<number, Map<string, number>>();
+  const fix = (e: number, prop: string, weight: number) => {
+    const own = fixed.get(e) ?? fixed.set(e, new Map()).get(e)!;
+    if (weight >= (own.get(prop) ?? 0)) own.set(prop, weight);
+  };
+  for (const rule of rules) {
+    if (!isImportant(rule.specificity) || rule.pseudo || rule.screen || rule.states.length > 0) continue;
+    const { at, maybe } = matches(rule);
+    work.spend(1 + at.length / 50);
+    for (const e of at) if (isFirst[e] && !maybe.has(e)) for (const prop of rule.declarations.keys()) fix(e, prop, rule.specificity);
+  }
+  for (const e of firsts) for (const [declarations, weight] of styles[e]!) if (isImportant(weight)) for (const prop of declarations.keys()) fix(e, prop, weight);
+  /** Whether a rule of this weight can still change a property of an element. */
+  const canSet = (e: number, prop: string, weight: number): boolean => {
+    const own = fixed.get(e);
+    return !own || weight >= Math.max(own.get(prop) ?? 0, prop.startsWith("background-") ? (own.get("background") ?? 0) : 0);
+  };
   /** A ::before or ::after that may lie behind the text. */
   const decoratedOf = new Set<number>();
   /** Set on some screens: a width that only large screens keep is no problem. */
@@ -239,8 +260,9 @@ function pageReader<TContext>(
       if (rule.pseudo) continue;
       if (rule.origin !== "host") work.spend(rule.declarations.size);
       const before = unsureOf[e]!.size + onScreensOf[e]!.size;
-      if (rule.screen && !rule.dark && rule.states.every((s) => s === THEME_STATE) && PAINTS.some((p) => rule.declarations.has(p))) repaintedOf.add(e);
+      if (rule.screen && !rule.dark && rule.states.every((s) => s === THEME_STATE) && PAINTS.some((p) => rule.declarations.has(p) && canSet(e, p, rule.specificity))) repaintedOf.add(e);
       for (const prop of rule.declarations.keys()) {
+        if (!canSet(e, prop, rule.specificity)) continue;
         if (doubtful || hits.maybe.has(e)) unsureOf[e]!.add(prop === "background" || prop === "background-image" ? "background-color" : prop);
         if (rule.screen) onScreensOf[e]!.add(prop);
       }
@@ -251,7 +273,7 @@ function pageReader<TContext>(
   const [decorated, repainted] = [decoratedOf, repaintedOf].map((some) => new Set(elements.flatMap((_, e) => (some.has(firstOf.get(kinds[e]!)!) ? [e] : [])))) as [Set<number>, Set<number>];
 
   // With a colour scheme the browser may pick other colours of its own, so those are not known then.
-  const schemes = [...rules.map((r) => r.declarations), ...styles.filter((d) => d !== null)].map((d) => d.get("color-scheme")?.text);
+  const schemes = [...rules.map((r) => r.declarations), ...inStyles].map((d) => d.get("color-scheme")?.text);
   const light = schemes.every((s) => s === undefined || LIGHT_SCHEME.test(s));
   const browser = (colour: Colour): Colour | null => (light ? colour : null);
 
@@ -325,6 +347,7 @@ function pageReader<TContext>(
     };
     const word = (e: number, prop: string) => looks[e]!.get(prop)?.value.words[0]?.toLowerCase();
     const animates = (e: number, prop: string) =>
+      !isImportant(looks[e]!.get(prop === "background" ? "background-color" : prop)?.specificity ?? 0) &&
       ["animation", "animation-name"].some((p) => animatedBy(looks[e]!.get(p)?.value, css, work).has(prop));
     /** px, or null when that depends on the screen. */
     const px = (e: number, written: string | null | undefined): number | null => {
@@ -460,6 +483,7 @@ function pageReader<TContext>(
         if (a && b && a.a === b.a && toHex(a) === toHex(b)) return null;
         const how =
           won.specificity === other.specificity ? "It comes after"
+          : isImportant(won.specificity) !== isImportant(other.specificity) ? "With !important it goes before"
           : won.rule && Math.floor(won.specificity / LAYER) !== Math.floor(other.specificity / LAYER) && won.rule.layer !== other.rule?.layer ? "Its layer goes before"
           : "It weighs more than";
         return ` The ${prop === "color" ? "text colour" : "background"} comes from ${nameOfRule(won.rule)}. ${how} ${nameOfRule(other.rule)}, which sets another one.`;
@@ -543,7 +567,7 @@ export function findHardToReadInSlots<TContext>(
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string) => Map<string, StyleValue>,
+  inline: ReadStyle,
   options: { theme?: Theme | undefined; hidden: ReadonlySet<number>; work?: Work },
 ): ReadingFinding[] {
   if (!drawn.some((el) => el.byHost && el.text)) return [];
@@ -567,7 +591,7 @@ export function findHardToRead<TContext>(
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string) => Map<string, StyleValue>,
+  inline: ReadStyle,
   options: { theme?: Theme | undefined; hidden?: ReadonlySet<number>; work?: Work } = {},
 ): ReadingFinding[] {
   const { work = new Work() } = options;

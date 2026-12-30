@@ -102,6 +102,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "css-too-many-warnings": "More than {max} CSS warnings; stopping warning output here.",
   "css-escape-not-allowed": "CSS escapes are not allowed in {where}.",
   "css-important-stripped": "!important on \"{prop}\" was removed.",
+  "css-important-not-here": "!important on \"{prop}\" was removed. It is not possible here: in :host rules, @keyframes and layers whose name starts with ap-, with revert-layer or a CSS escape, and on animations, transitions and scroll-behavior.",
   "css-important-many": "Lots of !important declarations ({count}). Prefer cleaner specificity.",
   "css-invalid-value": "Declaration \"{prop}\" has an invalid CSS value.",
   "css-empty-rule": "Rule has no remaining valid declarations and was dropped.",

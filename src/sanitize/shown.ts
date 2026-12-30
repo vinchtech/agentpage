@@ -9,7 +9,7 @@
 import type { PageSpec } from "../spec/index.js";
 import { parseColour } from "./colours.js";
 import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
-import { aimsAtPart, endingIn, filtersAway, pageElements, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { aimsAtPart, endingIn, filtersAway, IMPORTANT_INLINE, INLINE, isImportant, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { seen, seenFrom, shareLeft, times, transformed, UNMOVED, type Matrix } from "./shapes.js";
 import { selectorStates, SITE } from "./states.js";
 import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor, type Reader, type Scale } from "./values.js";
@@ -71,6 +71,8 @@ interface Sheet {
   declarations: ReadonlyMap<string, StyleValue>;
   when: Condition;
   weight: number;
+  /** One moment of an animation or a transition: it changes nothing that has `!important`. */
+  passing?: true;
 }
 /** A declaration that did something, or words for what did. */
 type Blame = { prop: string; value: StyleValue; rule: StyleRule | null } | { what: string };
@@ -296,7 +298,7 @@ export function variables(around: ReadonlyMap<string, string>, own: ReadonlyMap<
 /** Whether the site has a container around the page. The page does not tell. */
 const AROUND = maybe("a container around the page");
 /** The page's rules as they work on the elements around its protected parts (`needed`). */
-function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string, recent?: boolean) => Map<string, StyleValue>, needed: ReadonlySet<number>, work: Work) {
+function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, needed: ReadonlySet<number>, work: Work) {
   const { elements, named } = pageElements(outline, scopeClass, spec.isolation, work);
   const read = readerFor(work);
   const names = new Map<string, string>();
@@ -309,8 +311,13 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     return (boxNames[e] = names.get(whole) ?? names.set(whole, `box ${names.size}`).get(whole)!);
   };
   const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, needed, spec.isolation, work);
-  const styles = new Map<string, { known: Map<string, StyleValue>; recent: Map<string, StyleValue> }>();
-  for (const e of needed) { const { style } = elements[e]!; if (style && !styles.has(style)) styles.set(style, { known: inline(style), recent: inline(style, true) }); }
+  /** What each style attribute sets, with the weight that it has. */
+  const styles = new Map<string, { declarations: Map<string, StyleValue>; when: Condition; weight: number }[]>();
+  for (const e of needed) {
+    const { style } = elements[e]!;
+    if (!style || styles.has(style)) continue;
+    styles.set(style, [false, true].flatMap((important) => [false, true].map((recent) => ({ declarations: inline(style, recent, important), when: recent ? RECENT : true, weight: important ? IMPORTANT_INLINE : INLINE }))).filter((s) => s.declarations.size > 0));
+  }
 
   // Only rules that end in one of these elements say something here.
   const at = [...needed].sort((a, b) => a - b);
@@ -318,7 +325,7 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
   const [placed, nearby] = [new Map(at.map((e, i) => [e, i])), css.rules.map((rule) => (rule.print || rule.when === false || rule.pseudo === "before" || rule.pseudo === "after" ? [] : rule.host ? [0] : ending(rule.parts.at(-1)!)))];
   work.spend(css.rules.length / 5);
 
-  const sets = [...css.rules.filter((_, n) => nearby[n]!.length > 0).map((r) => r.declarations), ...[...styles.values()].flatMap((s) => [s.known, s.recent]), ...[...css.frames.values()].flatMap((frames) => frames.flatMap(({ declarations, unsure }) => (unsure ? [declarations, unsure] : [declarations])))];
+  const sets = [...css.rules.filter((_, n) => nearby[n]!.length > 0).map((r) => r.declarations), ...[...styles.values()].flatMap((list) => list.map((s) => s.declarations)), ...[...css.frames.values()].flatMap((frames) => frames.flatMap(({ declarations, unsure }) => (unsure ? [declarations, unsure] : [declarations])))];
   const used = variablesFor(SHOWING_PROPERTIES, sets, work);
   // Only with units such as vh and cqw does the size of what they are counted from say more than which rules hold. How wide
   // the screen is always does.
@@ -446,10 +453,7 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     work.spend(can.length);
     const out = { always: [] as Sheet[], starts: [] as Sheet[] };
     for (const { rule, n, when } of can) out[rule.starting ? "starts" : "always"].push({ n, rule, declarations: rule.declarations, when, weight: rule.specificity });
-    const style = styles.get(elements[e]!.style ?? "");
-    // Only the site's own `!important` is stronger.
-    if (style?.known.size) out.always.push({ n: -1, rule: null, declarations: style.known, when: true, weight: 1e13 });
-    if (style?.recent.size) out.always.push({ n: -1, rule: null, declarations: style.recent, when: RECENT, weight: 1e13 });
+    for (const style of styles.get(elements[e]!.style ?? "") ?? []) out.always.push({ n: -1, rule: null, ...style });
     out.always.sort((a, b) => a.weight - b.weight);
     return { ...out, always: telling(out.always, out.starts.length > 0, elements[e]!.byHost === true) };
   };
@@ -630,7 +634,15 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
   const filled = new Map<string, ReadonlyMap<string, string>>();
   /** As variables(), once for the same ones around it and the same ones of its own. */
   const variablesIn = (around: ReadonlyMap<string, string>, on: readonly Sheet[]): ReadonlyMap<string, string> => {
-    const own = new Map(on.flatMap((s) => [...s.declarations].flatMap(([prop, v]) => (prop.startsWith("--") ? [[prop, p.textOf(v)] as const] : []))));
+    const own = new Map<string, string>();
+    const strong = new Set<string>();
+    for (const s of on) {
+      for (const [prop, v] of s.declarations) {
+        if (!prop.startsWith("--") || (s.passing && strong.has(prop))) continue;
+        own.set(prop, p.textOf(v));
+        if (isImportant(s.weight)) strong.add(prop);
+      }
+    }
     // One that says what it was already changes nothing.
     for (const [prop, text] of own) if (around.get(prop) === text && !/var\(/i.test(text)) own.delete(prop);
     if (own.size === 0) return around;
@@ -690,20 +702,25 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const vars = variablesIn(around.vars, on);
     const set = new Map<string, Written>();
     let upright = around.upright;
-    const put = (declarations: ReadonlyMap<string, StyleValue>, rule: StyleRule | null) => {
+    /** What has `!important`. */
+    const strong = new Set<string>();
+    const put = ({ declarations, rule, weight, passing }: Pick<Sheet, "declarations" | "rule" | "weight" | "passing">) => {
       budget.spend(declarations.size);
       for (const [prop, value] of declarations) {
         if (prop.startsWith("--") || !counted(prop, value.text, rule)) continue;
         const text = filledIn(prop, value.text!, (name) => vars.get(name) ?? null, budget) ?? "unset";
         if (/^revert-layer$/i.test(text)) continue;
+        if (passing && strong.has(prop)) continue;
         if (prop === "writing-mode") upright = /^(?:vertical|sideways)/i.test(text) || (around.upright && !/^horizontal/i.test(text));
         for (const [name, t] of p.split(prop, text, upright)) {
+          if (passing && strong.has(name)) continue;
+          if (isImportant(weight)) strong.add(name);
           set.delete(name);
           set.set(name, { prop, value, rule, text: /^initial$/i.test(t) ? (INHERITED[name] ?? "initial") : t });
         }
       }
     };
-    for (const s of on) put(s.declarations, s.rule);
+    for (const s of on) put(s);
     const get = (prop: string): string | undefined => {
       const text = set.get(prop)?.text;
       return text === undefined || /^(?:initial|unset|revert)$/i.test(text) ? undefined : /^inherit$/i.test(text) ? (prop in INHERITED ? undefined : around.get(prop)) : text;
@@ -718,9 +735,10 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const moving = ANIMATION.map((prop) => p.played(get(prop) ?? ""));
       const time = (...props: string[]) => props.reduce((sum, prop) => sum + p.played(get(prop) ?? "").time, 0);
       const goesOn = moving.some((said) => said.goesOn) || !/^(?:|auto)$/.test(word("animation-timeline"));
-      const at = (declarations: ReadonlyMap<string, StyleValue>) => inside(around, e, [...on, { n: -1, rule: null, declarations, when: true, weight: 0 }], s, screen, true);
-      const hides = (declarations: ReadonlyMap<string, StyleValue>) =>
-        ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations)) !== null;
+      const moment = (declarations: ReadonlyMap<string, StyleValue>, weight = 0): Sheet => ({ n: -1, rule: null, declarations, when: true, weight, ...(isImportant(weight) ? {} : { passing: true as const }) });
+      const at = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) => inside(around, e, [...on, moment(declarations, weight)], s, screen, true);
+      const hides = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) =>
+        ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations, weight)) !== null;
       const names = [...new Set(moving.flatMap((said) => said.names))];
       budget.spend(names.length);
       const long = names.length > 0 && time("animation", "animation-duration", "animation-delay") > LAST;
@@ -729,9 +747,9 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
         const frames = p.frames.get(name)!;
         const hiding = frames.filter((f) => hides(f.declarations) || (f.unsure && hides(f.unsure)));
         if (hiding.length && (goesOn || long || hiding.some((f) => f.last))) lost({ what: `the animation ${name}` });
-        else if (!long && stays) for (const f of frames) if (f.last) put(f.declarations, null);
+        else if (!long && stays) for (const f of frames) if (f.last) put(moment(f.declarations));
       }
-      if (time("transition", "transition-duration", "transition-delay") > LAST && p.sheets(e).starts.some((s) => hides(s.declarations))) lost({ what: "a slow transition from @starting-style" });
+      if (time("transition", "transition-duration", "transition-delay") > LAST && p.sheets(e).starts.some((s) => hides(s.declarations, s.weight))) lost({ what: "a slow transition from @starting-style" });
     }
 
     // Text.
@@ -935,12 +953,13 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const all = `${kind} ${around.upright} ${flat} ${seen} ${key}`;
     let out = plain.get(all);
     if (out !== undefined) return out;
-    const last = new Map<string, { value: StyleValue; rule: StyleRule | null }>();
-    for (const { declarations, rule } of on) {
+    const last = new Map<string, { value: StyleValue; rule: StyleRule | null; strong: boolean }>();
+    for (const { declarations, rule, weight } of on) {
+      const strong = isImportant(weight);
       budget.spend(declarations.size / 2);
       for (const [prop, value] of declarations) {
-        if (prop.startsWith("--")) last.set(prop, { value, rule: null });
-        else if (counted(prop, value.text, rule)) for (const name of setsOf(prop, around.upright)) last.set(name, { value, rule });
+        if (prop.startsWith("--")) last.set(prop, { value, rule: null, strong });
+        else if (counted(prop, value.text, rule)) for (const name of setsOf(prop, around.upright)) last.set(name, { value, rule, strong });
       }
     }
     if (last.has("writing-mode") || on.some((x) => x.declarations.has("writing-mode"))) out = key;
@@ -952,6 +971,8 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const says = (name: string): boolean => {
         const t = text(name)!;
         if (p.inherited.includes(name)) return true;
+        // An animation cannot change this one.
+        if (plays && last.get(name)!.strong) return true;
         if (name === "opacity") return t !== "1";
         if (name === "display") return t !== "block";
         if (name === "visibility") return !(seen && t === "visible");
@@ -1021,7 +1042,7 @@ export function findUnseen<TContext>(
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string, recent?: boolean) => Map<string, StyleValue>,
+  inline: ReadStyle,
   work = new Work(),
 ): ShownFinding[] {
   const slots = new Map<string, Map<number, number[]>>();
@@ -1321,7 +1342,7 @@ export function findPartRules<TContext>(css: StyleOutline, spec: PageSpec<TConte
   const found = new Map<string, { reason: string; line: number }>();
   const always = new Map<string, Sheet[]>();
   const empty = page([el], css, spec, scopeClass, () => new Map(), new Set([0, 1]), work);
-  const sheet = (rule: StyleRule): Sheet => ({ n: 0, rule, declarations: rule.declarations, when: true, weight: 0 });
+  const sheet = (rule: StyleRule): Sheet => ({ n: 0, rule, declarations: rule.declarations, when: true, weight: isImportant(rule.specificity) ? rule.specificity : 0 });
   // Every part is lifted, which gives it a position.
   const lift = css.rules.filter((r) => r.origin === "host").map(sheet);
   /** Rules in the same @media ask the same. */
@@ -1335,7 +1356,7 @@ export function findPartRules<TContext>(css: StyleOutline, spec: PageSpec<TConte
     return widths.get(id)!;
   };
   const look = (sheets: readonly Sheet[], only?: StyleRule) => {
-    const p = { ...empty, sheets: (e: number) => ({ always: e === 0 ? [] : [...lift, ...sheets], starts: [] }) };
+    const p = { ...empty, sheets: (e: number) => ({ always: e === 0 ? [] : [...lift, ...sheets.slice().sort((a, b) => a.weight - b.weight)], starts: [] }) };
     // Only as wide as this rule is for. In a container, that is how wide the box is that the part stands in.
     for (const width of widthsFor(only ? (only.boxes?.at(-1)?.when ?? only.when) : true)) {
       const s: Situation = new Map([["width", width]]);

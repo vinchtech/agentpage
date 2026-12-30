@@ -176,6 +176,15 @@ export interface StyleOutline {
 
 /** What one step between layers adds to the specificity of a rule. */
 export const LAYER = 1e9;
+/** A style attribute is above every rule, `!important` is above that, and one in a style attribute above all. */
+export const [INLINE, IMPORTANT, IMPORTANT_INLINE] = [5e14, 1e15, 2e15];
+/** Whether a declaration of this weight has `!important`: then no animation changes it either. */
+export const isImportant = (specificity: number): boolean => specificity >= IMPORTANT;
+/** Reads a style attribute. `recent`: only the values that some browsers drop. `important`: only what has `!important`; without it only the rest. */
+export type ReadStyle = (style: string, recent?: boolean, important?: boolean) => Map<string, StyleValue>;
+/** What a style attribute sets, the strongest last. */
+export const inlineLayers = (style: string, inline: ReadStyle): readonly (readonly [ReadonlyMap<string, StyleValue>, number])[] =>
+  ([[inline(style), INLINE], [inline(style, false, true), IMPORTANT_INLINE]] as const).filter(([set]) => set.size > 0);
 
 /** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
 export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline {
@@ -190,8 +199,10 @@ export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline 
     return y.length - x.length;
   });
   const rank = new Map(ranked.map((l, i) => [l, i]));
+  // With `!important` it is the other way around: the first layer wins, and rules in no layer lose from all of them.
+  const step = ({ specificity }: StyleRule, at: number) => LAYER * (isImportant(specificity) ? layers.length - at : at);
   return {
-    rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => (r.host ? r : { ...r, specificity: r.specificity + LAYER * (r.layer === undefined ? layers.length : rank.get(own(i, r.layer))!) })))),
+    rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => (r.host ? r : { ...r, specificity: r.specificity + step(r, r.layer === undefined ? layers.length : rank.get(own(i, r.layer))!) })))),
     keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
     frames: new Map(sheets.flatMap((s) => [...s.frames])),
     layers,
@@ -585,7 +596,7 @@ const WHOLE = ["display", "opacity", "place", "scale", "box"] as const;
 const written = (value: StyleValue): string => [...value.words, ...value.numbers.map((n) => `${n.value}${n.unit}`)].join(" ");
 
 /** Text visitors cannot see. */
-export function findHidden(outline: readonly OutlineElement[], css: StyleOutline, scopeClass: string, isolation: PageSpec["isolation"], inline: (style: string) => Map<string, StyleValue>, work = new Work()): HiddenFinding[] {
+export function findHidden(outline: readonly OutlineElement[], css: StyleOutline, scopeClass: string, isolation: PageSpec["isolation"], inline: ReadStyle, work = new Work()): HiddenFinding[] {
   const { elements, matches, named } = pageElements(outline, scopeClass, isolation, work);
   if (!elements.some((el) => el.text)) return [];
   const read = readerFor(work);
@@ -614,10 +625,13 @@ export function findHidden(outline: readonly OutlineElement[], css: StyleOutline
     }
   }
   elements.forEach((el, e) => {
-    if (el.style) for (const [prop, value] of inline(el.style)) looks[e]!.set(prop, { value, line: 0, specificity: Number.POSITIVE_INFINITY });
+    if (!el.style) return;
+    for (const [set, specificity] of inlineLayers(el.style, inline)) for (const [prop, value] of set) if (specificity >= (looks[e]!.get(prop)?.specificity ?? 0)) looks[e]!.set(prop, { value, line: 0, specificity });
   });
 
   const valueOf = (e: number) => (p: string) => looks[e]!.get(p)?.value;
+  /** Whether nothing weaker than this can change it, and no animation or script either. */
+  const stays = (e: number, p: string, specificity = 0): boolean => { const now = looks[e]!.get(p); return now !== undefined && isImportant(now.specificity) && specificity < now.specificity; };
   /** Per group the rules that set one of its properties now and then, with the elements that each may be for. */
   const undoing = new Map<Group, { rule: StyleRule; at: Uint8Array }[]>();
   /** Whether a state, a screen size or an animation can undo this on the element. */
@@ -625,7 +639,7 @@ export function findHidden(outline: readonly OutlineElement[], css: StyleOutline
     const props: readonly string[] = GROUPS[group];
     for (const from of ["animation", "animation-name"]) {
       const sets = animatedBy(valueOf(e)(from), css, work);
-      if (sets.size > 0 && props.some((p) => sets.has(p))) return true;
+      if (sets.size > 0 && props.some((p) => sets.has(p) && !stays(e, p))) return true;
     }
     if (!undoing.has(group)) {
       work.spend((sometimes.length * props.length) / 20);
@@ -635,7 +649,7 @@ export function findHidden(outline: readonly OutlineElement[], css: StyleOutline
     return undoing.get(group)!.some(({ rule, at }) => {
       if (at[e] !== 1) return false;
       if (rule.origin !== "host") work.spend(props.length / 4);
-      return hides(group, (p) => rule.declarations.get(p) ?? valueOf(e)(p), read) === null;
+      return hides(group, (p) => (stays(e, p, rule.specificity) ? undefined : rule.declarations.get(p)) ?? valueOf(e)(p), read) === null;
     });
   };
 
@@ -648,7 +662,7 @@ export function findHidden(outline: readonly OutlineElement[], css: StyleOutline
     for (const group of groups) {
       const prop = hides(group, valueOf(e), read);
       // A behaviour can undo what is not displayed or see-through, not text without a size or off the screen.
-      if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e]!.behaviour)) continue;
+      if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e]!.behaviour && !stays(e, prop))) continue;
       if (broughtBack(e, group)) continue;
       const { value, line } = looks[e]!.get(prop)!;
       reason = `${prop}: ${read.value("written", value, written)}${line ? ` in line ${line} of the CSS` : ""}`;

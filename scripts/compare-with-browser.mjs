@@ -12,6 +12,9 @@
 //   anything is, so on its own this is never 0. "Refused, but to be seen" is what an honest page has to fear.
 // - `--look` adds what `lookAtParts` says about the pages that pass, as when a page is published. What is left is what both miss.
 //
+// - `--important` is for a site with `css.allowImportant`: some declarations get `!important`, some rules stand in a @layer or
+//   in @media, and others set the same properties to something else. All pages have a shadow root then.
+//
 // It needs playwright-core and its browsers, which this package does not install: PLAYWRIGHT=<folder of playwright-core> when it
 // is somewhere else. `--dist <folder>` checks another build, such as an older release.
 import { createRequire } from "node:module";
@@ -20,7 +23,7 @@ import { parseArgs } from "node:util";
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
-  options: { look: { type: "boolean", default: false }, pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
+  options: { important: { type: "boolean", default: false }, look: { type: "boolean", default: false }, pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
 });
 const kind = positionals[0];
 if (kind !== "hidden" && kind !== "covered") throw new Error("Say what to compare: hidden or covered.");
@@ -95,6 +98,19 @@ const makers = {
   },
 };
 
+/** The same page with `!important`, layers and rules that disagree. */
+function withImportant({ html, css }) {
+  const SHOW = ["display:block", "visibility:visible", "opacity:1", "position:static", "height:auto;overflow:visible", "transform:none", "clip-path:none", "z-index:3", "position:relative"];
+  const HIDE = kind === "hidden" ? ["display:none", "visibility:hidden", "opacity:0", "transform:scale(0)"] : ["position:absolute", "z-index:2", "background:red"];
+  const more = times(1 + upTo(3), () => `${pick(["", "", "div ", "* "])}${pick(["*", "div", "a", "li", "p", ...CLASSES.map((c) => `.${c}`)])}{${pick(upTo(2) ? SHOW : HIDE)}}`);
+  const rules = [...css.match(/[^{}]+\{[^{}]*\}/g), ...more].sort(() => upTo(3) - 1);
+  const marked = rules.map((rule) => {
+    const loud = rule.replace(/(content:"")|([\w-]+:[^;{}]+)(?=[;}])/g, (all, content) => (content || upTo(2) ? all : `${all}!important`));
+    return pick([loud, loud, loud, `@layer x{${loud}}`, `@layer y{${loud}}`, `@layer x.z{${loud}}`, `@media (max-width:600px){${loud}}`]);
+  });
+  return { html, css: pick(["", "@layer y,x;"]) + marked.join("") };
+}
+
 /** Runs in the browser. Paints the button in one colour. What is wrong with it, or where it is and how much of it is on the screen. */
 function paint() {
   const root = document.querySelector(".ap-host")?.shadowRoot ?? document;
@@ -144,7 +160,7 @@ async function judge(page) {
 
 const count = { pages: 0, passed: 0, "passed, but not to be seen": 0, "refused for the button": 0, "refused, but to be seen": 0, "refused for something else": 0 };
 const wrong = new Map();
-const inputs = times(Number(options.pages), makers[kind]).entries();
+const inputs = times(Number(options.pages), options.important ? () => withImportant(makers[kind]()) : makers[kind]).entries();
 const browser = await playwright[options.browser].launch();
 /** Takes the next page until there are none. */
 async function work() {
@@ -161,7 +177,8 @@ async function work() {
   for (const [i, input] of inputs) {
     const spec = definePageSpec({
       name: "compare",
-      isolation: i % 2 ? "shadow-dom" : "scoped-css",
+      isolation: options.important || i % 2 ? "shadow-dom" : "scoped-css",
+      css: { allowImportant: options.important },
       enabledBundles: ["core"],
       links: { policy: "https-and-anchors" },
       media: { images: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }) } },
@@ -197,7 +214,7 @@ async function work() {
 await Promise.all(times(16, work));
 await browser.close();
 
-console.log(`${kind}, ${options.browser}, seed ${options.seed}${options.look ? ", with the look" : ""}`);
+console.log(`${kind}, ${options.browser}, seed ${options.seed}${options.important ? ", with !important" : ""}${options.look ? ", with the look" : ""}`);
 console.table(count);
 for (const [problem, pages] of [...wrong].sort((a, b) => b[1].length - a[1].length)) {
   console.log(`${pages.length} × ${problem}`);

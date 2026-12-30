@@ -8,7 +8,7 @@
 import { slotClasses, type PageSpec } from "../spec/index.js";
 import { lightDark, parseColour } from "./colours.js";
 import { answersTo, countAnswered, eachSituation, holds, idOf, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, type Condition, type Situation } from "./conditions.js";
-import { filtersAway, keyOf, PART, toCompare, type OutlineElement, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { filtersAway, inlineLayers, isImportant, keyOf, PART, toCompare, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { longhands, setsOf, SHOWING_PROPERTIES, variables, variablesFor } from "./shown.js";
 import { selectorStates } from "./states.js";
 import { filledIn, inBrackets, listed, LONGEST, pieces, readerFor } from "./values.js";
@@ -40,8 +40,10 @@ interface Box extends OutlineElement {
 interface Declared { prop: string; text: string; sets: readonly (readonly [string, string])[] | null }
 /** A rule for the boxes that it is for in the same moments. */
 interface Rule { specificity: number; hits: readonly number[]; list: readonly Declared[]; when: Condition; own: boolean }
+/** Declarations with their weight. */
+interface Sheet { specificity: number; list: readonly Declared[] }
 /** Elements with the same rules (by number) and the same style attribute. */
-interface Kind { id: number; rules: readonly number[]; style: readonly Declared[] }
+interface Kind { id: number; rules: readonly number[]; style: readonly Sheet[] }
 /** What the rules say about elements of one kind in the same surroundings, and what was read from it before. */
 interface Look {
   id: number;
@@ -118,7 +120,7 @@ export function findCovered<TContext>(
   css: StyleOutline,
   spec: PageSpec<TContext>,
   scopeClass: string,
-  inline: (style: string) => Map<string, StyleValue>,
+  inline: ReadStyle,
   budget = new Work(),
 ): CoveredFinding[] {
   const parts = outline.flatMap((el, i) => (el.attributes?.has(PART) ? [i + 1] : []));
@@ -194,10 +196,10 @@ export function findCovered<TContext>(
   const written = css.rules.filter((rule) => !(rule.print || rule.starting || rule.when === false || rule.pseudo?.startsWith("first")));
   const reading = written.filter((rule) => [...rule.declarations.keys()].some((prop) => READS.has(prop)));
   budget.spend(css.rules.length / 5);
-  const styles = boxes.map(({ style }) => (style ? inline(style) : null));
+  const styles = boxes.map(({ style }) => (style ? inlineLayers(style, inline) : []));
 
   // Only what may lie over a part counts, with the part itself and what is around them.
-  const places = ({ declarations }: Pick<StyleRule, "declarations">) => [...PLACES].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && !(prop === "position" && STAYS.test(text)); });
+  const places = ({ declarations }: { declarations: ReadonlyMap<string, StyleValue> }) => [...PLACES].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && !(prop === "position" && STAYS.test(text)); });
   const counts = new Uint8Array(count);
   const include = (e: number) => { for (let i = e; i >= 0 && !counts[i]; i = boxes[i]!.parent) counts[i] = 1; };
   for (const { words } of seen) for (const { word } of words) include(word);
@@ -207,7 +209,7 @@ export function findCovered<TContext>(
     placed.add(box);
   };
   for (const rule of reading) if (places(rule)) for (const { at } of boxesFor(rule)) { budget.spend(at.length / 5); for (const e of at) { place(`${e}${rule.pseudo ?? ""}`); include(e); } }
-  styles.forEach((declarations, e) => { if (declarations && places({ declarations })) { place(`${e}`); include(e); } });
+  styles.forEach((layers, e) => { if (layers.some(([declarations]) => places({ declarations }))) { place(`${e}`); include(e); } });
 
   const pseudos = new Map<string, number>();
   const boxOf = (e: number, pseudo: StyleRule["pseudo"]): number => {
@@ -237,7 +239,7 @@ export function findCovered<TContext>(
     }
     return out;
   };
-  const used = variablesFor(READS, [...reading.filter((rule) => isFor(rule).length > 0).map((r) => r.declarations), ...styles.filter((d, e) => d !== null && counts[e])] as ReadonlyMap<string, StyleValue>[], budget);
+  const used = variablesFor(READS, [...reading.filter((rule) => isFor(rule).length > 0).map((r) => r.declarations), ...styles.flatMap((layers, e) => (counts[e] ? layers.map(([declarations]) => declarations) : []))], budget);
   const read = readerFor(budget);
   /** As split(), once per text. */
   const splitOnce = (prop: string, text: string) => read.text(`split ${prop}`, text, (t) => split(prop, t), 8);
@@ -272,12 +274,20 @@ export function findCovered<TContext>(
   }
   const moving = (props: readonly string[]) => new Set([...css.frames].filter(([, frames]) => frames.some(({ declarations, unsure = declarations }) => props.some((p) => unsure.has(p)))).map(([name]) => name));
   const animated = { lifting: moving(LIFTS), stacking: moving(["z-index"]) };
-  const styled = boxes.map(({ pseudo }, e) => (!pseudo && counts[e] && styles[e] ? declared(styles[e]) : []));
+  const styled = boxes.map(({ pseudo }, e): Sheet[] => (!pseudo && counts[e] ? (styles[e] ?? []).map(([declarations, specificity]) => ({ list: declared(declarations), specificity })).filter(({ list }) => list.length > 0) : []));
   // `* { animation: none }` says nothing about a box without an animation that matters here.
   const plays = new Set<number>();
   const moves = (d: Declared) => isAnimation(d) && (hasVariables(d.text) || [animated.lifting, animated.stacking].some((names) => names.size > 0 && read.text(names, d.text, (t) => pieces(t).some((name) => names.has(name)), 8)));
   for (const { list, hits } of rules) if (list.some(moves)) for (const e of hits) plays.add(e);
-  styled.forEach((list, e) => { if (list.some(moves)) plays.add(e); });
+  styled.forEach((layers, e) => { if (layers.some(({ list }) => list.some(moves))) plays.add(e); });
+  // What has `!important` an animation does not change. Browsers do not agree on whether the element is still drawn as one
+  // piece then, so a page has to be right both ways.
+  const overruled = new Set<number>();
+  if (animated.lifting.size > 0) {
+    const fixes = ({ list, specificity }: Sheet) => isImportant(specificity) && list.some(({ prop }) => LIFTS.includes(prop));
+    for (const rule of rules) if (!rule.own && fixes(rule)) for (const e of rule.hits) if (plays.has(e)) overruled.add(e);
+    styled.forEach((layers, e) => { if (plays.has(e) && layers.some(fixes)) overruled.add(e); });
+  }
   rules = rules.flatMap((rule) => {
     if (!rule.list.some(isAnimation)) return [rule];
     const [still, moved] = [rule.list.filter((d) => !isAnimation(d)), rule.hits.filter((e) => plays.has(e))];
@@ -440,17 +450,21 @@ export function findCovered<TContext>(
       let kept = 0;
       /** Counts what is kept for this situation only. */
       const holdNow = (words: number) => { budget.keep(words); kept += words; };
-      const with_ = (own: boolean) => covering(boxes, { inside, pathTo }, around, kindOf, alike, group.layers, (n) => { const at = place.get(rules[n]!); return at !== undefined && on[at] && (!own || rules[n]!.own) ? rules[n]! : null; }, animated, work, budget, holdNow, first, looks);
-      const over = with_(false);
-      let own: typeof over | undefined;
-      for (const { part, words } of group.seen) {
-        if (!all && found.has(part)) continue;
-        for (const { word, target } of words) {
-          // What the host itself stacks in a part is its own business.
-          const layer = over(word, target).find((e) => !inside(e, part) || !(own ??= with_(true))(word, target).includes(e));
-          if (layer === undefined) continue;
-          found.set(part, { layer: found.get(part)?.layer ?? boxes[layer]!, times: (found.get(part)?.times ?? 0) + 1 });
-          break;
+      const covers = (still: ReadonlySet<number>, own: boolean) => covering(boxes, { inside, pathTo }, around, kindOf, alike, group.layers, (n) => { const at = place.get(rules[n]!); return at !== undefined && on[at] && (!own || rules[n]!.own) ? rules[n]! : null; }, { ...animated, still }, work, budget, holdNow, first, looks);
+      const now = new Set<number>();
+      for (const still of overruled.size ? [NONE_OF, overruled] : [NONE_OF]) {
+        const over = covers(still, false);
+        let own: typeof over | undefined;
+        for (const { part, words } of group.seen) {
+          if (now.has(part) || (!all && found.has(part))) continue;
+          for (const { word, target } of words) {
+            // What the host itself stacks in a part is its own business.
+            const layer = over(word, target).find((e) => !inside(e, part) || !(own ??= covers(still, true))(word, target).includes(e));
+            if (layer === undefined) continue;
+            now.add(part);
+            found.set(part, { layer: found.get(part)?.layer ?? boxes[layer]!, times: (found.get(part)?.times ?? 0) + 1 });
+            break;
+          }
         }
       }
       budget.drop(kept);
@@ -482,6 +496,7 @@ export function findCovered<TContext>(
   });
 }
 
+const NONE_OF: ReadonlySet<number> = new Set();
 /** Boxes that a rule is for, and when. */
 interface Found { match: Condition; at: readonly number[] }
 /** A protected part, with what visitors have to see of it and where a click on that has to land. */
@@ -544,8 +559,8 @@ function covering(
   layers: readonly number[],
   /** A rule by its number; null for one that does not hold. */
   ruleOf: (n: number) => { specificity: number; list: readonly Declared[] } | null,
-  /** Names of the @keyframes that draw an element as one piece while they run, and of those that change its z-index. */
-  animated: { lifting: ReadonlySet<string>; stacking: ReadonlySet<string> },
+  /** Names of the @keyframes that draw an element as one piece while they run, and of those that change its z-index. The boxes in `still` are not lifted by them. */
+  animated: { lifting: ReadonlySet<string>; stacking: ReadonlySet<string>; still: ReadonlySet<number> },
   work: { left: number },
   budget: Work,
   /** Counts what is kept for as long as the answer is used. */
@@ -558,10 +573,10 @@ function covering(
   const read = readerFor(budget);
   /** Reads a text, which costs as much as it is long. */
   const reading = (text: string): string => { work.left -= toRead(text); budget.spend(2 * toRead(text)); return text; };
-  const lookOf = (sheets: readonly { specificity: number; list: readonly Declared[] }[], style: readonly Declared[], above: ReadonlyMap<string, string>): Look => {
+  const lookOf = (sheets: readonly Sheet[], above: ReadonlyMap<string, string>): Look => {
     const set = new Map<string, { text: string; specificity: number }>();
     const each = (wanted: (prop: string) => boolean, take: (d: Declared) => readonly (readonly [string, string])[]) => {
-      for (const { list, specificity } of [...sheets, { list: style, specificity: Number.POSITIVE_INFINITY }]) {
+      for (const { list, specificity } of sheets) {
         budget.spend(list.length / 10);
         for (const d of list) if (wanted(d.prop)) for (const [prop, text] of take(d)) if (specificity >= (set.get(prop)?.specificity ?? 0)) {
           work.left -= toRead(text);
@@ -596,7 +611,7 @@ function covering(
     const key = `${id} ${on.join()} ${around?.id}`;
     let look = known.get(key);
     if (!look) {
-      look = lookOf(on.map((n) => ruleOf(n)!), style, around?.vars ?? NO_VARIABLES);
+      look = lookOf([...on.map((n) => ruleOf(n)!), ...style], around?.vars ?? NO_VARIABLES);
       budget.keep(toKeep(key) + LOOK_KEPT + look.set.size * KEPT.inMap);
       known.set(key, look);
     }
@@ -657,7 +672,7 @@ function covering(
   /** Whether it is painted as one piece with everything in it. */
   const ownLayer = onceAlike((e) => !boxless(e) && (
     zIndex(e) !== undefined || moved(e) || opacity(e) !== 1 || word(e, "isolation") === "isolate" || /^(?:sticky|fixed)$/.test(position(e)) || word(e, "transform-style") === "preserve-3d" ||
-    ["mix-blend-mode", "will-change", "clip-path", "mask"].some((p) => isSet(e, p)) || plays(e, animated.lifting)));
+    ["mix-blend-mode", "will-change", "clip-path", "mask"].some((p) => isSet(e, p)) || (!animated.still.has(e) && plays(e, animated.lifting))));
 
   type Place = readonly (readonly [z: number, e: number])[];
   /** The layers around it, itself last, and the last one in those that is only positioned. */

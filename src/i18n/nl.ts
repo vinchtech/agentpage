@@ -102,6 +102,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "css-too-many-warnings": "Meer dan {max} CSS-waarschuwingen; verdere meldingen zijn weggelaten.",
   "css-escape-not-allowed": "CSS-escapes zijn niet toegestaan in {where}.",
   "css-important-stripped": "!important op \"{prop}\" is verwijderd.",
+  "css-important-not-here": "!important op \"{prop}\" is verwijderd. Hier kan het niet: in :host-regels, @keyframes en layers waarvan de naam met ap- begint, met revert-layer of een CSS-escape, en op animaties, overgangen en scroll-behavior.",
   "css-important-many": "Veel !important-declaraties ({count}). Gebruik liever eenvoudigere selectors.",
   "css-invalid-value": "Declaratie \"{prop}\" heeft een ongeldige CSS-waarde.",
   "css-empty-rule": "Regel heeft geen geldige declaraties meer en is verwijderd.",

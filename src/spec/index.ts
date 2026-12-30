@@ -215,6 +215,13 @@ export interface CssConfig<TContext = Record<string, unknown>> {
    * attribute selector is `[open]`. Use it for host-rendered templates whose classes are a documented API.
    */
   hooks?: (ctx: TContext) => readonly string[] | null | undefined;
+  /**
+   * Keep `!important` in the page's CSS (default false: it is taken out, with a warning). Only with `isolation: "shadow-dom"`,
+   * where it cannot reach the site around the page. It is still taken out where it could keep a rule of yours or the
+   * visitor's from working: in `:host` rules, `@keyframes` and layers named `ap-…`, with `revert-layer`, and on animations,
+   * transitions and scroll-behavior. The checks on protected slots, hidden text and contrast follow it as browsers do.
+   */
+  allowImportant?: boolean;
   /** Allow `:has()` (default false). */
   allowHas?: boolean;
   /** Attribute names a selector may test (default: data-<behaviourPrefix>-*, the enabled behaviours' own state attributes such as data-revealed, aria-*, open, hidden, disabled, role, lang, dir). */
@@ -435,6 +442,10 @@ export function definePageSpec<TContext = Record<string, unknown>>(
     allowedChildAttrs.add("scene-send");
     // What a button sends, a scene can draw.
     childValues.set("scene-send", "text");
+  }
+
+  if (input.css?.allowImportant && input.isolation !== "shadow-dom") {
+    throw new TypeError(`definePageSpec("${input.name}"): css.allowImportant needs isolation: "shadow-dom". In "scoped-css" an !important could go before the rules of your own site.`);
   }
 
   const slots = input.slots ?? {};

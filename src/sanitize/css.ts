@@ -7,6 +7,8 @@
 //   can never break out of a `<style>` element. A `<` on its own stays: `@media (width < 48rem)` needs it.
 // - Shadow DOM mode: `:host` is allowed only on its own and may set custom properties (`--*`) only
 //   (protecting outer host `contain: paint; isolation: isolate` from `:host { contain: none !important }`).
+// - `!important` is taken out, unless the spec has `css.allowImportant`. Then `keepsImportant` says where it can stay, and
+//   the checks on the whole page weigh it as browsers do (`IMPORTANT` in hidden.ts).
 //   `html`, `body`, and `:root` rewrite cleanly to `.${rootClass}`. In `body a` the root keeps the weight of an
 //   element, so the rule does not suddenly outweigh `.button`.
 // - Scoped-CSS mode: every selector is prefixed with `.${rootClass}` (`:scope`, `:host`, `html`,
@@ -27,7 +29,7 @@ import { isFontAllowed, type PageSpec } from "../spec/index.js";
 import { isUnsafeScheme, judgeMedia, readAddress } from "./address.js";
 import { all, containerCondition, maybe, mediaCondition, supportsCondition } from "./conditions.js";
 import { COVERING_PROPERTIES } from "./covered.js";
-import { HIDING_PROPERTIES, THEME_STATE, type Ask, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
+import { HIDING_PROPERTIES, IMPORTANT, THEME_STATE, type Ask, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
 import { READING_PROPERTIES } from "./legibility.js";
 import { SHOWING_PROPERTIES } from "./shown.js";
 import { ABSOLUTE_UNITS, declarations, valueText } from "./values.js";
@@ -332,6 +334,8 @@ interface SanitizerCtx<TContext> {
   importantCount: number;
   tooManyErrors: boolean;
   tooManyWarnings: boolean;
+  /** Inside a layer with a name that is kept for the package. */
+  inOwnLayer: boolean;
   /** Hooks mode: the documented classes, or null for free CSS. */
   hooks: Set<string> | null;
   refusedFunctions: Set<string>;
@@ -368,6 +372,7 @@ function makeCtx<TContext>(
     importantCount: 0,
     tooManyErrors: false,
     tooManyWarnings: false,
+    inOwnLayer: false,
     hooks: (() => {
       const list = spec.css.hooks?.(context);
       return list ? new Set(list.map((c) => c.replace(/^\./, ""))) : null;
@@ -661,9 +666,22 @@ function checkValueNodes<TContext>(
   return true;
 }
 
+/** Those that move something. The site turns them off for visitors who asked for less motion, and that has to win. */
+const MOTION_RE = /^(?:-webkit-)?(?:animation|transition)(?:-|$)|^scroll-behavior$/;
+
+/**
+ * Whether `!important` can stay on this declaration. A `:host` rule would undo the site's containment with it, browsers
+ * drop a declaration in @keyframes that has it, and the first layer, where it wins from everything, is the package's own.
+ * `revert-layer` goes back past the other rules then, to a layer that the checks do not follow.
+ */
+function keepsImportant<TContext>(prop: string, value: unknown, opts: { hostOnly: boolean; inFrame?: boolean }, s: SanitizerCtx<TContext>): boolean {
+  if (opts.hostOnly || opts.inFrame || s.inOwnLayer || MOTION_RE.test(prop)) return false;
+  return !/revert-layer|\\/i.test(value ? valueText(value as PlainNode) : "");
+}
+
 function cleanDeclaration<TContext>(
   decl: PlainNode,
-  opts: { hostOnly: boolean; rootOnly?: boolean; targetsProtectedSlot: boolean },
+  opts: { hostOnly: boolean; rootOnly?: boolean; inFrame?: boolean; targetsProtectedSlot: boolean },
   s: SanitizerCtx<TContext>,
 ): boolean {
   if (decl.type !== "Declaration") {
@@ -714,10 +732,16 @@ function cleanDeclaration<TContext>(
     return false;
   }
 
-  if (decl.important === true) {
-    decl.important = false;
+  if (decl.important) {
+    // Browsers read `!IMPORTANT` and `!\69mportant` too. They drop a declaration with another word there.
+    if (decl.important !== true && ident.decode(String(decl.important)).toLowerCase() !== "important") {
+      s.err(decl, "css-invalid-value", { prop });
+      return false;
+    }
     s.importantCount++;
-    s.warn(decl, "css-important-stripped", { prop });
+    const allowed = s.spec.css.allowImportant === true;
+    decl.important = allowed && keepsImportant(prop, decl.value, opts, s);
+    if (!decl.important) s.warn(decl, allowed ? "css-important-not-here" : "css-important-stripped", { prop });
   }
 
   const valueNode = decl.value as PlainNode | undefined;
@@ -862,7 +886,7 @@ function cleanDeclaration<TContext>(
 
 function cleanBlock<TContext>(
   block: PlainNode,
-  opts: { hostOnly: boolean; rootOnly?: boolean; targetsProtectedSlot: boolean },
+  opts: { hostOnly: boolean; rootOnly?: boolean; inFrame?: boolean; targetsProtectedSlot: boolean },
   s: SanitizerCtx<TContext>,
 ): PlainNode[] {
   const kept: PlainNode[] = [];
@@ -1246,7 +1270,7 @@ function checkSupportsPrelude<TContext>(prelude: PlainNode | undefined, s: Sanit
         const d = c.declaration as PlainNode | undefined;
         const prop = String(d?.property ?? "").toLowerCase();
         const val = d?.value as PlainNode | undefined;
-        if (!d || d.type !== "Declaration" || d.important === true || !/^-?[a-z][a-z0-9-]*$/.test(prop) || val?.type !== "Value") {
+        if (!d || d.type !== "Declaration" || d.important || !/^-?[a-z][a-z0-9-]*$/.test(prop) || val?.type !== "Value") {
           return false;
         }
         if (!checkValueNodes(d, prop, listChildren(val), { allowUrl: false, allowString: false, allowVar: true, targetsProtectedSlot: false }, s)) {
@@ -1301,7 +1325,7 @@ function cleanKeyframes<TContext>(node: PlainNode, s: SanitizerCtx<TContext>): P
     }
     const frameBlock = frame.block as PlainNode | undefined;
     if (!frameBlock || !Array.isArray(frameBlock.children)) continue;
-    const decls = cleanBlock(frameBlock, { hostOnly: false, targetsProtectedSlot: false }, s);
+    const decls = cleanBlock(frameBlock, { hostOnly: false, inFrame: true, targetsProtectedSlot: false }, s);
     if (decls.length > 0) kept.push(frame);
   }
   if (kept.length === 0) return null;
@@ -1310,6 +1334,9 @@ function cleanKeyframes<TContext>(node: PlainNode, s: SanitizerCtx<TContext>): P
 }
 
 const LAYER_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}(?:\.[a-zA-Z][a-zA-Z0-9_-]{0,47}){0,3}$/;
+
+/** Names of the package's own layers, such as the one that lifts protected parts. */
+const OWN_LAYER_RE = /^ap-/i;
 
 /** `@layer a, b;`, `@layer a { … }` and `@layer { … }`. */
 function cleanLayer<TContext>(node: PlainNode, depth: number, s: SanitizerCtx<TContext>): PlainNode | null {
@@ -1322,7 +1349,10 @@ function cleanLayer<TContext>(node: PlainNode, depth: number, s: SanitizerCtx<TC
   // Without a shadow root the site's own layers are in the same list, so the page's get names of their own.
   if (s.spec.isolation === "scoped-css") for (const n of names) n.name = `${s.scopeClass}-${String(n.name)}`;
   if (!block) return node;
+  const around = s.inOwnLayer;
+  s.inOwnLayer ||= names.some((n) => OWN_LAYER_RE.test(String(n.name)));
   const kept = cleanNodeList(listChildren(block), depth + 1, s);
+  s.inOwnLayer = around;
   // An empty named layer still sets the order.
   if (kept.length === 0 && names.length === 0) return null;
   block.children = kept;
@@ -1502,8 +1532,6 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
   return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
 }
 
-/** Above every other weight. Only the host's own styles have it: it is taken out of a page's CSS. */
-const IMPORTANT = 1e15;
 /** More alternatives than this in one :is() or :not(), or parts in one of them, are a question of their own for the checks that only read names. */
 const MAX_ALTERNATIVES = 20;
 
@@ -1584,8 +1612,8 @@ function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOut
 }
 
 /**
- * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
- * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
+ * The host's own styles, as written, for the checks on what it draws. An `!important` counts, also from the page's CSS.
+ * Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
  * they stand in front of can be in it. In a shadow root there is no `html`, `body` or `:root` to match.
  */
 export function hostOutline(css: string, isolation: PageSpec["isolation"]): StyleOutline {
@@ -1612,9 +1640,10 @@ export function hostOutline(css: string, isolation: PageSpec["isolation"]): Styl
   return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })) };
 }
 
-/** What a checked `style` attribute sets, for the same checks; with `recent` the values that only some browsers take. */
-export function inlineOutline(style: string, recent = false): Map<string, StyleValue> {
-  const set = declarations(listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" })) as PlainNode), OUTLINE_PROPERTIES);
+/** What a checked `style` attribute sets, for the same checks (`ReadStyle`). */
+export function inlineOutline(style: string, recent = false, important = false): Map<string, StyleValue> {
+  const written = listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" })) as PlainNode);
+  const set = declarations(written.filter((d) => Boolean(d.important) === important), OUTLINE_PROPERTIES);
   return recent ? set.recent : set.known;
 }
 
@@ -1630,6 +1659,29 @@ export const CSS_RULES = {
   stringProperties: STRING_PROPERTIES,
   textIndent: MIN_TEXT_INDENT,
 } as const;
+
+/** Whether a rule without a name in it finds every element, also those with the site's and the page's CSS. */
+const findsStyles = ({ parts, pseudo }: Pick<StyleRule, "parts" | "pseudo">): boolean => {
+  const { tag, ids, classes } = parts.at(-1)!;
+  return !pseudo && !tag && ids.length + classes.length === 0;
+};
+
+/** In a shadow root those elements stand beside the page. An important `display` would win from the rule that keeps them hidden, so it is not for them. */
+function spareStyles(nodes: readonly PlainNode[]): void {
+  for (const node of nodes) {
+    if (node.type !== "Rule") {
+      if (String(node.name ?? "").toLowerCase() !== "keyframes") spareStyles(listChildren(node.block as PlainNode | undefined));
+      continue;
+    }
+    const shows = listChildren(node.block as PlainNode).some((d) => d.important && d.property === "display" && valueText(d.value as PlainNode).toLowerCase() !== "none");
+    if (!shows) continue;
+    for (const sel of listChildren(node.prelude as PlainNode)) {
+      const found = selectorOutline(sel);
+      // It adds nothing to the weight of the selector.
+      if (found && findsStyles(found)) sel.children = [...listChildren(sel), ...listChildren(convertor.toPlainObject(parse(":where(:not(link,script,style))", { context: "selector" })) as PlainNode)];
+    }
+  }
+}
 
 /** Sanitize a stylesheet according to the given `PageSpec`. */
 export function sanitizeCss<TContext = Record<string, unknown>>(
@@ -1694,6 +1746,7 @@ export function sanitizeCss<TContext = Record<string, unknown>>(
     s.warn(null, "css-important-many", { count: s.importantCount });
   }
   const outline = ast.type === "StyleSheet" ? styleOutline(listChildren(ast), raw) : noOutline();
+  if (s.spec.css.allowImportant) spareStyles(listChildren(ast));
 
   let out = "";
   try {
@@ -1705,10 +1758,7 @@ export function sanitizeCss<TContext = Record<string, unknown>>(
 
   // In a shadow root the elements with the site's and the page's CSS stand beside the page: a rule without a name in it
   // can find them, and would draw their text, or a layer over the page.
-  const showsStyles = spec.isolation === "shadow-dom" && outline.rules.some(({ parts, pseudo, declarations }) => {
-    const { tag, ids, classes } = parts.at(-1)!;
-    return !pseudo && !tag && ids.length + classes.length === 0 && declarations.has("display") && declarations.get("display")!.words[0] !== "none";
-  });
+  const showsStyles = spec.isolation === "shadow-dom" && outline.rules.some((rule) => findsStyles(rule) && rule.declarations.has("display") && rule.declarations.get("display")!.words[0] !== "none");
   return {
     css: escStyleText(out) + (showsStyles ? "link,script,style{display:none!important}" : ""),
     errors: formatIssues(s.errors, options.formatter),

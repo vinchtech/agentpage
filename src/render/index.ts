@@ -389,9 +389,9 @@ export async function renderPage<TContext = Record<string, unknown>>(
   const checkWhole = (work: Work): void => {
     // A page can have the same style attribute on many elements, and every check reads it.
     const styles = new Map<string, Map<string, StyleValue>>();
-    const inline = (style: string, recent = false): Map<string, StyleValue> => {
-      const key = `${recent} ${style}`;
-      if (!styles.has(key)) styles.set(key, inlineOutline(style, recent));
+    const inline = (style: string, recent = false, important = false): Map<string, StyleValue> => {
+      const key = `${recent} ${important} ${style}`;
+      if (!styles.has(key)) styles.set(key, inlineOutline(style, recent, important));
       return styles.get(key)!;
     };
     const common = { ...shared.outline, rules: shared.outline.rules.map((r) => ({ ...r, origin: "shared" as const })) };
@@ -399,7 +399,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     // First of all, so that no check reads a value that is longer than it can be.
     const long = longValues([common, c.outline]);
     for (const { property, line } of long) c.errors.push(...tooLong(property, line, 1));
-    const longStyles = h.outline.flatMap(({ style, line, column }) => (style ? [inline(style), inline(style, true)].flatMap((set) => longIn(set).map(({ property }) => tooLong(property, line, column))) : []));
+    const longStyles = h.outline.flatMap(({ style, line, column }) => (style ? [inline(style), inline(style, true), inline(style, false, true), inline(style, true, true)].flatMap((set) => longIn(set).map(({ property }) => tooLong(property, line, column))) : []));
     h.errors.push(...longStyles.slice(0, MAX_LONG).flat());
     if (long.length + longStyles.length > 0) return;
     const tagsAround = (el: number): string[] => (el < 0 ? [] : [...tagsAround(h.outline[el]!.parent), h.outline[el]!.tag]);
