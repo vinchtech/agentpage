@@ -52,6 +52,8 @@ const TIGHT = { "letter-spacing": -0.3, "word-spacing": -0.6 };
 const [FAR_UP, FAR_DOWN] = [-900, 4_500];
 /** On a page that something made lower than this, a part that comes after other things may not fit. */
 const LOW = 400;
+/** So high at least is a line of text with the space around it, and an image or a video. */
+const [LINE_HIGH, IMAGE_HIGH] = [24, 100];
 /** With less of its opacity than this, an element is too faint. */
 const FAINT = 0.5;
 /** The same while a visitor points at it. */
@@ -1148,6 +1150,22 @@ export function findUnseen<TContext>(
   type State = ReturnType<typeof both.start>;
   /** The parts of which it is not known whether the page is high enough for them. */
   const doubts = new Map<number, Blame>();
+  /** The parts of which it is not known whether enough stands before them for how far up they are moved. */
+  const raised = new Set<number>();
+  /** How high what comes before each element is at least, as far as its HTML says. */
+  let before: number[] | undefined;
+  const heightBefore = (part: number): number => {
+    if (!before) {
+      let sum = 0;
+      work.spend(elements.length / 10);
+      before = elements.map((el) => {
+        const now = sum;
+        if (!el.absent && !el.hidden) sum += /^(?:img|svg|video|iframe|picture|canvas|table)$/.test(el.tag) ? IMAGE_HIGH : el.text || el.filled || el.part ? LINE_HIGH : 0;
+        return now;
+      });
+    }
+    return before[part]!;
+  };
   const lostAs = (part: number, drawn: State, own: State, s: Situation): Fate["lost"] => {
     const by = outOfSight(drawn);
     // Some sites fade what a visitor points at. It stays where it is.
@@ -1156,6 +1174,11 @@ export function findUnseen<TContext>(
     if (!by && !own.unsure && !doubts.has(part)) {
       const doubt = drawn.unsure ?? drawn.cuts.find(({ page, height, top }) => page !== undefined && height! <= LOW && top[1] >= height! - SOME_HEIGHT)?.page;
       if (doubt) doubts.set(part, doubt);
+      else {
+        // Where it stands when nothing comes before it: above the top of the page nobody can scroll to it.
+        const [up, site] = [drawn, own].map((f) => f.cuts[0]?.top[0] ?? 0) as [number, number];
+        if (drawn.moved && !drawn.adrift && Number.isFinite(up) && up < site && HIGH + up + heightBefore(part) <= SOME_HEIGHT) { doubts.set(part, drawn.moved); raised.add(part); }
+      }
     }
     return (elements[part]!.part?.control ?? true) && drawn.dead && !own.dead ? { code: "protected-slot-disabled", by: drawn.dead } : null;
   };
@@ -1415,7 +1438,8 @@ export function findUnseen<TContext>(
     });
     const part = findings.length === before ? [...places.values()].flat().find((e) => doubts.has(both.alike(e)) || doubts.has(e)) : undefined;
     const by = part === undefined ? undefined : (doubts.get(part) ?? doubts.get(both.alike(part))!);
-    if (by) findings.push({ code: "protected-slot-unsure", slot, reason: `${told(by)}, which leaves the page only as high as what else is in it`, line: elements[part!]!.line, column: elements[part!]!.column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
+    const up = part !== undefined && (raised.has(part) || raised.has(both.alike(part)));
+    if (by) findings.push({ code: "protected-slot-unsure", slot, reason: `${told(by)}, which ${up ? "moves it up further than what comes before it may be high" : "leaves the page only as high as what else is in it"}`, line: elements[part!]!.line, column: elements[part!]!.column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
   }
   return findings;
 }

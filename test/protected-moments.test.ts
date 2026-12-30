@@ -324,3 +324,15 @@ describe("what one browser paints in another way", () => {
     ".w{background:#fff}.w .buy{background-image:linear-gradient(#fc0,#fc0);background-size:0 2px;background-repeat:no-repeat;transition:background-size .3s}.w .buy:hover{background-size:100% 2px}",
   ]);
 });
+
+describe("a part that is moved up, near the top of the page", () => {
+  const FIRST = '<div class="w"><div class="box"><ap-slot name="buy"></ap-slot></div><p>One</p></div>';
+  const TOP = '<div class="w"><p>One</p><div class="box"><ap-slot name="buy"></ap-slot></div></div>';
+  const LONG = `<h1>Title</h1><p>One</p><img src="/x.png" alt="x" width="600" height="400"><p>Two</p>${TOP}`;
+  refuses([".box{transform:translateY(-100px)}", ".w{margin-top:-120px}"].map((css) => ({ css, html: FIRST })));
+  unsure([".box{transform:translateY(-100px)}", ".w{margin-top:-120px}", ".box{position:relative;top:-150px}", ".box{translate:0 -80px}"].map((css) => ({ css, html: TOP })));
+  fine([
+    ...[".box{transform:translateY(-100px)}", ".w{margin-top:-120px}", ".box{position:relative;top:-60px}"].map((css) => ({ css, html: LONG })),
+    ...[".box{margin-top:-20px}", ".w{padding-top:200px}.box{transform:translateY(-100px)}", ".w{position:relative;height:300px}.box{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}", ".box a:hover{transform:translateY(-4px)}"].map((css) => ({ css, html: TOP })),
+  ]);
+});
