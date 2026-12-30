@@ -75,6 +75,8 @@ interface Step {
   far: boolean;
   /** How it is written and in which line. */
   filter?: { text: string; line: number };
+  /** Its own `filter`, which changes all that is drawn in it. */
+  sieve?: { text: string; line: number };
   line: number;
 }
 interface Effect {
@@ -528,7 +530,9 @@ export function fadedIn<TContext>({ on, looks, dark, veil: veiling, known }: Way
     const [paint, far, mode, filter] = [ground(i), outside(i), looks[i]!.get("mix-blend-mode"), looks[i]!.get(veiling)];
     const parent = elements[i]!.parent;
     const shadow = spec.isolation === "shadow-dom";
+    const own = known ? looks[i]!.get("filter") : undefined;
     return {
+      ...(own?.value.text && !/^(?:none|initial|unset|inherit|revert|revert-layer)$/i.test(own.value.text) ? { sieve: { text: own.value.text, line: own.line } } : {}),
       paint, far, mode: modeIn(mode?.value), line: mode?.line ?? 0,
       back: far ? (shadow ? undefined : paint) : under(parent),
       veil: filter && veil(filter.value, far ? (shadow ? null : paint) : beyond(parent), opacity(i)),
@@ -542,7 +546,7 @@ export function fadedIn<TContext>({ on, looks, dark, veil: veiling, known }: Way
     const own = stepOf(e);
     work.spend(1 + rest.length / 10);
     work.keep(4 * KEPT.object + (rest.length + 1) * KEPT.item);
-    return own.paint === undefined && own.mode === undefined && own.veil === undefined ? rest : [own, ...rest];
+    return own.paint === undefined && own.mode === undefined && own.veil === undefined && !own.sieve ? rest : [own, ...rest];
   });
   /**
    * Whether text in this colour cannot be read on what ends up behind it, and the last effect that had to do with it.
@@ -558,6 +562,13 @@ export function fadedIn<TContext>({ on, looks, dark, veil: veiling, known }: Way
     for (const step of around) {
       if (!solid(behind) && !step.far) behind = onto(behind, step.paint);
       if (behind === null || step.mode === null) return null;
+      if (step.sieve) {
+        const through = (c: Colour): Colour | null => { const out = filterColour(step.sieve!.text, { ...c, a: 1 }); return out && { ...out, a: c.a }; };
+        const [text, back] = [through(ink), behind && through(behind)];
+        if (!text || back === null) return null;
+        [ink, behind] = [text, back];
+        by = { text: `filter: ${step.sieve.text}`, line: step.sieve.line };
+      }
       if (step.mode) {
         // The filtered colours are drawn first, so the element blends with those.
         const back = step.veil === undefined ? step.back : onto(step.veil, step.back);

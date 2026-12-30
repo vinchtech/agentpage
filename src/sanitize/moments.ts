@@ -77,7 +77,12 @@ const OF_VISITED = new Set(["color", "background", "background-color", "-webkit-
 const SLIDES = ["transition", "transition-duration", "transition-delay"];
 /** What this check reads of colours, besides variables. */
 export const PAINTING_PROPERTIES: ReadonlySet<string> = new Set([...Object.keys(PARTS), ...Object.values(PARTS).flat(), ...GROUND, ...OUTLINE, ...LINES, ...BEHIND, ...PADDING, ...SPILLS, ...INHERITED]);
+/** With less contrast than this the browser's own colour of links is hard to read. */
+const FAINT_LINK = 2;
 const WIDE_WORD = /^(?:inherit|initial|unset|revert|revert-layer)$/i;
+/** Whether this is a gradient in the colour of the text only. */
+const onlyInk = (text: string): boolean =>
+  GRADIENT.test(text) && listed(text).length === 1 && inBrackets(text).toLowerCase().split(/[\s,]+/).every((word) => /^(?:|currentcolor|to|from|at|in|top|left|right|bottom|center|circle|ellipse|srgb|oklab|[-+]?[\d.]+[a-z%]*)$/.test(word));
 const PICTURE = /^(?:url|image-set|-webkit-image-set|src|image|cross-fade|element|paint)\(/i;
 const GRADIENT = /^(?:-webkit-|-moz-)?(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
 const NOT_A_COLOUR = /^(?:[-+.\d]|\/$|,$|(?:calc|min|max|clamp|round|mod|rem|abs|sign|env|var|circle|ellipse)\(|(?:none|repeat|repeat-x|repeat-y|no-repeat|space|round|scroll|fixed|local|border-box|padding-box|content-box|border-area|text|center|top|left|right|bottom|cover|contain|auto|inset|thin|medium|thick|dotted|dashed|solid|double|groove|ridge|outset|hidden|to|at|from|in|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|srgb|hsl|oklab|oklch|lch|lab|shorter|longer|increasing|decreasing|hue|fill|stretch)$)/i;
@@ -199,7 +204,7 @@ export function fadedAtTimes<TContext>(
   // What is worth reading: without a blend mode or a filter only the colours themselves count.
   const inStyles = [...styles.values()].flatMap((list) => list.map(([set]) => set));
   const sheets = [...new Set([...css.rules.map((r) => r.declarations), ...inStyles])];
-  const effects = sheets.some((set) => [...EFFECTS].some((p) => set.has(p)));
+  const effects = sheets.some((set) => set.has("filter") || [...EFFECTS].some((p) => set.has(p)));
   const reads = new Set<string>([...PAINTING_PROPERTIES, ...(effects ? READS : [])]);
   const frameSets = [...css.frames.values()].flatMap((frames) => frames.flatMap((f) => [f.declarations, ...(f.unsure ? [f.unsure] : [])]));
   const used = variablesFor(new Set([...reads, ...PLAYS, ...SLIDES]), [...sheets, ...frameSets], work);
@@ -693,10 +698,14 @@ export function fadedAtTimes<TContext>(
         if (kind === "past its background" && e === path.at(-1)) continue;
         if (grounds.get(e) === undefined) continue;
         const w = won(`${e} `, e, "background-color");
-        return w && /^currentcolor$/i.test(w.text) && colourBy.get(e) === colourBy.get(path.at(-1)!) ? w : null;
+        const picture = won(`${e} `, e, "background-image");
+        const w_ = picture && !WIDE_WORD.test(picture.text) && !/^none$/i.test(picture.text) ? (onlyInk(picture.text) ? picture : null) : w && /^currentcolor$/i.test(w.text) ? w : null;
+        return w_ && colourBy.get(e) === colourBy.get(path.at(-1)!) ? w_ : null;
       }
       return null;
     })();
+    /** What of the page itself has the last word on this, also when all it does is take back what was there. */
+    const taken = (e: number, prop: string): Won | null => { const d = [...listOf(`${e} `, e, prop)].reverse().find((one) => one.when === true || on(one.when)); return d && !d.site ? { text: d.value.text ?? "", by: d } : null; };
     const outlined = ((): { by: Declared; text: string } | null => {
       // Of the elements around a part only those in what the site draws can lie over its text: the part itself is lifted.
       for (const e of path) {
@@ -709,7 +718,7 @@ export function fadedAtTimes<TContext>(
       }
       return null;
     })();
-    return { looks, inks, grounds, blame, stroke, outlined, struck, alike, over, loose, laid: laid && !loose, stops: () => stops, won: (e: number, prop: string) => won(`${e} `, e, prop), wonBy: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
+    return { looks, inks, grounds, blame, stroke, outlined, struck, alike, over, loose, laid: laid && !loose, stops: () => stops, taken, won: (e: number, prop: string) => won(`${e} `, e, prop), wonBy: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
   };
   type Looked = ReturnType<typeof look>;
 
@@ -776,6 +785,9 @@ export function fadedAtTimes<TContext>(
     const ink = l.state.fill ? l.state.fill.c : l.state.colour.c;
     if (at && !at.by.site && !ink && !/^revert$/i.test(at.text)) return { reason: says(at.by, at.by.value.text ?? at.text), line: at.by.line };
     const [now, own] = [backdrop(path, l), backdrop(path, before)];
+    // The blue that a browser gives links is no colour that anybody picked for this background.
+    const back = l.state.colour.browser && !l.state.fill && ink && now.c && contrast(ink, now.c) < FAINT_LINK ? l.taken(spot, "color") : null;
+    if (back) return { reason: `${says(back.by, back.text)}, which gives it the browser's own colour, hard to read on what is behind it`, line: back.by.line };
     if (now.c) return undefined;
     const sites = !at || at.by.site;
     if (now.at >= 0) {
@@ -785,7 +797,7 @@ export function fadedAtTimes<TContext>(
     }
     if (!own.c || own.at < 0) return undefined;
     // Without a declaration of the page itself there it was a variable that the site's own one uses.
-    const drawn = l.won(own.at, "background-color") ?? l.won(own.at, "background-image");
+    const drawn = l.won(own.at, "background-color") ?? l.won(own.at, "background-image") ?? l.taken(own.at, "background-color") ?? l.taken(own.at, "background-image");
     const by = l.blame.get(own.at) ?? (drawn ? { by: drawn.by, text: drawn.by.value.text ?? "" } : undefined);
     return by && ink && (sites || contrast(over(ink, WHITE), WHITE) < SAME) ? { reason: `${says(by.by, by.text)}, with nothing behind the part that is known`, line: by.by.line } : undefined;
   };

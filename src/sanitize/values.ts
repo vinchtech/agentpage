@@ -577,7 +577,14 @@ export function filledIn(property: string, text: string, valueOf: (name: string)
   return whole;
 }
 
-const STILL = /^\s*(?:none|(?:translate(?:[xyz]|3d)?|rotate[xyz]?|skew[xy]?)\((?:\s*[-+]?0*\.?0+[a-z%]*\s*,?)+\)|scale(?:[xyz]|3d)?\((?:\s*(?:0*1(?:\.0*)?|100%)\s*,?)+\))\s*$/i;
+const [NO_LENGTH, ONCE] = [/^[-+]?[0.]+(?:[a-z]+|%)?$/i, /^(?:0*1(?:\.0*)?|100%)$/];
 /** Whether `transform`, `translate`, `scale`, `rotate`, `clip-path` or `mask` with this value leaves everything where it is. */
-export const movesNothing = (property: string, text: string): boolean =>
-  STILL.test(text) || (property === "scale" ? /^\s*(?:(?:1|100%)\s*)+$/ : /^\s*(?:[-+]?0+[a-z%]*\s*)+$/i).test(text);
+export function movesNothing(property: string, text: string): boolean {
+  const words = pieces(text.trim());
+  return words.every((word) => {
+    if (/^none$/i.test(word)) return true;
+    const call = /^(translate|rotate|skew|scale)(?:[xyz]|3d)?\(/i.exec(word);
+    if (!call) return (property === "scale" ? ONCE : property === "translate" || property === "rotate" ? NO_LENGTH : /^$/).test(word);
+    return listed(inBrackets(word)).every((part) => (/^scale$/i.test(call[1]!) ? ONCE : NO_LENGTH).test(part.trim()));
+  });
+}
