@@ -341,7 +341,7 @@ async function work() {
       if (refused && !problem) strict.push(input);
       continue;
     }
-    if (result.warnings.some((w) => w.code === "protected-slot-unsure")) {
+    if (result.warnings.some((w) => w.code.startsWith("protected-"))) {
       count["not to be seen, with a warning"]++;
       continue;
     }

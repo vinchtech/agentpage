@@ -45,6 +45,8 @@ It reads the HTML as a browser nests it. A protected part has to show in every s
 - a protected part that is out of sight or without colour for less than ten seconds, in an animation or a transition;
 - text that your site draws in a part with `::before` or `::after`, and animations on those;
 - the colours of text while a visitor selects it (`::selection`);
+- text that is hard to read but not gone, such as pale grey on white. Text is refused when it has almost the colour of its background. More contrast than that, but too little, gives at most the warning `contrast-low`;
+- whether a browser really draws a `backdrop-filter`. Text that can only be read because of one counts as readable;
 - what pointing at something else does. A menu that opens over a part while a visitor points at the menu is normal;
 - colours that the visitor's system puts in place of those of the page (`forced-colors`), other than what the page's own rules for it say, and anything that only Safari does: the check is compared with Chromium and Firefox;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;

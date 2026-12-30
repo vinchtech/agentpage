@@ -320,6 +320,8 @@ describe("small things with the same result", () => {
   refuses([
     ".w{background:#fff}.w .buy{display:contents;mix-blend-mode:difference}",
     { css: ".in{float:right}a{margin-right:-300px}", html: INSIDE },
+    { css: ".box{position:absolute}.in{padding-left:100vw;float:right}", html: INSIDE },
+    { css: ".box,.in{padding-left:100vw;float:right}a{margin-right:-100vw}", html: INSIDE },
   ]);
   warns([".buy::first-line{line-height:0}.w .buy{padding:0}"]);
   accepts([
@@ -328,5 +330,7 @@ describe("small things with the same result", () => {
     ".w .buy::before{content:'';position:absolute;inset:0;background:#fff;width:400px;height:3px}",
     ".buy::first-line{line-height:1}",
     { css: ".in{float:right;padding:1rem}a{margin-right:-1rem}", html: INSIDE },
+    { css: ".box,.in{float:right;padding:1rem}", html: INSIDE },
+    { css: ".box{position:absolute}.in{padding-left:2rem;float:right}", html: INSIDE },
   ]);
 });

@@ -140,6 +140,8 @@ interface Frame {
   ended: boolean;
   /** It is only as wide as what is in it, and it was put at the end of its line as if that is short. */
   snug: boolean;
+  /** Only as wide as what is in it, so the end of a line in it is no place at the right of the page. */
+  shrunk: boolean;
   rtl: boolean;
   upright: boolean;
   opacity: number;
@@ -176,7 +178,7 @@ const EMPTY_CUT: Omit<Cut, "width"> = { left: [0, 0], top: [0, 0], height: null,
 /** The page itself, on whatever screen. */
 const EMPTY_PAGE: Omit<Frame, "id" | "vars" | "width" | "box" | "asked" | "cuts" | "edge"> = {
   keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-  down: { n: 0, by: null, tail: 0, whole: false, short: null }, pull: 0, pushed: 0, ended: false, pads: 0, align: 0, snug: false, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
+  down: { n: 0, by: null, tail: 0, whole: false, short: null }, pull: 0, pushed: 0, ended: false, pads: 0, align: 0, snug: false, shrunk: false, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
 };
 
 /** A declaration as the longer ones that it sets. */
@@ -778,7 +780,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const cuts = (list: readonly Cut[]) => list.map(({ left, top, width, height, rolls, page }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]} ${page === undefined ? "" : blamed(page)}`).join();
     const key = [
       blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
-      f.down.n, blamed(f.down.by), f.down.tail, f.down.whole, blamed(f.down.short), f.pull, f.pushed, f.ended, f.pads, f.align, f.snug, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
+      f.down.n, blamed(f.down.by), f.down.tail, f.down.whole, blamed(f.down.short), f.pull, f.pushed, f.ended, f.pads, f.align, f.snug, f.shrunk, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
       p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved), f.page, f.adrift, blamed(f.unsure),
       ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
       ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
@@ -1013,7 +1015,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     /** Lower than the line it stands on. Higher only makes the line higher. */
     const sunk = around.layout === "" && !out && inline && word("vertical-align") !== "" ? Math.max(0, -(measure(word("vertical-align"), scale(font * 1.2)) ?? 0)) : 0;
     const autoLeft = word("margin-left") === "auto";
-    const atEnd = around.layout === "" && !around.upright && !out && /^(?:right|inline-end)$/.test(word("float"));
+    const atEnd = !around.shrunk && around.layout === "" && !around.upright && !out && /^(?:right|inline-end)$/.test(word("float"));
     let x: [number, number];
     let y: [number, number];
     if (out) {
@@ -1135,6 +1137,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       pushed: out || get("width") !== undefined ? 0 : around.pushed + (shrinks && loose ? Math.max(ends, start ?? spare) : 0),
       pads: Math.min(WIDE / 2, Math.max(0, pl + pr)),
       ended: get("width") === undefined && layout === "" && !out && (atEnd || around.ended),
+      shrunk: get("width") === undefined && (out ? !(left && right) : shrinks || around.shrunk),
       snug: around.snug || (ends > 0 && get("width") === undefined),
       rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
