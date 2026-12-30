@@ -97,12 +97,14 @@ const LAYER = 0.5;
 /** How much this check may do for one page, in how many situations, and with how many rules that each hold at another time. */
 const [MOST_WORK, MOST_SITUATIONS, MOST_RULES] = [1_000_000, 500_000, 10_000];
 
+/** Colours whose own value is not known here and that let nothing through: the colour of the text, those of the browser, and ones made of another colour. */
+const FULL = /^(?:currentcolor|canvas(?:text)?|linktext|visitedtext|activetext|button(?:face|text|border)|field(?:text)?|highlight(?:text)?|selecteditem(?:text)?|mark(?:text)?|graytext|accentcolor(?:text)?|(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)\(\s*from\s(?:[^/]|\/\s*(?:1|100%|alpha)\s*\))*|color-mix\((?!.*(?:transparent|\/|rgba|hsla|\d%|#[0-9a-f]{4}\b|#[0-9a-f]{8}\b)).*)$/i;
 /** How much of what is under it a background or a shadow in these colours lets through, from 0 to 1. */
 function through(layers: readonly string[]): number {
   return layers.reduce((left, layer) => {
     const parts = pieces(layer).flatMap((t) => (/gradient\($/i.test(t.slice(0, t.indexOf("(") + 1)) ? listed(inBrackets(t)).flatMap(pieces) : [t]));
-    const colours = parts.map((t) => parseColour(lightDark(t, false))).filter((c) => c !== null);
-    return left * (1 - (colours.length ? Math.min(...colours.map((c) => c.a)) : 0));
+    const colours = parts.map((t) => { const one = lightDark(t, false); return parseColour(one)?.a ?? (FULL.test(one) ? 1 : null); }).filter((a) => a !== null);
+    return left * (1 - (colours.length ? Math.min(...colours) : 0));
   }, 1);
 }
 
