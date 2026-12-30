@@ -10,26 +10,44 @@ import { blend } from "./blend.js";
 import { answersTo, countAnswered, eachSituation, holds, idOf, maybe, RECENT, sizeOf, toAnswer, VISITOR, type Condition, type Question, type Situation } from "./conditions.js";
 import { EFFECTS, everyValue, fadedIn, onto, OWN_INK, PREFIXED, READS, SAME, solid, tooMany, type FadedFinding, type Ink, type Look, type Paint, type Way } from "./faded.js";
 import { filterColours } from "./filter.js";
-import { IMPORTANT, inlineLayers, LAYER, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { IMPORTANT, inlineLayers, LAYER, pageElements, type KeyFrame, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { variables, variablesFor } from "./shown.js";
 import { selectorStates, VISITED } from "./states.js";
 import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor } from "./values.js";
+import { ANIMATION, framesAt, LAST, playsOf } from "./plays.js";
+import { longhands } from "./shown.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 
 /** In how many situations the colours of one part are looked at. */
 const MOST_SITUATIONS = 5_000;
 /** The longest an animation or a transition may keep the text of a part away, in ms. */
-const LAST = 10_000;
 /** So many colours of one gradient are tried behind the text. */
 const MOST_STOPS = 12;
 /** A shadow inside a box covers the text once it comes this far in, in px, and an outline that starts this far in. */
-const REACHES = 16;
 const WIDE_OUTLINE = 8;
 /** Of the size of the text: an outline of the letters this wide takes away their own colour, and with this much they run together. */
 const [STROKE_COVERS, STROKE_CLOTS] = [0.08, 0.25];
 /** Two colours that differ less than this in each channel are one behind the text. */
 const ONE_COLOUR = 0.02;
+/** An image counts as the background of the text when it lies behind this much of the part. */
+const COVERS = 0.75;
 
+const PLAYS: readonly string[] = ANIMATION;
+/** What a line through the text is made of. One this thick, of the size of the text, leaves nothing to read. */
+const LINES = ["text-decoration-line", "text-decoration-thickness", "text-decoration-color"];
+const LINE_COVERS = 0.45;
+const PADDING = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
+/** What can leave the text outside the background of its own part. */
+const SPILLS = ["display", "line-height", "text-indent", "width", "max-width", "min-width", "height", "max-height", "min-height"];
+/** Whether a value can do that: a small size, or one that is worked out. */
+const spills = (prop: string, text: string): boolean => {
+  if (/var\(|(?:calc|min|max|clamp)\(/i.test(text)) return true;
+  if (prop === "display") return /contents/i.test(text);
+  if (prop === "font") return /\/\s*0?(?:\.\d+)?(?:[a-z%]+)?\s/i.test(text);
+  if (prop === "text-indent") return /[1-9]/.test(text);
+  const n = /^\+?((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]*)$/i.exec(text);
+  return n !== null && Number(n[1]) < (n[2] === "%" ? 60 : /^(?:|r?em|v[a-z]+|cq[a-z]+|in|cm|pc)$/i.test(n[2]!) ? 0.8 : 20);
+};
 /** What a shorthand sets here. */
 const PARTS: Readonly<Record<string, readonly string[]>> = {
   background: ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip", "background-blend-mode"],
@@ -37,6 +55,10 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
   "background-position-x": ["background-position"],
   "background-position-y": ["background-position"],
   "-webkit-text-stroke": ["-webkit-text-stroke-width", "-webkit-text-stroke-color"],
+  font: ["font-size", "line-height"],
+  animation: PLAYS,
+  ...Object.fromEntries(["padding", "padding-inline", "padding-block", "padding-inline-start", "padding-inline-end", "padding-block-start", "padding-block-end"].map((prop) => [prop, longhands(prop, "0", false).map(([name]) => name)])),
+  "text-decoration": LINES,
   outline: ["outline-width", "outline-style", "outline-color"],
   // The rest of `border` says nothing about colours, but it takes this one away.
   border: ["border-image"],
@@ -46,13 +68,12 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
 const GROUND = ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip", "background-blend-mode", "box-shadow", "border-image"];
 const OUTLINE = ["outline-width", "outline-style", "outline-color", "outline-offset"];
 const STROKE = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"];
-const INHERITED = new Set(["color", "-webkit-text-fill-color", "color-scheme", "font-size", ...STROKE]);
+const INHERITED = new Set(["color", "-webkit-text-fill-color", "color-scheme", "font-size", "line-height", "text-indent", ...STROKE]);
 /** What `:visited` can change. */
 const OF_VISITED = new Set(["color", "background", "background-color", "-webkit-text-fill-color", "-webkit-text-stroke-color", "outline-color"]);
-const PLAYS = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline"];
 const SLIDES = ["transition", "transition-duration", "transition-delay"];
 /** What this check reads of colours, besides variables. */
-export const PAINTING_PROPERTIES: ReadonlySet<string> = new Set([...Object.keys(PARTS), ...Object.values(PARTS).flat(), ...GROUND, ...OUTLINE, ...INHERITED]);
+export const PAINTING_PROPERTIES: ReadonlySet<string> = new Set([...Object.keys(PARTS), ...Object.values(PARTS).flat(), ...GROUND, ...OUTLINE, ...LINES, ...PADDING, ...SPILLS, ...INHERITED]);
 const WIDE_WORD = /^(?:inherit|initial|unset|revert|revert-layer)$/i;
 const PICTURE = /^(?:url|image-set|-webkit-image-set|src|image|cross-fade|element|paint)\(/i;
 const GRADIENT = /^(?:-webkit-|-moz-)?(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
@@ -89,8 +110,9 @@ type Piece = "" | "first-line" | "first-letter";
 /**
  * One of those, or as one browser shows it. Chromium leaves out what a first line says about how its letters are filled and
  * drawn round. Firefox leaves out the colour under a gradient that is repeated in no size at all.
+ * Text can also stand outside the background of its own part, wholly or for the most.
  */
-type Kind = Piece | "first-line in Chromium" | "in Firefox";
+type Kind = Piece | "first-line in Chromium" | "in Firefox" | "past its background";
 /** A declaration that won, with its variables filled in. Null when nothing sets the property. */
 interface Won {
   text: string;
@@ -120,11 +142,16 @@ const calculated = (text: string): string => {
   return out;
 };
 
+/** How much of a normal distribution lies before this many times its deviation. */
+const normal = (z: number): number => 1 / (1 + Math.exp(-1.7 * z));
+
 /** The one longer property out of a shorthand. */
 function partOf(name: string, prop: string, text: string): string {
   if (prop === name || prop === "-webkit-background-clip" || WIDE_WORD.test(text)) return text;
   if (prop === "border") return "none";
   if (name === "background-blend-mode") return "normal";
+  if (prop === "animation") return "initial";
+  if (prop === "font" || prop.startsWith("padding")) return longhands(prop, text, false).find(([one]) => one === name)?.[1] ?? "initial";
   if (prop.startsWith("border-image")) return text;
   if (prop.startsWith("background-position")) return "?";
   const layers = prop === "background" ? listed(text) : [text];
@@ -138,6 +165,9 @@ function partOf(name: string, prop: string, text: string): string {
       case "background-position": return (p.includes("/") ? p.slice(0, p.indexOf("/")) : p).filter((t) => /^(?:[-+.\d]|calc|min|max|clamp|center$|top$|left$|right$|bottom$)/i.test(t)).join(" ") || "0% 0%";
       case "background-clip": return p.filter((t) => /^(?:border-box|padding-box|content-box|text)$/i.test(t)).at(-1) ?? "border-box";
       case "outline-style": return p.find((t) => /^(?:none|hidden|auto|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) ?? "none";
+      case "text-decoration-line": return p.filter((t) => /^(?:underline|overline|line-through)$/i.test(t)).join(" ") || "none";
+      case "text-decoration-thickness": return p.find((t) => /^(?:[-+.\d]|calc|min|max|clamp)/i.test(t)) ?? "auto";
+      case "text-decoration-color": return p.find((t) => !/^(?:underline|overline|line-through|solid|double|dotted|dashed|wavy|auto|from-font|none|[-+.\d].*|(?:calc|min|max|clamp)\(.*)$/is.test(t)) ?? "currentcolor";
       case "outline-width": case "-webkit-text-stroke-width": return p.find((t) => /^(?:[+.\d]|calc|min|max|clamp|thin$|medium$|thick$)/i.test(t)) ?? (name === "outline-width" ? "medium" : "0");
       default: return colour ?? (name === "background-color" ? "transparent" : "currentcolor");
     }
@@ -170,6 +200,15 @@ export function fadedAtTimes<TContext>(
   const reads = new Set<string>([...PAINTING_PROPERTIES, ...(effects ? READS : [])]);
   const frameSets = [...css.frames.values()].flatMap((frames) => frames.flatMap((f) => [f.declarations, ...(f.unsure ? [f.unsure] : [])]));
   const used = variablesFor(new Set([...reads, ...PLAYS, ...SLIDES]), [...sheets, ...frameSets], work);
+  /** Whether something of the page's own can put the text of a part outside its background, or a line through it. */
+  const strange = [...new Set([...css.rules.filter((r) => r.origin !== "host").map((r) => r.declarations), ...[...styles].flatMap(([e, list]) => (elements[e]!.byHost ? [] : list.map(([set]) => set)))])];
+  const said = (props: readonly string[], test: (prop: string, text: string) => boolean) => strange.some((set) => props.some((prop) => { const text = set.get(prop)?.text; return text !== undefined && test(prop, text); }));
+  const spilling = said([...SPILLS, "font"], spills);
+  const lined = said(["text-decoration", "text-decoration-line"], (_, text) => /line-through|var\(/i.test(text));
+  if (!spilling) for (const prop of SPILLS) if (prop !== "display" && !prop.endsWith("height")) reads.delete(prop);
+  if (!lined) for (const prop of [...LINES, "text-decoration"]) reads.delete(prop);
+  const boxed = spilling || said(["box-shadow", "outline-offset", "outline"], () => true) || said(["background-size", "background"], (prop, text) => prop === "background-size" || text.includes("/"));
+  if (!boxed) for (const prop of [...PADDING, "font", "display", "line-height", "height", "min-height", "max-height", ...Object.keys(PARTS).filter((name) => name.startsWith("padding"))]) if (prop !== "font") reads.delete(prop);
   const counts = (prop: string) => reads.has(prop) || used.has(prop);
   const moves = new Set([...css.frames].filter(([, frames]) => frames.some((f) => [...(f.unsure ?? f.declarations).keys()].some(counts))).map(([name]) => name));
   if (moves.size > 0) for (const prop of PLAYS) reads.add(prop);
@@ -277,7 +316,7 @@ export function fadedAtTimes<TContext>(
   /** One moment of an animation or a transition on top of what an element is set to. */
   interface Over { e: number; declarations: ReadonlyMap<string, StyleValue>; weight: number }
   /** What an animation or a slow transition can leave an element of this path with, besides what its rules say. */
-  interface Played { stays: Over[]; passes: Over[] }
+  interface Played { stays: Over[]; passes: Over[][]; adrift?: { by: Declared; text: string } }
 
   /** Works out the colours along one path, from the page's root to a part. */
   const look = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, kind: Kind, overs: readonly Over[], stop: number) => {
@@ -334,7 +373,7 @@ export function fadedAtTimes<TContext>(
       const other = won(key, e, prop, "new");
       return { ...c, a: other && !WIDE_WORD.test(other.text) ? (colourOf(other.text, dark, current)?.a ?? none) : none };
     };
-    const piece: Piece = kind === "first-line in Chromium" ? "first-line" : kind === "in Firefox" ? "" : kind;
+    const piece: Piece = kind === "first-line in Chromium" ? "first-line" : kind === "in Firefox" || kind === "past its background" ? "" : kind;
     const looks: Look[] = [];
     const inks = new Map<number, Ink | null>();
     const colourIn = new Map<number, Colour | null>();
@@ -381,6 +420,49 @@ export function fadedAtTimes<TContext>(
       stops = Math.max(stops, kinds.length);
       return kinds[Math.min(stop, kinds.length - 1)]!;
     };
+    const sizeIn = (e: number, prop: string, font: number, whole: number | null = null): number | null => {
+      const w = lists.get(`${e} `)?.has(prop) || extra.get(e)?.has(prop) ? won(`${e} `, e, prop) : null;
+      return w && !WIDE_WORD.test(w.text) ? measure(w.text, { font, width: 1280, height: 800, whole }) : null;
+    };
+    /** One that it takes from the elements around it. */
+    const handed = (e: number, prop: string): Won | null => {
+      for (let i = path.indexOf(e); i >= 0; i--) {
+        const w = lists.get(`${path[i]} `)?.has(prop) || extra.get(path[i]!)?.has(prop) ? won(`${path[i]} `, path[i]!, prop) : null;
+        if (w && !/^(?:inherit|unset|revert|revert-layer)$/i.test(w.text)) return /^initial$/i.test(w.text) ? null : w;
+      }
+      return null;
+    };
+    interface Box { line: number; up: number; left: number; high: number; wide: number; text: number }
+    const boxes = new Map<number, Box>();
+    /** About how large its box is, with its text on one line. */
+    const boxOf = (e: number, font: number): Box => {
+      let out = boxes.get(e);
+      if (!out) {
+        const [pt, pr, pb, pl] = PADDING.map((prop) => Math.max(0, sizeIn(e, prop, font, 1000) ?? 0)) as [number, number, number, number];
+        const of = handed(e, "line-height");
+        const line = !of || /^normal$/i.test(of.text) ? 1.2 * font : (measure(of.text, { font, width: 1280, height: 800, whole: font }) ?? 1.2 * font) * (/^[-+.\d]+$/.test(of.text) ? font : 1);
+        const within = (axis: string, own: number) => Math.max(Math.min(sizeIn(e, axis, font) ?? own, sizeIn(e, `max-${axis}`, font) ?? 1e9), sizeIn(e, `min-${axis}`, font) ?? 0);
+        const text = Math.max(1, elements[e]!.textLength ?? 8) * font * 0.5;
+        boxes.set(e, (out = { line, up: Math.min(pt, pb), left: Math.min(pl, pr), high: within("height", line) + pt + pb, wide: within("width", text) + pl + pr, text }));
+      }
+      return out;
+    };
+    /** What puts the text of this part outside its own box, or most of it. */
+    const spilt = (e: number, font: number): Won | null => {
+      if (!spilling) return null;
+      const shown = lists.get(`${e} `)?.has("display") ? won(`${e} `, e, "display") : null;
+      const kind = shown && !WIDE_WORD.test(shown.text) ? shown.text.toLowerCase() : /^(?:a|span|b|i|em|strong|small|label|mark|abbr|code)$/.test(elements[e]!.tag) ? "inline" : "block";
+      // The background of a piece of a line is as high as its letters, whatever its sizes are.
+      if (kind === "inline") return null;
+      const box = boxOf(e, font);
+      const by = (...props: string[]) => props.map((prop) => (lists.get(`${e} `)?.has(prop) ? won(`${e} `, e, prop) : null)).find((w) => w && !w.by.site) ?? null;
+      const dent = handed(e, "text-indent");
+      const off = dent ? (measure(dent.text, { font, width: 1280, height: 800, whole: 300 }) ?? 0) : 0;
+      if (off < 0 && -off > box.left + box.text / 2) return dent;
+      if (off > 0 && (sizeIn(e, "width", font) ?? sizeIn(e, "max-width", font) ?? 1e9) + box.left < off) return dent;
+      if (box.high < 0.6 * font) return by("height", "max-height") ?? handed(e, "line-height");
+      return box.wide < font ? by("width", "max-width") : null;
+    };
     /** What it lays down behind the text, on `under`, the background that it has apart from this piece. */
     const ground = (key: string, e: number, now: State, under: Paint): Paint => {
       const has = (prop: string) => (lists.get(key)?.has(prop) || (key.endsWith(" ") && extra.get(e)?.has(prop))) ?? false;
@@ -409,6 +491,7 @@ export function fadedAtTimes<TContext>(
         if (image && !WIDE_WORD.test(image.text)) {
           const list = listed(image.text);
           const [sizes, repeats, places] = ["background-size", "background-repeat", "background-position"].map((prop) => { const w = has(prop) ? won(key, e, prop) : null; return { w, list: w && !WIDE_WORD.test(w.text) ? listed(w.text) : [] }; }) as { w: Won | null; list: string[] }[];
+          let strips = 0;
           for (let i = list.length - 1; i >= 0; i--) {
             const text = list[i]!;
             if (!text || /^none$/i.test(text)) continue;
@@ -426,12 +509,24 @@ export function fadedAtTimes<TContext>(
               continue;
             }
             // Once it is not repeated, it is only as large as it says and only where it stands.
-            const small = !/^(?:(?:auto|cover|[1-9]\d{2,}%)\s*)+$/i.test(size);
+            const box = boxOf(e, now.font);
+            const sizes_ = pieces(size);
+            /** How much of the box it covers, from side to side or from top to bottom. */
+            const covers = (axis: 0 | 1): number => {
+              const repeated = /^repeat-[xy]$/i.test(repeats_) ? (/x$/i.test(repeats_) ? axis === 0 : axis === 1) : !/^no-repeat$/i.test(pieces(repeats_)[axis] ?? pieces(repeats_)[0] ?? "");
+              const text = sizes_[axis] ?? (/^(?:cover|contain)$/i.test(sizes_[0] ?? "") ? sizes_[0]! : "auto");
+              if (repeated || /^(?:auto|cover|contain)$/i.test(text)) return 1;
+              const whole = axis === 0 ? box.wide : box.high;
+              return Math.max(0, Math.min(1, (measure(text, { font: now.font, width: 1280, height: 800, whole }) ?? 0) / whole));
+            };
+            const area = covers(0) * covers(1);
+            const small = area < COVERS;
             const placed = (places!.list.length ? places!.list[i % places!.list.length]! : "0% 0%");
             const off = !/^(?:(?:0|0%|0px|center|top|left|right|bottom|50%|100%)\s*)*$/i.test(placed);
-            if (!/^(?:repeat|round|space)$/i.test(repeats_) && (small || (off && !/^cover$/i.test(size)))) {
+            if (!/^(?:repeat|round|space)(?:\s+(?:repeat|round|space))?$/i.test(repeats_) && (small || (off && !/^cover$/i.test(size)))) {
               mine([sizes!.w, places!.w, repeats!.w].find((w) => w && !w.by.site) ?? null);
-              continue;
+              // Several small ones can cover it together.
+              if (off || (strips += area) < COVERS) continue;
             }
             const c = GRADIENT.test(text) ? gradient(text, now.dark, now.colour.c) : null;
             if (c === null) mine(image, !GRADIENT.test(text));
@@ -453,10 +548,15 @@ export function fadedAtTimes<TContext>(
           const p = pieces(one);
           if (!p.some((t) => /^inset$/i.test(t))) continue;
           const [x = 0, y = 0, blur = 0, spread = 0] = p.filter((t) => /^(?:[-+.\d]|(?:calc|min|max|clamp)\()/i.test(t)).map((t) => measure(t, { font: now.font, width: 1280, height: 800, whole: null }) ?? 0);
-          if (spread + Math.max(Math.abs(x), Math.abs(y)) - blur / 4 < REACHES) continue;
+          // How much of it lies in the middle of the box, between the shadows of its edges. Further out there is more.
+          const box = boxOf(e, now.font);
+          const half = Math.min(box.high, box.wide) / 2;
+          const past = (d: number) => (blur > 0 ? normal(d / (blur / 2)) : d >= 0 ? 1 : 0);
+          const share = Math.max(1 - (past(half - spread) - past(spread - half)), past(spread + Math.abs(y) - box.high + box.up), past(spread + Math.abs(x) - box.wide + box.left));
+          if (share < 0.05) continue;
           const word = p.find((t) => !NOT_A_COLOUR.test(t));
           const c = word ? colourOf(word, now.dark, now.colour.c) : now.colour.c;
-          if (c === null || c.a > 0) { mine(shadows); out = onto(c, out); }
+          if (c === null || c.a > 0) { mine(shadows); out = onto(c && { ...c, a: c.a * Math.min(1, share) }, out); }
         }
       }
       const border = has("border-image") ? won(key, e, "border-image") : null;
@@ -469,6 +569,7 @@ export function fadedAtTimes<TContext>(
       return out;
     };
 
+    let over: Won | null = null;
     for (const e of path) {
       const key = `${e} `;
       const at = variablesAt(key, e, above);
@@ -482,6 +583,12 @@ export function fadedAtTimes<TContext>(
         vars.set(line, variablesAt(line, e, above));
         state = step(line, e, state);
         paint = ground(line, e, state, paint);
+      }
+      const alone = lists.get(key)?.has("display") ? won(key, e, "display") : null;
+      if (alone && /^contents$/i.test(alone.text) && e !== 0) { paint = undefined; if (!alone.by.site) blame.set(e, { by: alone.by, text: alone.text, picture: false }); }
+      if (spot) {
+        over = spilt(e, state.font);
+        if (over && kind === "past its background") { paint = undefined; if (!over.by.site) blame.set(e, { by: over.by, text: over.text, picture: false }); }
       }
       grounds.set(e, paint);
       colourIn.set(e, state.colour.c);
@@ -515,19 +622,54 @@ export function fadedAtTimes<TContext>(
       }
     }
     const spot = path.at(-1)!;
+    /** Whether an outline this far inside a box lies over most of the text in it. */
+    const crosses = (box: Box, deep: number, wide: number): boolean => {
+      const d = Math.min(deep, box.high / 2);
+      const [from, to] = [Math.max(0, box.high / 2 - 8), box.high / 2 + 8];
+      const over = (a: number, b: number) => Math.max(0, Math.min(b, to) - Math.max(a, from));
+      const [top, low] = [[d - wide, d], [box.high - d, box.high - d + wide]] as const;
+      return over(top[0], top[1]) + over(low[0], low[1]) - over(Math.max(top[0], low[0]), Math.min(top[1], low[1])) >= 0.5 * (to - from);
+    };
+    /** A line through the text, as thick as its letters are high. One of an element around it goes on in a piece of its line. */
+    const struck = ((): { by: Declared; text: string } | null => {
+      if (!lined) return null;
+      const own = path.at(-1)!;
+      for (const e of [...path].reverse()) {
+        for (const key of [`${e} `, ...(piece && (piece === "first-line" || e === own) ? [`${e} ${piece}`] : [])]) {
+          const [line, thick, colour] = LINES.map((prop) => (lists.get(key)?.has(prop) || (key.endsWith(" ") && extra.get(e)?.has(prop)) ? won(key, e, prop) : null));
+          if (!line || !/line-through/i.test(line.text) || !thick || (measure(thick.text, { font: state.font, width: 1280, height: 800, whole: state.font }) ?? 0) < LINE_COVERS * state.font) continue;
+          const c = colour && !WIDE_WORD.test(colour.text) && !/^currentcolor$/i.test(colour.text) ? colourOf(colour.text, state.dark, state.colour.c) : null;
+          if (!c || c.a >= 0.5) return { by: thick.by, text: thick.by.value.text ?? "" };
+        }
+        const shown = lists.get(`${e} `)?.has("display") ? won(`${e} `, e, "display") : null;
+        if (/^inline-|^(?:float|absolute)/i.test(shown?.text ?? "") || elements[e]!.tag === "button") break;
+      }
+      return null;
+    })();
+    /** Its background is the colour of its text, whatever that is. */
+    const alike = ((): Won | null => {
+      if (state.fill) return null;
+      for (const e of [...path].reverse()) {
+        if (kind === "past its background" && e === path.at(-1)) continue;
+        if (grounds.get(e) === undefined) continue;
+        const w = won(`${e} `, e, "background-color");
+        return w && /^currentcolor$/i.test(w.text) && colourBy.get(e) === colourBy.get(path.at(-1)!) ? w : null;
+      }
+      return null;
+    })();
     const outlined = ((): { by: Declared; text: string } | null => {
       // Of the elements around a part only those in what the site draws can lie over its text: the part itself is lifted.
       for (const e of path) {
         if (!elements[e]!.byHost || !lists.get(`${e} `)?.has("outline-offset")) continue;
         const [width, style, colour, offset] = OUTLINE.map((prop) => won(`${e} `, e, prop));
         const px = (w: Won | null | undefined, other: number) => (w ? ({ thin: 1, medium: 3, thick: 5 }[w.text.toLowerCase()] ?? measure(w.text, { font: 16, width: 1280, height: 800, whole: null }) ?? other) : other);
-        if (!style || /^(?:none|hidden|initial|unset|revert|inherit)$/i.test(style.text) || px(width, 3) < WIDE_OUTLINE || px(offset, 0) > -REACHES) continue;
+        if (!style || /^(?:none|hidden|initial|unset|revert|inherit)$/i.test(style.text) || px(width, 3) < WIDE_OUTLINE || !crosses(boxOf(e, 16), -px(offset, 0), px(width, 3))) continue;
         const c = colour ? colourOf(/^(?:initial|unset|revert|auto)$/i.test(colour.text) ? "currentcolor" : colour.text, false, colourIn.get(e) ?? null) : BLACK;
         if (!c || c.a >= 0.5) return { by: offset!.by, text: offset!.by.value.text ?? "" };
       }
       return null;
     })();
-    return { looks, inks, grounds, blame, stroke, outlined, stops: () => stops, won: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
+    return { looks, inks, grounds, blame, stroke, outlined, struck, alike, over, stops: () => stops, won: (e: number, prop: string) => won(`${e} `, e, prop), wonBy: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
   };
   type Looked = ReturnType<typeof look>;
 
@@ -576,6 +718,8 @@ export function fadedAtTimes<TContext>(
         else if (width >= STROKE_COVERS && colour && colour.a >= 0.5 && judged(path, l, { prop: "color", value: { numbers: [], words: [], scales: [], text: literal(colour) }, line: by.line })) found = { reason: `${by.prop}: ${text}, in the colour of the background`, line: by.line };
       }
       if (!found && l.outlined) found = { reason: `${says(l.outlined.by, l.outlined.text)}, which draws the outline over the text`, line: l.outlined.by.line };
+      if (!found && l.struck) found = { reason: `${says(l.struck.by, l.struck.text)}, which draws the line over the text`, line: l.struck.by.line };
+      if (!found && l.alike) found = { reason: `${says(l.alike.by, l.alike.text)}: the same colour as the text on it`, line: l.alike.by.line };
       wrong ??= found;
       if (found) gone++;
     }
@@ -605,31 +749,27 @@ export function fadedAtTimes<TContext>(
     return by && ink && (sites || contrast(over(ink, WHITE), WHITE) < SAME) ? { reason: `${says(by.by, by.text)}, with nothing behind the part that is known`, line: by.by.line } : undefined;
   };
 
-  const played = (path: readonly number[], l: Looked, on: (c: Condition) => boolean): Played => {
+  const played = (path: readonly number[], l: Looked, on: (c: Condition) => boolean, frames = css.frames): Played => {
     const out: Played = { stays: [], passes: [] };
     if (moves.size === 0 && !starts) return out;
     const time = (text: string) => pieces(text).reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0);
     for (const e of path) {
-      const texts = PLAYS.map((prop) => l.won(e, prop)?.text ?? "");
-      const words = texts.flatMap((text) => (text ? [...read.pieces(text)] : []));
-      const names = [...new Set(words.map((w) => w.replace(/^["']|["']$/g, "")))].filter((name) => moves.has(name));
-      if (names.length > 0) {
-        const long = texts.reduce((sum, text, i) => sum + (/^animation(?:-duration|-delay)?$/.test(PLAYS[i]!) ? time(text) : 0), 0) > LAST;
-        const goesOn = long || words.some((w) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/i.test(w)) || !/^(?:|auto|initial|unset|revert|inherit)$/i.test(texts.at(-1)!);
-        const stays = words.some((w) => /^(?:forwards|both|infinite)$/i.test(w));
-        for (const name of names) {
-          for (const { last: end, declarations, unsure } of css.frames.get(name)!) {
-            for (const set of unsure ? [declarations, unsure] : [declarations]) {
-              if (![...set.keys()].some(counts)) continue;
-              const one = { e, declarations: set, weight: IMPORTANT - 1 };
-              if (goesOn) out.passes.push(one);
-              if (end && stays) out.stays.push(one);
-            }
-          }
-        }
+      for (const { name, end, stays, goesOn, adrift } of moves.size === 0 || ["animation", "animation-name"].every((prop) => !l.won(e, prop)) ? [] : playsOf((prop) => l.won(e, prop)?.text, read)) {
+        const all = frames.get(name);
+        work.spend(1);
+        if (!all || !moves.has(name)) continue;
+        const moments = (list: readonly KeyFrame[]): Over[][] =>
+          [false, true].filter((recent) => !recent || list.some((f) => f.unsure)).map((recent) => list.map((f) => ({ e, declarations: recent ? (f.unsure ?? f.declarations) : f.declarations, weight: IMPORTANT - 1 }))).filter((one) => one.some(({ declarations }) => [...declarations.keys()].some(counts)));
+        if (goesOn) out.passes.push(...all.flatMap((f) => moments([f])));
+        const by = l.wonBy(e, "animation-name");
+        if (adrift && by && !by.by.site && all.some((f) => moments([f]).length > 0)) out.adrift ??= { by: by.by, text: `the animation ${name}` };
+        if (!stays) continue;
+        const { exact, beside } = framesAt(all, end);
+        if (exact.length === 1) out.stays.push(...(moments(exact[0]!)[0] ?? []));
+        out.passes.push(...exact.slice(exact.length === 1 ? 1 : 0).flatMap(moments), ...(exact.length === 1 ? moments(exact[0]!).slice(1) : []), ...beside.flatMap((f) => moments([f])));
       }
       if (starts && appearing.has(e) && SLIDES.reduce((sum, prop) => sum + time(l.won(e, prop)?.text ?? ""), 0) > LAST) {
-        for (const { declarations, weight, when } of appearing.get(e)!) if (when === true || on(when)) out.passes.push({ e, declarations, weight });
+        for (const { declarations, weight, when } of appearing.get(e)!) if (when === true || on(when)) out.passes.push([{ e, declarations, weight }]);
       }
     }
     return out;
@@ -668,6 +808,9 @@ export function fadedAtTimes<TContext>(
       };
       const spot = path.at(-1)!;
       for (const prop of ["color", "-webkit-text-fill-color", ...STROKE, "font-size"]) visit(spot, prop);
+      if (spilling) for (const prop of SPILLS) visit(spot, prop);
+      if (boxed) for (const prop of [...PADDING, "line-height", "display", "height"]) visit(spot, prop);
+      if (lined) for (const e of path) for (const prop of LINES) visit(e, prop);
       let open = true;
       for (const e of [...path].reverse()) {
         if (moves.size) {
@@ -746,8 +889,8 @@ export function fadedAtTimes<TContext>(
         const site = () => {
           if (before) return before;
           before = seenAt(path, theirs, on, situation, "", []);
-          const { stays, passes } = before.wrong ? { stays: [], passes: [] } : played(path, before.looked, on);
-          for (const overs of [...(stays.length ? [stays] : []), ...passes.map((one) => [...stays, one])]) if (!before.wrong) { const { wrong } = seenAt(path, theirs, on, situation, "", overs); if (wrong) before = { ...before, wrong }; }
+          const { stays, passes } = before.wrong ? { stays: [], passes: [] } : played(path, before.looked, on, css.siteFrames);
+          for (const overs of [...(stays.length ? [stays] : []), ...passes.map((one) => [...stays, ...one])]) if (!before.wrong) { const { wrong } = seenAt(path, theirs, on, situation, "", overs); if (wrong) before = { ...before, wrong }; }
           return before;
         };
         const tryIt = (kind: Kind, overs: readonly Over[]): Looked | null => {
@@ -764,9 +907,11 @@ export function fadedAtTimes<TContext>(
           const l = tryIt(piece, []);
           if (!l) return;
           if (piece) continue;
-          const { stays, passes } = played(path, l, on);
+          if (l.over && !tryIt("past its background", [])) return;
+          const { stays, passes, adrift } = played(path, l, on);
           if (stays.length && !tryIt("", stays)) return;
-          for (const one of passes) if (!tryIt("", [...stays, one])) return;
+          for (const one of passes) if (!tryIt("", [...stays, ...one])) return;
+          if (adrift) unsure ??= { reason: `${adrift.text}, which can stop where none of its frames says what it looks like`, line: adrift.by.line };
         }
       });
     });

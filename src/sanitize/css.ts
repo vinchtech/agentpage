@@ -29,7 +29,7 @@ import { isFontAllowed, type PageSpec } from "../spec/index.js";
 import { isUnsafeScheme, judgeMedia, readAddress } from "./address.js";
 import { all, containerCondition, maybe, mediaCondition, supportsCondition } from "./conditions.js";
 import { COVERING_PROPERTIES } from "./covered.js";
-import { HIDING_PROPERTIES, IMPORTANT, THEME_STATE, type Ask, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
+import { addFrames, HIDING_PROPERTIES, IMPORTANT, newSet, THEME_STATE, type Ask, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
 import { READING_PROPERTIES } from "./legibility.js";
 import { PAINTING_PROPERTIES } from "./moments.js";
 import { SHOWING_PROPERTIES } from "./shown.js";
@@ -1594,16 +1594,21 @@ function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOut
       const name = String(node.name ?? "").toLowerCase();
       if (name === "keyframes") {
         const name = String(listChildren(node.prelude as PlainNode)[0]?.name ?? "");
+        if (at.print) continue;
+        const set = newSet();
         const frames = listChildren(block).map((frame) => {
           const { known, recent } = declarations(listChildren(frame.block as PlainNode | undefined), OUTLINE_PROPERTIES);
           return {
-            last: listChildren(frame.prelude as PlainNode).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
+            // Outside 0% to 100% a browser drops it.
+            at: listChildren(frame.prelude as PlainNode).map((sel) => { const [one] = listChildren(sel); const word = String(one?.name ?? "").toLowerCase(); return word === "from" ? 0 : word === "to" ? 1 : Number.parseFloat(String(one?.value ?? "")) / 100; }).filter((n) => n >= 0 && n <= 1),
+            set,
+            sure: at.when === true && !at.layer,
             declarations: known,
             ...(recent.size ? { unsure: new Map([...known, ...recent]) } : {}),
           };
         });
-        out.keyframes.set(name, new Set(frames.flatMap((f) => [...f.declarations.keys()])));
-        out.frames.set(name, frames);
+        out.keyframes.set(name, new Set([...(out.keyframes.get(name) ?? []), ...frames.flatMap((f) => [...f.declarations.keys()])]));
+        addFrames(out.frames, name, frames);
         continue;
       }
       if (name === "layer") {
@@ -1658,7 +1663,7 @@ export function hostOutline(css: string, isolation: PageSpec["isolation"]): Styl
     if (!next) return [{ ...r, ...known, host: true, specificity: r.specificity * AROUND_ROOT - (head!.tag === "body" ? 0 : 1) }];
     return place({ ...r, ...known, parts: r.parts.slice(1), ...(r.themes ? { themes: r.themes.map((t) => ({ ...t, part: Math.max(-1, t.part - 1) })) } : {}) });
   };
-  return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })), naming: out.naming.map((n) => ({ ...n, origin: "host" as const })) };
+  return { ...out, siteFrames: out.frames, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })), naming: out.naming.map((n) => ({ ...n, origin: "host" as const })) };
 }
 
 /** What a checked `style` attribute sets, for the same checks (`ReadStyle`). */

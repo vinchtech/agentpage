@@ -14,10 +14,10 @@ import { aimsAtPart, endingIn, filtersAway, IMPORTANT_INLINE, INLINE, isImportan
 import { seen, seenFrom, shareLeft, times, transformed, UNMOVED, type Matrix } from "./shapes.js";
 import { selectorStates, SITE } from "./states.js";
 import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor, type Reader, type Scale } from "./values.js";
+import { ANIMATION, framesAt, LAST, playsOf } from "./plays.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 
 const SIDES = ["top", "right", "bottom", "left"] as const;
-const ANIMATION = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline"] as const;
 const boxOf = (name: string) => [name, ...["top", "right", "bottom", "left", "inline", "inline-start", "inline-end", "block", "block-start", "block-end"].map((side) => `${name}-${side}`)];
 
 /** What this check reads. */
@@ -61,8 +61,6 @@ const [LINE_HIGH, IMAGE_HIGH] = [24, 100];
 const FAINT = 0.5;
 /** The same while a visitor points at it. */
 const PALE = 0.2;
-/** The longest an animation may keep a part out of sight, in ms. */
-const LAST = 10_000;
 /** So many variables that use each other one after another are followed. */
 const MOST_LINKS = 500;
 /** The steps that one element takes on one screen, on top of its declarations. */
@@ -86,7 +84,7 @@ interface Sheet {
   passing?: true;
 }
 /** A declaration that did something, or words for what did. */
-type Blame = { prop: string; value: StyleValue; rule: StyleRule | null } | { what: string };
+type Blame = { prop: string; value: StyleValue; rule: StyleRule | null; why?: string } | { what: string; why?: string };
 type Written = Exclude<Blame, { what: string }> & { text: string };
 
 /** Something that cuts off what sticks out of it: the page, or an element with `overflow`. Where a box starts is counted from its top left corner, at least and at most. */
@@ -527,18 +525,10 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
       return [{ ...sheet, declarations: said }];
     });
   };
-  /** What a text about animations or transitions says: which @keyframes it names, how long it takes in ms, and whether it goes on or leaves the element as its last frame has it. */
+  /** How long the times in a text about transitions are together, in ms. */
   const says = {};
-  const played = (text: string) =>
-    read.text(says, text, (t) => {
-      const words = pieces(t);
-      return {
-        names: [...new Set(words.map((word) => word.replace(/^["']|["']$/g, "")))].filter((name) => css.frames.has(name)),
-        time: words.reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0),
-        goesOn: words.some((word) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/i.test(word)),
-        stays: words.some((word) => /^(?:forwards|both|infinite)$/i.test(word)),
-      };
-    }, 15);
+  const timeIn = (text: string): number =>
+    read.text(says, text, (t) => pieces(t).reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0), 15);
   const inside: number[][] = elements.map(() => []);
   /** Per element its place among the ones next to it, from 0. */
   const seats: number[] = [];
@@ -569,7 +559,7 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     }
     return out;
   };
-  return { elements, boxName, sheets, textOf, seats, frames: css.frames, played, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
+  return { elements, boxName, sheets, textOf, seats, frames: css.frames, siteFrames: css.siteFrames ?? new Map<string, never>(), timeIn, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
 }
 type Page = ReturnType<typeof page>;
 
@@ -785,24 +775,26 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     let gone = around.gone;
     const lost = (why: Blame | null) => { if (!gone || (why && faint(gone) && !faint(why))) gone = why ?? { what: "its styles" }; };
 
+    let halfway: Blame | null = null;
     // Animations: a part may come in out of nowhere, but not go away again or take long.
     if (!still && !around.gone) {
-      const moving = ANIMATION.map((prop) => p.played(get(prop) ?? ""));
-      const time = (...props: string[]) => props.reduce((sum, prop) => sum + p.played(get(prop) ?? "").time, 0);
-      const goesOn = moving.some((said) => said.goesOn) || !/^(?:|auto)$/.test(word("animation-timeline"));
+      const time = (...props: string[]) => props.reduce((sum, prop) => sum + p.timeIn(get(prop) ?? ""), 0);
       const moment = (declarations: ReadonlyMap<string, StyleValue>, weight = 0): Sheet => ({ n: -1, rule: null, declarations, when: true, weight, ...(isImportant(weight) ? {} : { passing: true as const }) });
       const at = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) => inside(around, e, [...on, moment(declarations, weight)], s, screen, room, true);
       const hides = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) =>
         ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations, weight)) !== null;
-      const names = [...new Set(moving.flatMap((said) => said.names))];
-      budget.spend(names.length);
-      const long = names.length > 0 && time("animation", "animation-duration", "animation-delay") > LAST;
-      const stays = names.length > 0 && moving.some((said) => said.stays);
-      for (const name of names) {
-        const frames = p.frames.get(name)!;
+      for (const { name, end, stays, goesOn, adrift } of get("animation") === undefined && get("animation-name") === undefined ? [] : playsOf(get, read)) {
+        const frames = p.frames.get(name);
+        budget.spend(1);
+        if (!frames) continue;
+        const { exact, beside } = stays ? framesAt(frames, end) : { exact: [], beside: [] };
+        const left = new Set([...exact.flat(), ...beside]);
         const hiding = frames.filter((f) => hides(f.declarations) || (f.unsure && hides(f.unsure)));
-        if (hiding.length && (goesOn || long || hiding.some((f) => f.last))) lost({ what: `the animation ${name}` });
-        else if (!long && stays) for (const f of frames) if (f.last) put(moment(f.declarations));
+        if (hiding.length && (goesOn || hiding.some((f) => left.has(f)))) lost({ what: `the animation ${name}` });
+        else {
+          if (!goesOn && exact.length === 1) for (const f of exact[0]!) put(moment(f.declarations));
+          if (adrift && frames.some((f) => [...f.declarations.keys()].some((prop) => SHOWING_PROPERTIES.has(prop)))) halfway = { what: `the animation ${name}`, why: "which can stop where none of its frames says what it looks like" };
+        }
       }
       if (time("transition", "transition-duration", "transition-delay") > LAST && p.sheets(e).starts.some((s) => hides(s.declarations, s.weight))) lost({ what: "a slow transition from @starting-style" });
     }
@@ -988,7 +980,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       return cuts.map((cut) => ({ ...cut, left: [cut.left[0] + x0, cut.left[1] + x1], top: [cut.top[0] + y0, cut.top[1] + y1] }));
     };
     let edge = from(base, x, y);
-    let unsure = around.unsure;
+    let unsure: Blame | null = around.unsure ?? halfway;
     // The page is as high as what is in its flow, and cuts off the rest.
     if (room && !around.adrift) {
       const low = out ? 0 : get("height") !== undefined || get("max-height") !== undefined || word("container-type") === "size" ? height : null;
@@ -1201,7 +1193,7 @@ export function findUnseen<TContext>(
   }
   const both = framer(p, () => true);
   // A site may fade its own button while it does not work. That excuses as much from the page, and no more.
-  const site = framer(p, (s, el) => (s.rule ? s.rule.origin === "host" : el.byHost === true), 0.05);
+  const site = framer({ ...p, frames: p.siteFrames }, (s, el) => (s.rule ? s.rule.origin === "host" : el.byHost === true), 0.05);
 
   /** What becomes of a part in one situation: null when it can be seen and used, undefined when the site hides it by itself. */
   interface Fate { s: Situation; lost: { code: "protected-slot-hidden" | "protected-slot-disabled"; by: Blame } | null | undefined }
@@ -1498,7 +1490,7 @@ export function findUnseen<TContext>(
     const part = findings.length === before ? [...places.values()].flat().find((e) => doubts.has(both.alike(e)) || doubts.has(e)) : undefined;
     const by = part === undefined ? undefined : (doubts.get(part) ?? doubts.get(both.alike(part))!);
     const up = part !== undefined && (raised.has(part) || raised.has(both.alike(part)));
-    if (by) findings.push({ code: "protected-slot-unsure", slot, reason: `${told(by)}, which ${up ? "moves it up further than what comes before it may be high" : "leaves the page only as high as what else is in it"}`, line: elements[part!]!.line, column: elements[part!]!.column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
+    if (by) findings.push({ code: "protected-slot-unsure", slot, reason: `${told(by)}, ${by.why ?? `which ${up ? "moves it up further than what comes before it may be high" : "leaves the page only as high as what else is in it"}`}`, line: elements[part!]!.line, column: elements[part!]!.column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
   }
   return findings;
 }

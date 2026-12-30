@@ -162,7 +162,12 @@ export interface StyleRule {
 
 /** One step of an animation. */
 export interface KeyFrame {
-  last: boolean;
+  /** Where in the animation, from 0 to 1. */
+  at: readonly number[];
+  /** Those of one @keyframes have the same number. Several with one name count while it is not sure which of them wins. */
+  set: number;
+  /** Whether it always replaces an earlier one with its name: it is in no condition and in no layer. */
+  sure: boolean;
   declarations: Map<string, StyleValue>;
   /** The same with the values that some browsers drop, or that are too long to tell. Left out when there are none. */
   unsure?: Map<string, StyleValue>;
@@ -172,8 +177,10 @@ export interface StyleOutline {
   rules: StyleRule[];
   /** Per @keyframes name: the properties it sets. */
   keyframes: Map<string, Set<string>>;
-  /** Per @keyframes name: what each frame sets, and whether it is the last one. */
+  /** Per @keyframes name: what each frame sets, and where it stands. */
   frames: Map<string, KeyFrame[]>;
+  /** The same of the site alone: an animation of its own can have the name that the page gives to another one. */
+  siteFrames?: Map<string, KeyFrame[]>;
   /** Every @layer in the order it was first named. */
   layers: string[];
   /** Each time that one is named, in order, with when that counts. */
@@ -191,6 +198,20 @@ export type ReadStyle = (style: string, recent?: boolean, important?: boolean) =
 /** What a style attribute sets, the strongest last. */
 export const inlineLayers = (style: string, inline: ReadStyle): readonly (readonly [ReadonlyMap<string, StyleValue>, number])[] =>
   ([[inline(style), INLINE], [inline(style, false, true), IMPORTANT_INLINE]] as const).filter(([set]) => set.size > 0);
+
+const framesOf = (sheets: readonly Pick<StyleOutline, "frames">[]): Map<string, KeyFrame[]> => {
+  const out = new Map<string, KeyFrame[]>();
+  for (const { frames } of sheets) for (const [name, list] of frames) addFrames(out, name, list);
+  return out;
+};
+let sets = 0;
+export const newSet = (): number => ++sets;
+/** Puts the frames of one more @keyframes with the ones before it. */
+export function addFrames(to: Map<string, KeyFrame[]>, name: string, frames: readonly KeyFrame[]): void {
+  const before = to.get(name) ?? [];
+  // In a layer it can also lose from one that stands before it.
+  to.set(name, frames.length > 0 && frames.every((f) => f.sure) && before.every((f) => f.sure) ? [...frames] : [...before, ...frames]);
+}
 
 /** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
 export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline {
@@ -210,7 +231,8 @@ export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline 
   return {
     rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => (r.host ? r : { ...r, specificity: r.specificity + step(r, r.layer === undefined ? layers.length : rank.get(own(i, r.layer))!) })))),
     keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
-    frames: new Map(sheets.flatMap((s) => [...s.frames])),
+    frames: framesOf(sheets),
+    siteFrames: framesOf(sheets.flatMap((s) => (s.siteFrames ? [{ frames: s.siteFrames }] : []))),
     layers,
     naming: sheets.flatMap((s, i) => s.naming.map((n) => ({ ...n, path: own(i, n.path) }))),
   };

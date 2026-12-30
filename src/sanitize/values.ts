@@ -165,6 +165,7 @@ const GRAMMAR: Record<string, string> = {
   "animation-direction": "<animation-way>#",
   "animation-iteration-count": "<animation-count>#",
   "animation-fill-mode": "<animation-fill>#",
+  "animation-timing-function": "<easing>#",
   "animation-play-state": "[ running | paused ]#",
 };
 const properties = Object.fromEntries(Object.entries(GRAMMAR).flatMap(([names, syntax]) => names.split(" ").map((name) => [name, syntax])));
@@ -188,7 +189,7 @@ const LENGTHS = /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:ma
 const LONGER = new Map([
   ..."filter backdrop-filter -webkit-backdrop-filter transform font grid grid-template grid-template-rows grid-template-columns grid-auto-rows".split(" ").map((prop) => [prop, LONG_ONES] as const),
   ...["background", "background-image"].map((prop) => [prop, PICTURES] as const),
-  ..."clip-path mask mask-image -webkit-mask -webkit-mask-image animation animation-name animation-duration animation-delay animation-direction animation-iteration-count animation-fill-mode animation-play-state animation-timeline transition transition-duration transition-delay".split(" ").map((prop) => [prop, DRAWINGS] as const),
+  ..."clip-path mask mask-image -webkit-mask -webkit-mask-image animation animation-name animation-duration animation-delay animation-direction animation-iteration-count animation-fill-mode animation-play-state animation-timeline animation-timing-function transition transition-duration transition-delay".split(" ").map((prop) => [prop, DRAWINGS] as const),
   ...["box-shadow", "text-shadow"].map((prop) => [prop, Number.POSITIVE_INFINITY] as const),
 ]);
 export const longestFor = (property: string): number => (property.startsWith("--") ? DRAWINGS : (LONGER.get(property) ?? (LENGTHS.test(property) ? LONG_ONES : USUAL)));
