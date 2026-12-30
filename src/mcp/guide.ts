@@ -3,7 +3,8 @@
 // what the guide documents is exactly what preview/publish accept: slots, links, behaviours, media, fonts,
 // icons, limits and the surgical edits workflow. Hosts add their own content rules, notes and examples.
 import { z } from "zod";
-import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES, type BehaviourBundle, type BehaviourDefinition } from "../behaviours/manifest.js";
+import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES, type BehaviourBundle, type BehaviourDefinition, type BehaviourName } from "../behaviours/manifest.js";
+import { BUILT_IN_OPTIONS } from "../behaviours/options.js";
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { CSS_RULES } from "../sanitize/css.js";
 import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, MAX_LABEL, SVG_ATTRS } from "../sanitize/html.js";
@@ -278,7 +279,7 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
     for (const def of Object.values(BEHAVIOUR_CATALOG) as BehaviourDefinition[]) {
       if (def.bundle !== bundle || !spec.enabledBehaviours.has(def.name)) continue;
       // With code of its own, the site says itself which options there are.
-      list.push(behaviourEntry(spec, spec.customBehaviours.has(def.name) ? { ...def, options: undefined } : def));
+      list.push(behaviourEntry(spec, spec.customBehaviours.has(def.name) ? def : { ...def, ...BUILT_IN_OPTIONS[def.name as BehaviourName] }));
     }
     if (list.length > 0) bundles[bundle] = list;
   }

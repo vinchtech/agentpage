@@ -17,10 +17,9 @@ import {
   suggestBehaviour,
   type BehaviourValueKind,
   type PageBundle,
-  suggestOption,
-  unknownOptions,
   type BehaviourContract,
 } from "../behaviours/manifest.js";
+import { suggestOption, unknownOptions } from "../behaviours/options.js";
 import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { checkScene } from "../scene/check.js";

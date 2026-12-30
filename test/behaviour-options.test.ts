@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BEHAVIOUR_CATALOG, BEHAVIOUR_NAMES, type BehaviourDefinition } from "../src/behaviours/manifest.js";
+import { BEHAVIOUR_NAMES } from "../src/behaviours/manifest.js";
+import { BUILT_IN_OPTIONS } from "../src/behaviours/options.js";
 import { nlFormatter } from "../src/i18n/nl.js";
 import { buildDesignGuide, designGuideToMarkdown } from "../src/mcp/guide.js";
 import { sanitizeHtml } from "../src/sanitize/html.js";
@@ -81,7 +82,7 @@ describe("the options of a behaviour", () => {
   it("are the ones that the browser code reads", () => {
     const code = ["core", "media", "motion", "showcase"].map((b) => readFileSync(new URL(`../src/behaviours/bundles/${b}.ts`, import.meta.url), "utf8")).join("\n");
     for (const name of BEHAVIOUR_NAMES) {
-      const { options } = BEHAVIOUR_CATALOG[name] as BehaviourDefinition;
+      const { options } = BUILT_IN_OPTIONS[name];
       const camel = name === "switch" ? "switchBehaviour" : name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
       const body = code.split(`export const ${camel}: BehaviourFn`)[1]!.split(/\nexport const /)[0]!;
       const read = new Set([...body.matchAll(/opts\.(get|has)\("([a-z-]+)"\)/g)].map((m) => (m[1] === "get" ? `${m[2]}:` : m[2]!)));

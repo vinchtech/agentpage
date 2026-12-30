@@ -9,8 +9,10 @@ import {
   type BehaviourBundle,
   type BehaviourContract,
   type BehaviourDefinition,
+  type BehaviourName,
   type BehaviourValueKind,
 } from "../behaviours/manifest.js";
+import { BUILT_IN_OPTIONS, type BehaviourOptions } from "../behaviours/options.js";
 
 export type IsolationMode = "shadow-dom" | "scoped-css";
 
@@ -403,8 +405,8 @@ export function slotNeedsItem<TContext>(slot: SlotDef<TContext>, ctx: TContext):
 const CATALOG: Readonly<Record<string, BehaviourDefinition | undefined>> = BEHAVIOUR_CATALOG;
 
 /** What a behaviour holds and replaces, whether it is built in or the site's own. */
-export function behaviourContract(spec: { customBehaviours: ReadonlyMap<string, CustomBehaviourDef> }, name: string): BehaviourContract {
-  return spec.customBehaviours.get(name) ?? CATALOG[name] ?? {};
+export function behaviourContract(spec: { customBehaviours: ReadonlyMap<string, CustomBehaviourDef> }, name: string): BehaviourContract & BehaviourOptions {
+  return spec.customBehaviours.get(name) ?? { ...CATALOG[name], ...(Object.hasOwn(BUILT_IN_OPTIONS, name) ? BUILT_IN_OPTIONS[name as BehaviourName] : {}) };
 }
 
 /** Whether the site takes files of this kind at all. */
