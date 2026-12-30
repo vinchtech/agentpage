@@ -788,6 +788,9 @@ export function fadedAtTimes<TContext>(
     // The blue that a browser gives links is no colour that anybody picked for this background.
     const back = l.state.colour.browser && !l.state.fill && ink && now.c && contrast(ink, now.c) < FAINT_LINK ? l.taken(spot, "color") : null;
     if (back) return { reason: `${says(back.by, back.text)}, which gives it the browser's own colour, hard to read on what is behind it`, line: back.by.line };
+    // It takes its colour from around the page, and what it lies on is known.
+    const handed = !ink && !l.state.colour.browser && !at && now.c && own.c && elements[now.at]!.byHost !== undefined ? l.taken(spot, "color") : null;
+    if (handed) return { reason: `${says(handed.by, handed.text)}, which is a colour from outside the page`, line: handed.by.line };
     if (now.c) return undefined;
     const sites = !at || at.by.site;
     if (now.at >= 0) {

@@ -1009,7 +1009,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     let x: [number, number];
     let y: [number, number];
     if (out) {
-      x = left ? [left[0] + ml, left[1] + ml] : right ? [roomX - right[1] - mr - width, roomX - right[0] - mr - least] : [0, spare];
+      x = left ? [left[0] + ml, left[1] + ml] : right ? [roomX - right[1] - mr - width, roomX - right[0] - mr - least] : [ml, ml + (around.layout === "" && /^(?:|block|flow-root|flex|grid|table)$/.test(display) && BLOCKS.has(el.tag) ? 0 : spare)];
       const low = Math.min(height ?? HIGH, HIGH);
       const under = (h: number) => h - length("bottom", h)! - mb;
       y = top ? [top[0] + mt, top[1] + mt] : bottom ? [Number.NEGATIVE_INFINITY, (roomY === null ? Math.max(under(100), under(3_000)) : under(roomY)) - low] : [0, Number.POSITIVE_INFINITY];
@@ -1018,16 +1018,18 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const by = left ? left : right ? [-right[1], -right[0]] : [0, 0];
       x = [from * (autoLeft && ends > 0 ? 0 : 1) + by[0]! + dent + ends, from + by[1]! + dent + (loose ? Math.max(ends, start ?? spare) : 0)];
       // At the right end its margin there pushes it back, and a negative one pushes it on.
-      if (around.ended) x = [Math.min(x[0]!, x[1]! - mr - pr), x[1]! - Math.max(0, mr) - pr];
+      if (around.ended) x = [Math.min(x[0]!, x[1]! - mr - pr), x[1]! - Math.max(0, mr) - pr - (get("width") === undefined ? 0 : Math.max(0, width - WIDE))];
       if (atEnd) {
-        const last = across - mr - (get("width") === undefined ? WIDE + pl + pr : least);
-        x = [Math.min(last, alone(e) ? Math.max(ends, ml) - Math.min(0, mr) : ml) + by[0]!, last + by[1]!];
+        // A container that asks for its own width is as narrow as can be when that depends on what is in it.
+        const empty = get("width") === undefined && /inline-size|^size/.test(word("container-type"));
+        const last = across - mr - (get("width") !== undefined ? width : empty ? pl + pr : WIDE + pl + pr);
+        x = [Math.min(last, alone(e) && empty ? last : alone(e) ? Math.max(ends, ml) - Math.min(0, mr) : ml) + by[0]!, last + by[1]!];
       }
       const down = top ? top : bottom ? [-bottom[1], -bottom[0]] : [0, 0];
       const room = around.layout === "" && !around.upright ? 0 : around.height === null ? Number.POSITIVE_INFINITY : Math.max(0, around.height - HIGH);
       y = [mt + down[0]! + sunk, first ? mt + down[1]! + sunk + room : Number.POSITIVE_INFINITY];
     }
-    let lower = out ? 0 : Math.max(0, (top ? top[0] : bottom ? -bottom[1] : 0));
+    let lower = out ? 0 : Math.max(0, -mb) + Math.max(0, (top ? top[0] : bottom ? -bottom[1] : 0));
     let size = around.size;
     let turned: Matrix | null = null;
     const turning = by(...MOVING);
@@ -1130,7 +1132,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       ...inner, box: { width, height },
       asked: /size/.test(contains) ? { width: answer("width", inner.width), height: contains === "size" ? answer("height", inner.height ?? around.asked.height) : around.asked.height } : around.asked,
       cuts, edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
-      down: { n: fromTop ? Math.max(0, top![0] + mt) : (out ? 0 : around.down.n) + lower, short: roomless ?? (get("height") === undefined && !out ? around.down.short : null), whole: fromTop || (!out && around.down.whole), by: fromTop ? by("top") : lower >= SOME_HEIGHT ? (shift ?? by("top", "bottom")) : out ? null : around.down.by, tail: around.down.tail + (e === 0 ? 0 : Math.max(0, mb)) + (roomless ? 0 : pb + Math.max(length("min-height", 800) ?? 0, get("height") === undefined ? 0 : (height ?? 0))) },
+      down: { n: fromTop ? Math.max(0, top![0] + mt) : (out ? 0 : around.down.n) + lower, short: roomless ?? (get("height") === undefined && !out ? around.down.short : null), whole: fromTop || (!out && around.down.whole), by: fromTop ? by("top") : !out && -mb >= Math.max(SOME_HEIGHT, lower / 2) ? by("margin-bottom") : lower >= SOME_HEIGHT ? (shift ?? by("top", "bottom")) : out ? null : around.down.by, tail: around.down.tail + (e === 0 ? 0 : Math.max(0, mb)) + (roomless ? 0 : pb + Math.max(length("min-height", 800) ?? 0, get("height") === undefined ? 0 : (height ?? 0))) },
       page: e === 0, adrift: around.adrift || out, unsure,
     };
     frame.holder = holds ? frame : (around.holder ?? around);
@@ -1375,7 +1377,7 @@ export function findUnseen<TContext>(
         else if (HIGH + Math.min(0, Number.isFinite(up) ? up : 0) - (pullOf(part)?.n ?? 0) + heightBefore(part) <= SOME_HEIGHT && pullOf(part)) { doubts.set(part, pullOf(part)!.blame); raised.add(part); }
         // And lower than the last of what is in the page it is cut off, because this does not make the page higher.
         else if (drawn.down.short && !own.down.short && heightAfter(part) + drawn.down.tail - own.down.tail <= LINE_HIGH + SOME_HEIGHT) doubts.set(part, drawn.down.short);
-        else if (drawn.down.by && drawn.down.n > own.down.n + (drawn.down.whole ? 2 * heightBefore(part) : HIGH - SOME_HEIGHT) + (drawn.down.whole ? 2 : 1) * heightAfter(part) + drawn.down.tail) doubts.set(part, { ...drawn.down.by, why: drawn.down.whole ? "which puts it lower than the page may be high" : "which moves it down further than what comes after it may be high" });
+        else if (drawn.down.by && drawn.down.n > own.down.n + (drawn.down.whole ? 2 * heightBefore(part) : HIGH - SOME_HEIGHT) + (drawn.down.whole ? 2 : 1) * heightAfter(part) + drawn.down.tail) doubts.set(part, { ...drawn.down.by, why: "prop" in drawn.down.by && drawn.down.by.prop.startsWith("margin") ? "which pulls the end of the page up over it" : drawn.down.whole ? "which puts it lower than the page may be high" : "which moves it down further than what comes after it may be high" });
       }
     }
     return (elements[part]!.part?.control ?? true) && drawn.dead && !own.dead ? { code: "protected-slot-disabled", by: drawn.dead } : null;
