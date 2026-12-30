@@ -22,7 +22,7 @@ export interface Result {
   example?: boolean;
 }
 
-/** How many pages of a list are opened. The rest is checked when the site is in the directory. */
+/** How many pages of a list are opened. */
 export const SAMPLE = 20;
 const WELL_KNOWN = "/.well-known/agent-pages.json";
 
@@ -78,7 +78,7 @@ export async function checkSite(get: Get, host: string): Promise<Result> {
   else if (signIn(report)) findings.push(fix("H22", "Visitors must sign in to report a page", `${manifest.report} shows a sign-in form. Someone without an account must be able to report a page too.`));
   else findings.push(ok("H22", "Visitors can report a page", "The report address works."));
 
-  if (list === undefined) findings.push(note("7.4", "You have no list of pages", "That’s allowed. Without it, we can’t look at your pages, and they can’t be in the directory. Add “pages” to your file once people can say yes to being listed."));
+  if (list === undefined) findings.push(note("7.4", "You have no list of pages", "That’s allowed. Without it, we can’t look at your pages. Add “pages” to your file once people can say yes to being listed."));
   else if (list === null) findings.push(fix("7.4", "Your list of pages can’t be read", `${manifest.pages} has to be an XML sitemap.`));
   else {
     result.listed = list.urls.length;
@@ -137,8 +137,8 @@ export async function checkPage(get: Get, address: URL): Promise<Result> {
   return result;
 }
 
-/** A site can be in the directory when nothing has to be fixed and it has a list with pages. */
-export const canJoin = (r: Result): boolean => r.kind === "site" && !!r.listed && !r.findings.some((f) => f.kind === "fix");
+/** A site can be in the directory when nothing has to be fixed. */
+export const canJoin = (r: Result): boolean => r.kind === "site" && !!r.manifest && !r.findings.some((f) => f.kind === "fix");
 
 const EXAMPLE_FILE = ok("7.3", "Your file is in place", "Found at /.well-known/agent-pages.json, for version 0.1.");
 const EXAMPLE_GUIDE = ok("H1", "Your guide can be read", "It opens without signing in.");

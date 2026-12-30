@@ -29,7 +29,7 @@ A program that checks code can’t see a scam. So a site that follows the standa
 
 ## When a page is wrong
 
-Every site that follows the standard has a way to report a page. Use that first: only the site can take the page down. In [the directory](/directory), each page links to the report address of its site.
+Every site that follows the standard has a way to report a page. Use that first: only the site can take the page down.
 
 You don’t need an account to report, and [the site has to decide about every report](/standard/running#when-something-is-wrong). It takes down only the page, not the shop or listing behind it. The owner hears which rule it broke and can object, and the same page can’t come back as it was.
 

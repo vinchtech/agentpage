@@ -32,17 +32,16 @@ We fetch the site’s public pages and show you the result. We don’t keep the 
 
 After somebody adds a site, we keep:
 
-- its address and name, and the addresses in its `agent-pages.json`
-- the address and title of each page on its list, and what the page says about who wrote the words
-- a picture of each page
-- when we first and last saw them
+- its address and name, and one line about it
+- a picture of its front page
+- when we last looked at it
 
-These pages were put on a public list by the site, after their owners said yes, or they are on one of our own sites. When a page leaves that list, it leaves the directory the next time we look, usually within a day. We then delete its picture too.
+We list the site, never the pages of the people on it. When its `agent-pages.json` is gone for three days, the site leaves the directory and we delete the picture.
 
-## Is your page here and you don’t want that?
+## Is your site here and you don’t want that?
 
-Ask the site it’s on to take it off its list. That also keeps it out of other directories. If that doesn’t work, [tell us on GitHub](https://github.com/vinchtech/agentpage/issues) which page it is. What you write there is public.
+Take `agent-pages.json` off your site, or [tell us on GitHub](https://github.com/vinchtech/agentpage/issues). What you write there is public.
 
 ## Other sites
 
-Links to GitHub, npm, sponsors and listed pages go to sites with their own rules.
+Links to GitHub, npm, sponsors and listed sites go to sites with their own rules.
