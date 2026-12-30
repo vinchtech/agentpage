@@ -27,4 +27,4 @@ The limits we know of are in the [report of pagebyagent](/standard/0.1/pagebyage
 
 ## A page that is wrong, but safe
 
-Lies, scams and stolen pictures are for the site that published the page. Every site that follows the standard has a place to report them. For a page in [the directory](/directory), the link is on its page there.
+Lies, scams and stolen pictures are for the site that published the page. Every site that follows the standard has a place to report them.

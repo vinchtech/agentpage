@@ -1,5 +1,5 @@
 # Marks and lists
-<!-- The tag, the label and the file that tell others a page was designed by an agent, and how to get your pages in the directory. -->
+<!-- The tag, the label and the file that tell others a page was designed by an agent, and how to get your site in the directory. -->
 
 Others can only tell that a page is an agent page when you say so. That takes one tag, one file, and one list if people want to be found.
 
@@ -58,4 +58,4 @@ const file = buildAgentPagesManifest({
 
 ## Get in the directory
 
-[Check your site](/check). When nothing has to be fixed and there is a list, you can add your site there.
+[Check your site](/check). When nothing has to be fixed, you can add your site. The directory lists websites, so your site gets one card and its pages stay on your site.

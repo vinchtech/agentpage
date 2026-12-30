@@ -55,6 +55,6 @@ export const added = (host: string, status: string): string => {
     tab: "Directory",
     hidden: true,
     body: html`${head({ title: name, size: "page" })}
-<div class="sheet"><p>${status === "waiting" ? `${host} passed the check. A person looks at every new site before its pages show, because the pictures here are seen by everyone. After that, the pages on its list appear by themselves.` : status === "listed" ? `${host} is already in the directory. New pages on its list appear by themselves, usually within a day.` : `We looked at ${host} and decided not to list it. Think that’s wrong? Tell us on GitHub.`}</p><div class="buttons">${button("/directory", "Open the directory", true)}${status === "refused" && button(`${REPO}/issues`, "Open an issue")}</div></div>`,
+<div class="sheet"><p>${status === "waiting" ? `${host} passed the check. A person looks at every new site before it shows, because everyone sees its picture here.` : status === "listed" ? `${host} is already in the directory.` : `We looked at ${host} and decided not to list it. Think that’s wrong? Tell us on GitHub.`}</p><div class="buttons">${button("/directory", "Open the directory", true)}${status === "refused" && button(`${REPO}/issues`, "Open an issue")}</div></div>`,
   });
 };

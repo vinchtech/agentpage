@@ -75,11 +75,11 @@ describe("a site", () => {
     const { findings } = await checkSite(from(web), "shops.dev");
     expect(findings.map((f) => f.title)).toContain("Your list is empty");
   });
-  test("without a list can't join, and has nothing to fix", async () => {
+  test("without a list has nothing to fix, and can join", async () => {
     const { pages: _, ...rest } = manifest;
     const result = await checkSite(from({ ...good(), [FILE]: JSON.stringify(rest) }), "shops.dev");
     expect(result.findings.some((f) => f.kind === "fix")).toBe(false);
-    expect(canJoin(result)).toBe(false);
+    expect(canJoin(result)).toBe(true);
   });
 });
 

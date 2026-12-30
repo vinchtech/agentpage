@@ -3,17 +3,16 @@
 
 import { toBlog } from "./blog.ts";
 import { canJoin, checkPage, checkSite, EXAMPLES, type Result } from "./check.ts";
-import { add, findListed, list, one, refresh, site } from "./directory.ts";
+import { add, findListed, list, refresh, statusOf } from "./directory.ts";
 import { get, isOwn, readAddress, type Get } from "./fetch.ts";
 import films from "./generated/films.json";
 import entries from "./generated/search.json";
 import { HEADERS } from "./headers.ts";
 import { added, checkForm, checkResult, checkText } from "./pages/check.ts";
-import { directoryPage, listedPage, sitePage } from "./pages/directory.ts";
+import { directoryPage } from "./pages/directory.ts";
 import { find, notFound, searchPage } from "./pages/search.ts";
 import { picture } from "./picture.ts";
 import { ranged } from "./range.ts";
-import { isWords } from "./read.ts";
 import { SITE } from "./menu.ts";
 import { sponsors, withSponsors, type Later } from "./sponsors.ts";
 
@@ -89,22 +88,20 @@ export async function handle(request: Request, env: Env, open: Get = get, later?
     if (!address || address.hostname !== name) return missing();
     if (!(await allowed())) return busy(name);
     const result = await checkSite(open, name);
-    return show(result, canJoin(result) ? (await site(env.DB, name))?.status : undefined);
+    return show(result, canJoin(result) ? await statusOf(env.DB, name) : undefined);
   }
 
   if (path === "/directory") {
-    const words = url.searchParams.get("words");
-    const chosen = isWords(words) ? words : undefined;
     const page = pageOf(url);
-    const { pages, more } = await list(env.DB, { words: chosen, page });
-    return answer(directoryPage(pages, { words: chosen, page, more }), 200, "text/html", cached);
+    const { sites, more } = await list(env.DB, { page });
+    return answer(directoryPage(sites, page, more), 200, "text/html", cached);
   }
   if (path === "/directory.json") {
     const page = pageOf(url);
-    const { pages, more } = await list(env.DB, { page, limit: 500 });
+    const { sites, more } = await list(env.DB, { page, limit: 500 });
     const data = {
-      about: "Agent pages whose owners asked to be listed, and those of our own sites (ours). A mark is a claim by the site, and no sign of trust.",
-      pages: pages.map((p) => ({ url: p.url, title: p.title, site: { host: p.host, name: p.site, report: p.report, ours: p.ours === 1 }, words: p.words, standard: p.version, first_seen: p.first_seen, last_seen: p.last_seen, here: `${SITE}/directory/${p.slug}` })),
+      about: "Websites with agent pages. One entry is one website. Being here is no sign of trust.",
+      sites: sites.map((s) => ({ name: s.name, url: `https://${s.host}/`, about: s.about, ours: s.ours === 1 })),
       ...(more ? { next: `${SITE}/directory.json?page=${page + 1}` } : {}),
     };
     return answer(JSON.stringify(data, null, 1), 200, "application/json", { ...cached, "access-control-allow-origin": "*" });
@@ -114,20 +111,9 @@ export async function handle(request: Request, env: Env, open: Get = get, later?
     const found = /^[a-z0-9-]+\.jpg$/.test(file) ? await env.PICTURES.get(file) : null;
     return found ? new Response(found.body, { headers: { ...HEADERS, "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } }) : missing();
   }
-  if (path.startsWith("/directory/sites/")) {
-    const found = await site(env.DB, path.slice("/directory/sites/".length).toLowerCase());
-    const page = pageOf(url);
-    const { pages, more } = found?.status === "listed" ? await list(env.DB, { host: found.host, page }) : { pages: [], more: false };
-    return found && pages.length ? answer(sitePage(found, pages, page, more), 200, "text/html", cached) : missing();
-  }
-  if (path.startsWith("/directory/")) {
-    const found = await one(env.DB, path.slice("/directory/".length));
-    return found ? answer(listedPage(found, (await list(env.DB, { host: found.host, limit: 4, except: found.slug })).pages), 200, "text/html", cached) : missing();
-  }
-
   if (path === "/search") {
     const query = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
-    return answer(searchPage(query, find(entries, query), query.length > 1 ? (await findListed(env.DB, query)).map((p) => ({ title: p.title, path: `/directory/${p.slug}`, site: p.host })) : []));
+    return answer(searchPage(query, find(entries, query), query.length > 1 ? (await findListed(env.DB, query)).map((s) => ({ title: s.name, href: `https://${s.host}/`, about: s.about || s.host })) : []));
   }
   if (path === "/standard") return go("/standard/0.1", 302);
   // Someone who writes h16 means H16.

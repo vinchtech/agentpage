@@ -47,6 +47,6 @@ Some sites make a page about a place or product before its owner comes along. By
 
 Didn’t get a link? The page has to have a way to say that it’s yours, or that it has to go.
 
-## In the directory
+## Where you can have one
 
-Your page is only listed in [the directory](/directory) when you say yes to that too.
+[The directory](/directory) has websites where your agent can design a page. It lists the sites, never your page. Other directories may list your page, and only when you say yes to that too.

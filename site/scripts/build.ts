@@ -288,7 +288,7 @@ read("/standard/running", "Standard", "Running a site with agent pages", "Which 
 
 // ---------- For machines
 
-for (const [path, where, description] of [["/directory", "Directory", "Agent pages whose owners asked to be listed."], ["/check", "Check", "Fill in an address and see what a site still has to do for the standard."]] as const)
+for (const [path, where, description] of [["/directory", "Directory", "Websites where your agent can design your page."], ["/check", "Check", "Fill in an address and see what a site still has to do for the standard."]] as const)
   entries.push({ path, title: where === "Check" ? "Check a site or page" : "Directory", where, description, text: "" });
 
 const listOf = (tab: Tab) => entries.filter((e) => e.where === tab && !/\/([A-Z]\d+|7\.\d)$/.test(e.path)).map((e) => `- [${e.title}](${SITE}${e.path}${/^\/(directory|check|examples|films)$/.test(e.path) ? "" : ".md"}): ${e.description}`).join("\n");
@@ -318,7 +318,7 @@ ${listOf("Build")}
 
 ## Directory and check
 
-- [The directory as data](${SITE}/directory.json): every listed page, with its site and who wrote the words
+- [The directory as data](${SITE}/directory.json): every website in it, with its address and one line about it
 - Check a site: ${SITE}/check/shops.example.md, with the site you mean in place of shops.example. It gives what to fix, with the requirement each point comes from.
 
 ## Community

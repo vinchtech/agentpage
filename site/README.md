@@ -13,7 +13,7 @@ pnpm test
 - `src/index.ts` is the Cloudflare Worker for the rest: the checker, the directory and the search.
 - `src/blog.ts` passes `/blog` and everything under it on to cmsfor.app, which makes and serves the blog in the look of this site. The posts and the look are changed there, never here.
 - `src/sponsors.ts` puts the sponsors on the last line of the home page. The list is kept at cmsfor.app and moves on by itself. Without an answer, that line isn't there.
-- `src/directory.ts` looks at the listed sites and pages again, a few every five minutes.
+- `src/directory.ts` looks at the listed sites again, and takes the picture of their front page.
 
 ## The components
 
@@ -51,16 +51,17 @@ A site asks through the checker, and only gets in the queue when nothing has to 
 
 ```sh
 pnpm directory
-pnpm directory approve shops.example
+pnpm directory approve shops.example "Small shops, each with a page its owner’s agent designed."
 pnpm directory refuse shops.example
 ```
 
-Our own sites are the exception: they need no list, no mark and nobody's yes, and their pages say that they are ours. `ours` puts them in from a file with one address on each line. Run it again when there are new pages:
+One entry is one website, never a page of it. Our own sites need no check. `ours` puts one in, or changes its name and line:
 
 ```sh
-pnpm directory ours games.example "Example Games" https://games.example/report pages.txt
-pnpm directory remove https://games.example/games/one
+pnpm directory ours games.example "Example Games" "Games made with AI, each on a page its maker’s agent designed."
 ```
+
+The browser that takes the pictures can’t draw 3D. Give such a site a picture yourself, and it stays: `pnpm directory picture games.example front.jpg`.
 
 `refuse` also takes a listed site out. Add `--local` for the database of `pnpm dev`. To run that look on your own computer, open `/cdn-cgi/local/scheduled`.
 

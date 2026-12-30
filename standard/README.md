@@ -260,7 +260,6 @@ All addresses are full `https:` addresses. Unknown fields are ignored. See [mani
 - When they change their mind, the host MUST take the page out.
 - A directory MUST check that a page has the mark from 7.1 before it lists it, and MUST drop pages that left the sitemap, are gone, or lost the mark.
 - A directory MAY also list a page that its owner sends in.
-- A directory MAY list agent pages from sites of its own maker without a list or a mark, and MUST then say that the site is theirs.
 
 ## 8. What this standard does not promise
 
