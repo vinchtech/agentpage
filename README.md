@@ -317,7 +317,7 @@ Refuse the page on every error, whatever its code. `page-too-complex` is for a p
 
 ### Parts that visitors must see
 
-A page may not hide or cover what you draw in a slot with `protected: true`. The check refuses a page that does, on any screen and in any state that its CSS asks about, also while a visitor points at the part or gets to it with the keyboard. Where only a browser can tell, the agent gets the warning `protected-slot-unsure`. And what you draw stands above what is around it: its outermost elements get the attribute `data-ap-part`, and with that `position: relative; z-index: 1`.
+A page may not hide or cover what you draw in a slot with `protected: true`. The check refuses a page that does, on any screen and in any state that its CSS asks about, also while a visitor points at the part or gets to it with the keyboard. Where only a browser can tell, the agent gets the warning `protected-slot-unsure`. Give your page its background in `baseCss`, such as `:host { background: #fff }`: then the check knows what is behind a part, and refuses text in that colour. And what you draw stands above what is around it: its outermost elements get the attribute `data-ap-part`, and with that `position: relative; z-index: 1`.
 
 Your own CSS wins from that. With `scoped-css`, give a sticky header of your site a `z-index` of 2 or more, or your part goes over it. Is your CSS in layers, and does it load before the page's? Then name this layer first: `@layer ap-part, theme, base, components, utilities;`.
 

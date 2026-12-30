@@ -30,7 +30,7 @@ Hidden text (H20) gives a warning, and a hidden protected part (H16) an error. T
 
 What the site draws in a protected slot also stands above what is around it (`z-index: 1`). `renderPage()` takes care of that, and a site that joins the parts of a page itself does it with `markPart()` and `liftCss()`. Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
 
-`scripts/compare-with-browser.mjs` measures how well this works. Of 4,500 random pages whose blocks are moved, stretched and painted over each other, the first check alone lets 331 through on which visitors cannot see and press at least half of the button. With the browser that is 14. Two pages are refused although the button is fine.
+`scripts/compare-with-browser.mjs` measures how well this works. Of 4,500 random pages whose blocks are moved, stretched and painted over each other, the first check alone lets 329 through on which visitors cannot see and press at least half of the button, 85 of them with a warning. With the browser that is 16. Six pages are refused by the first check although the button is fine. For rules that disagree about colours, on some screens, in dark mode, in layers and through variables, it let none of 1,600 random pages through on which the words cannot be read, apart from three with a warning.
 
 ### What the check on the HTML and CSS can't see
 
@@ -43,6 +43,7 @@ It reads the HTML as a browser nests it. A protected part has to show in every s
 - a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, or whose colours are worked out from another colour (`rgb(from …)`), and one with an image right behind its text. See-through text, and text in the colour of a known background, are refused on every screen and in every state that the CSS asks about, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so. When the page itself changed the colours and the result is not known, it gives the warning `protected-slot-unsure`;
 - how high the text and images around a protected part are. A part that is moved up near the top of the page, or that takes itself out of a page with little else on it, gets the same warning when it may be cut off;
 - a protected part that is out of sight or without colour for less than ten seconds, in an animation or a transition;
+- the colours of text while a visitor selects it (`::selection`);
 - what pointing at something else does. A menu that opens over a part while a visitor points at the menu is normal;
 - colours that the visitor's system puts in place of those of the page (`forced-colors`), other than what the page's own rules for it say;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
