@@ -1613,13 +1613,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
 
         // A poster and a <source> belong to a picture or player that is counted already.
         if ((tag === "video" && attr === "poster") || (tag === "source" && attr === "src")) {
-          let res: MediaValidationResult | undefined;
-          for (const kind of tag === "video" ? (["image"] as const) : (["image", "video", "audio"] as const)) {
-            const rule = fileRules[kind];
-            if (rule && !res?.ok) res = judgeMedia(rule, rawVal, ctx, { use: tag === "video" ? "poster" : "source" });
-          }
-          if (!res?.ok) {
-            pushErr(tok.pos, "attr-media-invalid", { tag, reason: (tag === "video" && res?.reason) || "invalid source URL" });
+          // The rule for what it is in decides. A browser does nothing with a <source> anywhere else.
+          const holder = tag === "source" ? stack.filter((e) => /^(?:picture|video|audio)$/.test(e.tag)).at(-1)?.tag : undefined;
+          const kind = holder === "video" || holder === "audio" ? holder : "image";
+          const rule = fileRules[kind];
+          const res: MediaValidationResult = rule ? judgeMedia(rule, rawVal, ctx, { use: tag === "video" ? "poster" : "source" }) : { ok: false, reason: `this site takes no ${kind} files` };
+          if (!res.ok) {
+            pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason || "invalid source URL" });
             continue;
           }
           mediaSet.add(res.resolvedSrc);
