@@ -87,6 +87,7 @@ describe("what a margin at the right does", () => {
 
 describe("backgrounds that blend", () => {
   refuses([
+    ".w .buy{color:#000;background-image:linear-gradient(#063,#063);background-blend-mode:difference}",
     { css: ".w .buy{background-color:#fff;background-blend-mode:screen}", base: GRADIENT },
   ]);
   accepts([
