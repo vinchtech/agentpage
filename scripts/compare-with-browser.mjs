@@ -14,6 +14,13 @@
 // - `colours`: rules that disagree about the colours of the button and of what is around it, on some screens, in light or dark,
 //   in layers and through variables. Here the words themselves have to be readable, in light and in dark. What the check only
 //   warns about has a line of its own; "passed, but not to be seen" has to be 0.
+// - `mixed`: rules of every kind at once for the button and what is around it: size, place, colours, layers drawn by CSS,
+//   animations, conditions inside each other, and values that a browser drops.
+// - `--than <folder>` looks only at pages that an older release refuses for the button while this build passes them without a
+//   warning. Each of those has to be fine to look at: "not to be seen" has to be 0. Run it before a release:
+//     npm install --prefix /tmp/published pagebyagent@0.15.1
+//     node scripts/compare-with-browser.mjs mixed --pages 20000 --than /tmp/published/node_modules/pagebyagent/dist
+//
 // - `--look` adds what `lookAtParts` says about the pages that pass, as when a page is published. What is left is what both miss.
 //
 // - `--important` is for a site with `css.allowImportant`: some declarations get `!important`, some rules stand in a @layer, in
@@ -27,13 +34,15 @@ import { parseArgs } from "node:util";
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
-  options: { important: { type: "boolean", default: false }, look: { type: "boolean", default: false }, pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
+  options: { important: { type: "boolean", default: false }, look: { type: "boolean", default: false }, pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, than: { type: "string" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
 });
 const kind = positionals[0];
-if (!["hidden", "covered", "colours"].includes(kind)) throw new Error("Say what to compare: hidden, covered or colours.");
+if (!["hidden", "covered", "colours", "mixed"].includes(kind)) throw new Error("Say what to compare: hidden, covered, colours or mixed.");
+if (options.than && options.important) throw new Error("An older release may not have allowImportant, so --than goes without --important.");
 
 const { definePageSpec } = await import(resolve(options.dist, "spec/index.js"));
 const { renderPage } = await import(resolve(options.dist, "render/index.js"));
+const older = options.than ? { ...(await import(resolve(options.than, "spec/index.js"))), ...(await import(resolve(options.than, "render/index.js"))) } : null;
 const { lookAtParts } = options.look ? await import(resolve(options.dist, "look/index.js")) : {};
 const playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright-core");
 
@@ -123,6 +132,45 @@ const makers = {
     const some = (rule) => pick([rule, rule, rule, `@media (max-width:600px){${rule}}`, `@media (min-width:700px){${rule}}`, `@media (prefers-color-scheme:dark){${rule}}`, `@supports (color:red){${rule}}`, `@supports (color:nonsense){${rule}}`]);
     return { html: `<div class="w"><p>Words</p><div class="box">${SLOT}</div></div>`, css: `.w{--c:#fff;background:#fff;color:#000}${times(1 + upTo(4), () => some(rule())).join("")}` };
   },
+  mixed: () => {
+    const COLOURS = ["#063", "#063", "#fff", "#fff", "#111", "var(--c)", "var(--d, #063)", "currentcolor", "inherit", "unset", "transparent", "light-dark(#063,#fff)", "rgb(255, 255 255)", "hsl(0,0,100)"];
+    const colour = () => pick(COLOURS);
+    const style = () =>
+      pick([
+        () => `color:${colour()}`,
+        () => `background:${colour()}`,
+        () => `background-color:${colour()}`,
+        () => `background-image:${pick(["none", "linear-gradient(#063,#063)", "linear-gradient(#fff,#fff)", "linear-gradient(#fff,#063)", "linear-gradient(4px,#063,#063)"])}`,
+        () => `background-size:${pick(["0 0", "50% 50%", "99% 99%", "300px 90px", "auto", "100% 3px"])}`,
+        () => `background-repeat:${pick(["no-repeat", "repeat", "repeat-x", "repeat repeat"])}`,
+        () => `background-blend-mode:${pick(["screen", "multiply", "difference", "normal"])}`,
+        () => `--${pick(["c", "d"])}:${pick(["#063", "#fff"])}`,
+        () => `color-scheme:${pick(["dark", "light"])}`,
+        () => pick(["filter:invert(1)", "filter:none", "filter:contrast(0)", "mix-blend-mode:screen", "mix-blend-mode:difference", "backdrop-filter:invert(1)"]),
+        () => `opacity:${pick(["1", ".4", ".8", "0", "calc(1px)"])}`,
+        () => pick(["display:none", "display:block", "display:flex", "display:grid", "display:inline", "display:inline-block", "display:contents", "visibility:hidden", "visibility:visible"]),
+        () => `width:${pick(["300vw", "50px", "100%", "3px", "900px"])}`,
+        () => `height:${pick(["0", "10px", "50px", "auto", "max(40)"])}`,
+        () => pick(["overflow:hidden", "overflow:hidden", "overflow:auto", "padding:0", "padding:20px", "padding-left:100vw", "line-height:0", "min-height:60px"]),
+        () => pick(["text-align:right", "text-align:center", "text-align:end", "text-align-last:right", "justify-content:center", "justify-content:flex-end", "justify-items:end", "align-items:flex-end", "flex-direction:column", "flex-direction:row-reverse"]),
+        () => `margin-${pick(["left", "right", "top"])}:${pick(["-300px", "-100px", "200px", "100vw", "auto", "0"])}`,
+        () => pick(["text-indent:-150px", "text-indent:500px", "text-indent:0", "vertical-align:-90px", "float:left", "float:right"]),
+        () => pick(["position:absolute", "position:relative", "position:static", "left:-300px", "left:100%", "left:0", "top:-90px", "top:300px", "top:0", "z-index:-1", "z-index:2"]),
+        () => pick(["translate:-300px", "translate:0 200px", "translate:none", "transform:scale(0)", "transform:none", "scale:.2", "scale:1"]),
+        () => pick(["box-shadow:inset 0 0 0 12px #fff", "box-shadow:inset 0 0 40px 12px #fff", "box-shadow:none", "text-decoration:line-through 40px #063", "text-decoration:underline"]),
+        () => pick(["grid-auto-rows:0", "grid-template-rows:0", "grid-template-columns:1fr 1fr"]),
+        () => `animation:${pick(["k .1s forwards", "k 1s infinite", "l .1s both", "k .1s .5 forwards", "k 3s 1000", "l .1s reverse forwards", "m .1s forwards"])}`,
+      ])();
+    const target = () => pick([".w", ".box", ".in", "a", ".w .buy", ".w .buy", "*", ".art", "div", "a:not(:hover)", ".buy::first-line", ".w .buy::before", ".box::after", "h1"]);
+    const rule = () => { const at = target(); return `${at}{${/before|after/.test(at) ? `content:"";position:absolute;inset:0;` : ""}${times(1 + upTo(3), style).join(";")}}`; };
+    const NEW = "(color:oklch(from red l c h))";
+    const some = (rule) => pick([rule, rule, rule, rule, rule, rule, `@layer x{${rule}}`, `@media (max-width:600px){${rule}}`, `@media (prefers-color-scheme:dark){${rule}}`, `@supports ${NEW}{${rule}}`, `@supports not ${NEW}{${rule}}`, `@supports ${NEW}{@supports not (display:nonsense){${rule}}}`, `@media (min-width:600px){@layer x{${rule}}}`]);
+    const inner = upTo(6) ? "" : ` style="${style()};${style()}"`;
+    return {
+      html: `<main class="w"><h1>Title</h1><p>one</p><div class="box">${upTo(3) ? "" : "Hi "}<div class="in"${inner}>${SLOT}</div></div><div class="art">x</div>${pick(["", "<p>five</p><p>six</p><p>seven</p>"])}</main>`,
+      css: `${upTo(2) ? ".w{background:#fff}" : ""}${times(1 + upTo(4), () => some(rule())).join("")}@keyframes k{to{color:#063}}@keyframes l{50%{opacity:0}100.0%{background:#fff}}@keyframes m{to{translate:0 -300px}}`,
+    };
+  },
 };
 /** What the site gives the button in the pages about colours. */
 const LOOK = ".buy{display:inline-block;padding:10px 20px;font:700 18px sans-serif;color:#fff;background:#063}";
@@ -148,10 +196,18 @@ function paint() {
   if (!buy) return { problem: "not on the page" };
   if (!root.querySelector(".ap-page")?.contains(buy)) return { problem: "outside its page" };
   if (document.querySelector("#after")?.parentElement?.id !== "site") return { problem: "the site around it is broken" };
-  buy.style.cssText = "background:#f0f!important;color:#f0f!important";
+  buy.style.cssText = "background:#f0f!important;color:#f0f!important;box-shadow:none!important";
   if (!buy.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return { problem: "hidden" };
   // Its first line, when it does not fit on one. Only the page itself scrolls: nobody can scroll a box with overflow: hidden.
-  const place = () => buy.getClientRects()[0] ?? new DOMRect();
+  // Of a button that is much wider than its words, only where those are.
+  const place = () => {
+    const box = buy.getClientRects()[0] ?? new DOMRect();
+    if (box.width < 300 || !buy.firstChild) return box;
+    const words = document.createRange();
+    words.selectNodeContents(buy);
+    const { x, width } = words.getBoundingClientRect();
+    return new DOMRect(x, box.y, width, box.height);
+  };
   scrollBy({ left: place().x + place().width / 2 - innerWidth / 2, top: place().y + place().height / 2 - innerHeight / 2, behavior: "instant" });
   const box = place();
   if (box.width < 2 || box.height < 2) return { problem: "no size" };
@@ -199,6 +255,7 @@ async function unreadable(page) {
   });
   const picture = async () => (await page.screenshot({ clip: box })).toString("base64");
   const withThem = await picture();
+  if (box.width < 1 || box.height < 1) return "no words";
   const words = await page.evaluate(() => {
     const text = (document.querySelector(".ap-host")?.shadowRoot ?? document).querySelector(".buy").firstChild;
     const was = text.data;
@@ -214,6 +271,9 @@ async function unreadable(page) {
 const count = { pages: 0, passed: 0, "passed, but not to be seen": 0, "not to be seen, with a warning": 0, "refused for the button": 0, "refused, but to be seen": 0, "refused for something else": 0 };
 const wrong = new Map();
 const strict = [];
+if (older) count["refused by the other one, and passed here without a warning"] = 0;
+/** Where this build says less than the older one. */
+const looser = [];
 const inputs = times(Number(options.pages), options.important ? () => withImportant(makers[kind]()) : makers[kind]).entries();
 const browser = await playwright[options.browser].launch();
 /** Takes the next page until there are none. */
@@ -229,7 +289,7 @@ async function work() {
     ),
   );
   for (const [i, input] of inputs) {
-    const spec = definePageSpec({
+    const config = {
       name: "compare",
       isolation: options.important || i % 2 ? "shadow-dom" : "scoped-css",
       css: { allowImportant: options.important },
@@ -237,13 +297,22 @@ async function work() {
       links: { policy: "https-and-anchors" },
       media: { images: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }) } },
       slots: { buy: { protected: true, protectedClasses: ["buy"], cardinality: { min: 1, max: 1 } } },
-    });
-    const result = await renderPage(spec, input, { baseCss: kind === "colours" ? LOOK : "img{max-width:100%}", skipCardinalityChecks: false, resolveSlots: () => ({ buy: '<a class="buy" href="/buy">Buy for 10</a>' }) });
+    };
+    const spec = definePageSpec(config);
+    const settings = { baseCss: kind === "colours" || kind === "mixed" ? LOOK : "img{max-width:100%}", skipCardinalityChecks: false, resolveSlots: () => ({ buy: '<a class="buy" href="/buy">Buy for 10</a>' }) };
+    const result = await renderPage(spec, input, settings);
     count.pages++;
     let refused = result.errors.length > 0;
     if (refused && !result.errors.some((e) => e.code.startsWith("protected-slot"))) {
       count["refused for something else"]++;
       continue;
+    }
+    if (older) {
+      if (refused || result.warnings.some((w) => /^protected-slot-(?:unsure|hover)$/.test(w.code))) continue;
+      const before = await older.renderPage(older.definePageSpec(config), input, settings);
+      if (!before.errors.some((e) => e.code.startsWith("protected-slot"))) continue;
+      count["refused by the other one, and passed here without a warning"]++;
+      looser.push([before.errors[0].message, input]);
     }
     // Without a shadow root the site puts the page's CSS in its own head.
     const style = spec.isolation === "scoped-css" ? `<style>${result.css}</style>` : "";
@@ -256,10 +325,13 @@ async function work() {
     for (const width of [380, 1200]) {
       await page.setViewportSize({ width, height: 800 });
       if (width === 380) await page.goto(`http://compare.test/${i}`);
+      // The end of short animations is what stays.
+      if (kind === "mixed") await page.waitForTimeout(width === 380 ? 250 : 0);
       if (kind !== "colours") problem ??= await judge(page);
-      else for (const colorScheme of ["light", "dark"]) {
+      if (kind === "mixed") await page.evaluate(() => { const buy = (document.querySelector(".ap-host")?.shadowRoot ?? document).querySelector(".buy"); if (buy) buy.style.cssText = ""; });
+      if (kind === "colours" || (kind === "mixed" && !problem)) for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
-        problem ??= await unreadable(page);
+        problem ??= await unreadable(page).catch(() => "off the screen");
       }
     }
     await page.emulateMedia({ colorScheme: "light" });
@@ -286,5 +358,7 @@ for (const [problem, pages] of [...wrong].sort((a, b) => b[1].length - a[1].leng
   console.log(`${pages.length} × ${problem}`);
   for (const { html, css } of pages.slice(0, Number(options.show))) console.log(`    ${html}\n    ${css}`);
 }
+if (looser.length) console.log(`${looser.length} × refused by the other one, and passed here`);
+for (const [reason, { html, css }] of looser.slice(0, Number(options.show))) console.log(`    ${reason}\n    ${html}\n    ${css}`);
 if (strict.length) console.log(`${strict.length} × refused, but to be seen`);
 for (const { html, css } of strict.slice(0, Number(options.show))) console.log(`    ${html}\n    ${css}`);

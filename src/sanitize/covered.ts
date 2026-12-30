@@ -273,11 +273,13 @@ export function findCovered<TContext>(
     if (rules.length > MOST_RULES) return [tooMany];
   }
   const moving = (props: readonly string[]) => new Set([...css.frames].filter(([, frames]) => frames.some(({ declarations, unsure = declarations }) => props.some((p) => unsure.has(p)))).map(([name]) => name));
-  const animated = { lifting: moving(LIFTS), stacking: moving(["z-index"]) };
+  // A layer that an animation gives its colour.
+  const painting = new Set([...css.frames].filter(([, frames]) => frames.some(({ declarations, unsure = declarations }) => ["background", "background-color", "background-image"].some((p) => { const text = unsure.get(p)?.text; return !!text && (hasVariables(text) || read.text("solid", text, isSolid, 40)); }))).map(([name]) => name));
+  const animated = { lifting: moving(LIFTS), stacking: moving(["z-index"]), painting };
   const styled = boxes.map(({ pseudo }, e): Sheet[] => (!pseudo && counts[e] ? (styles[e] ?? []).map(([declarations, specificity]) => ({ list: declared(declarations), specificity })).filter(({ list }) => list.length > 0) : []));
   // `* { animation: none }` says nothing about a box without an animation that matters here.
   const plays = new Set<number>();
-  const moves = (d: Declared) => isAnimation(d) && (hasVariables(d.text) || [animated.lifting, animated.stacking].some((names) => names.size > 0 && read.text(names, d.text, (t) => pieces(t).some((name) => names.has(name)), 8)));
+  const moves = (d: Declared) => isAnimation(d) && (hasVariables(d.text) || [animated.lifting, animated.stacking, animated.painting].some((names) => names.size > 0 && read.text(names, d.text, (t) => pieces(t).some((name) => names.has(name)), 8)));
   for (const { list, hits } of rules) if (list.some(moves)) for (const e of hits) plays.add(e);
   styled.forEach((layers, e) => { if (layers.some(({ list }) => list.some(moves))) plays.add(e); });
   // What has `!important` an animation does not change. Browsers do not agree on whether the element is still drawn as one
@@ -560,7 +562,7 @@ function covering(
   /** A rule by its number; null for one that does not hold. */
   ruleOf: (n: number) => { specificity: number; list: readonly Declared[] } | null,
   /** Names of the @keyframes that draw an element as one piece while they run, and of those that change its z-index. The boxes in `still` are not lifted by them. */
-  animated: { lifting: ReadonlySet<string>; stacking: ReadonlySet<string>; still: ReadonlySet<number> },
+  animated: { lifting: ReadonlySet<string>; stacking: ReadonlySet<string>; painting: ReadonlySet<string>; still: ReadonlySet<number> },
   work: { left: number },
   budget: Work,
   /** Counts what is kept for as long as the answer is used. */
@@ -726,7 +728,7 @@ function covering(
     return seen === undefined || seen === "visible";
   });
   const solid = (e: number): boolean =>
-    MEDIA.has(boxes[e]!.tag) || (lookAt(e).solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && read.text("solid", reading(text), isSolid, 40); }));
+    MEDIA.has(boxes[e]!.tag) || (lookAt(e).solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && read.text("solid", reading(text), isSolid, 40); }) || plays(e, animated.painting));
   /** Whether the words under it cannot be read any more, by its colour or its backdrop-filter. */
   const hides = (e: number, under: number): boolean => {
     if (solid(e)) return true;
