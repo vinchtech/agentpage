@@ -2,7 +2,7 @@
 
 Versions before 1.0 may change things you rely on. Those are under "When you update". Older versions are under [Releases](https://github.com/vinchtech/agentpage/releases).
 
-## Unreleased
+## 0.16.0, 30 December 2026
 
 **Does your site have protected parts? Then update.** A review of the check found ways to hide or fade such a part that it did not see, in pages that passed without an error. They also work on the versions before this one. Check your saved pages again with `checkPage()` after the update.
 

@@ -1,6 +1,6 @@
 # pagebyagent and the Agent Page Standard 0.1
 
-Checked on 29 December 2026 with pagebyagent 0.15.1. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 30 December 2026 with pagebyagent 0.16.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
 **All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
 
