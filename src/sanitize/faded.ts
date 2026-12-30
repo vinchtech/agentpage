@@ -561,7 +561,8 @@ export function fadedIn<TContext>({ on, looks, dark, veil: veiling, known }: Way
       if (step.mode) {
         // The filtered colours are drawn first, so the element blends with those.
         const back = step.veil === undefined ? step.back : onto(step.veil, step.back);
-        if (back === null) return null;
+        // Whatever is behind it, two colours that are the same come out the same.
+        if (back === null) return by && before >= SAME && solid(behind) && apart(ink, behind) < SAME ? { gone: true, by } : null;
         const mix = (c: Colour): Colour => {
           const top = back && blend(step.mode!, back, c);
           return top ? { ...onto({ ...top, a: back.a }, { ...c, a: 1 })!, a: c.a } : c;

@@ -576,3 +576,8 @@ export function filledIn(property: string, text: string, valueOf: (name: string)
   if (whole.length > longestFor(property)) throw new TooLong(property);
   return whole;
 }
+
+const STILL = /^\s*(?:none|(?:translate(?:[xyz]|3d)?|rotate[xyz]?|skew[xy]?)\((?:\s*[-+]?0*\.?0+[a-z%]*\s*,?)+\)|scale(?:[xyz]|3d)?\((?:\s*(?:0*1(?:\.0*)?|100%)\s*,?)+\))\s*$/i;
+/** Whether `transform`, `translate`, `scale`, `rotate`, `clip-path` or `mask` with this value leaves everything where it is. */
+export const movesNothing = (property: string, text: string): boolean =>
+  STILL.test(text) || (property === "scale" ? /^\s*(?:(?:1|100%)\s*)+$/ : /^\s*(?:[-+]?0+[a-z%]*\s*)+$/i).test(text);

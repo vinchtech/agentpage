@@ -11,7 +11,7 @@ import { answersTo, countAnswered, eachSituation, holds, idOf, ofScreen, questio
 import { filtersAway, inlineLayers, isImportant, keyOf, PART, toCompare, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { longhands, setsOf, SHOWING_PROPERTIES, variables, variablesFor } from "./shown.js";
 import { selectorStates } from "./states.js";
-import { filledIn, inBrackets, listed, LONGEST, pieces, readerFor } from "./values.js";
+import { filledIn, inBrackets, listed, LONGEST, pieces, readerFor, movesNothing } from "./values.js";
 import { KEPT, toKeep, toRead, Work } from "./work.js";
 
 /** What this check reads, on top of the properties that hide. */
@@ -661,7 +661,7 @@ function covering(
   const positioned = (e: number) => /^(?:absolute|relative|sticky|fixed)$/.test(position(e));
   const out = (e: number) => /^(?:absolute|fixed)$/.test(position(e));
   const moved = (e: number): boolean => (lookAt(e).moved ??= MOVES.some((p) => isSet(e, p)));
-  const shaped = (e: number): boolean => (lookAt(e).shaped ??= SHAPES.some((p) => isSet(e, p)));
+  const shaped = (e: number): boolean => (lookAt(e).shaped ??= SHAPES.some((p) => isSet(e, p) && !movesNothing(p, get(e, p)!)));
   /** The nearest one, itself first, that has another shape or place than its sides say; -1 for none. */
   const shapedAt: (e: number) => number = once((e) => (shaped(e) ? e : boxes[e]!.parent < 0 ? -1 : shapedAt(boxes[e]!.parent)));
   const opacity = (e: number) => number(e, "opacity") ?? 1;

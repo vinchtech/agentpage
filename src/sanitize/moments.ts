@@ -13,7 +13,7 @@ import { filterColours } from "./filter.js";
 import { IMPORTANT, inlineLayers, LAYER, pageElements, type KeyFrame, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { variables, variablesFor } from "./shown.js";
 import { selectorStates, VISITED } from "./states.js";
-import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor } from "./values.js";
+import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor, movesNothing } from "./values.js";
 import { ANIMATION, framesAt, LAST, playsOf } from "./plays.js";
 import { longhands } from "./shown.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
@@ -467,7 +467,16 @@ export function fadedAtTimes<TContext>(
       if (off < 0 && -off > box.left + box.text / 2) return dent;
       if (off > 0 && (sizeIn(e, "width", font) ?? sizeIn(e, "max-width", font) ?? 1e9) + box.left < off) return dent;
       if (box.high < 0.6 * font) return by("height", "max-height") ?? handed(e, "line-height");
-      return box.wide < font ? by("width", "max-width") : null;
+      if (box.wide < font) return by("width", "max-width");
+      const low = by("height", "max-height");
+      const narrow = by("width", "max-width");
+      if (!low && !narrow) return null;
+      // Too narrow for its text it has more lines, and too low for those they go on below it. What is a word long stays on one.
+      const word = Math.min(box.text, 2.5 * font);
+      const [across, down] = [box.wide - box.left, box.high - box.up];
+      const line = Math.max(word, narrow ? box.wide - 2 * box.left : box.text);
+      const share = Math.min(1, across / Math.min(line, box.text)) * (low ? Math.min(1, down / (box.line * Math.ceil(box.text / line))) : 1);
+      return share < 0.35 ? (low ?? narrow) : null;
     };
     /** What it lays down behind the text, on `under`, the background that it has apart from this piece. */
     const ground = (key: string, e: number, now: State, under: Paint): Paint => {
@@ -610,7 +619,7 @@ export function fadedAtTimes<TContext>(
           if (!/^(?:absolute|fixed)$/i.test(place?.text ?? "") || !(Number(z?.text) < 0) || Number(seen?.text ?? 1) < 0.1 || /^(?:none|contents)$/i.test(on("display")?.text ?? "")) continue;
           const all = (props: string[], test: RegExp) => props.every((prop) => test.test((on(prop) ?? on("inset"))?.text ?? ""));
           const whole = [["left", "right", "width"], ["top", "bottom", "height"]].every(([from, to, size]) => all([from!, to!], /^(?:0[a-z%]*|-[\d.]+[a-z%]+)(?:\s|$)/i) || (all([from!], /^0/) && /^(?:\d{3,}%)$/.test(on(size!)?.text ?? "")));
-          const moved = ["transform", "scale", "translate", "clip-path"].map(on).find((w) => w && !/^none$/i.test(w.text));
+          const moved = ["transform", "scale", "translate", "clip-path"].map((prop) => [prop, on(prop)] as const).find(([prop, w]) => w && !movesNothing(prop, w.text))?.[1];
           // Squeezed to nothing it draws nothing.
           if (moved && /^scale[xy]?\(\s*0*\.?0*\s*[,)]|^0+(?:\s|$)/i.test(moved.text) && moved.by.prop !== "translate" && moved.by.prop !== "clip-path") continue;
           const own = ground(at, e, state, undefined);
