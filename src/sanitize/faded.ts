@@ -89,7 +89,7 @@ const MOST_UNSURE = 4;
 
 export interface FadedFinding {
   /** Left out, the part cannot be seen. */
-  code?: "protected-slot-conditions" | "protected-slot-unsure";
+  code?: "protected-slot-conditions" | "protected-slot-unsure" | "protected-slot-hover";
   reason: string;
   /** Line of the CSS, or of the HTML when `inHtml`. */
   line: number;

@@ -289,3 +289,26 @@ describe("the size of a first line or letter", () => {
   refuses(["a::first-line{font-size:0}", "a::first-line{font-size:1px}", "a::first-line{font:0/0 a}", "a::first-letter{font-size:0}", "a::first-line{letter-spacing:-20px}", "@media (max-width:600px){a::first-line{font-size:0}}"]);
   fine(["a::first-line{font-size:2em}", "a::first-letter{font-size:3em}", "p::first-line{font-size:0}", ".w .buy{font-size:40px}a::first-line{font-size:.5em}"]);
 });
+
+describe("while a visitor points at a part, presses it or goes to it with the keyboard", () => {
+  refuses([
+    "a:hover{display:none}", "a:hover{display:none!important}", ".box:hover{opacity:0}", ".w .box:hover a{visibility:hidden}", ".w .buy:active{transform:translateX(-9999px)}", "a:focus{display:none}", "a:focus-visible{display:none}",
+    ".box:focus-within{height:0;overflow:hidden}", "@media (hover:hover){.box:hover{display:none}}",
+  ]);
+  refuses([".box:hover{pointer-events:none}", "a:active{pointer-events:none!important}"], "protected-slot-disabled");
+  refuses([".w{position:relative}.w:hover .art{position:absolute;inset:0;z-index:5;background:#fff}", ".box{position:relative}.box:hover::after{content:'';position:absolute;inset:0;z-index:5}"], "protected-slot-covered");
+  fine([
+    ".w .buy:hover{transform:translateY(-2px);background:#052}", ".box:hover{opacity:.6}", ".box:hover{opacity:.4}", "a:hover{text-decoration:underline}", ".art:hover{display:none}", "h1:hover{color:#063}", ".note:hover + .box{display:none}", "a:active{transform:scale(.97)}",
+    ".art{opacity:0}.w:hover .art{opacity:1}", "a:focus-visible{outline:3px solid #fc0;outline-offset:3px}", ".note:focus{display:none}",
+  ]);
+  const warned = async (on: boolean, c: Case) => { const { errors, warnings } = await run(on, c); return { errors, codes: warnings.map((w) => w.code).filter((code) => code.startsWith("protected")) }; };
+  it.each(ways(["a:hover{color:#063}", "a:hover{color:#063!important}", ".w .buy:focus{background:#fff}", ".w .buy:active{-webkit-text-fill-color:#063}", ".w{--c:#fff}.box:hover{--c:#063}.w .buy{color:var(--c)}"]))(
+    "warns about colours, %s: %s", async (_, __, on, c) => expect(await warned(on, c)).toEqual({ errors: [], codes: ["protected-slot-hover"] }));
+  it.each(ways([".w .buy:hover{color:#ff0}", "a:hover{color:#063;background:#fff}", ".note:hover{color:#063}"]))("does not, %s: %s", async (_, __, on, c) => expect(await warned(on, c)).toEqual({ errors: [], codes: [] }));
+});
+
+describe("a link that a visitor followed before", () => {
+  refuses(["a:visited{color:#063}", "a:visited{color:#063!important}", ".w .buy:visited{background:#fff}", ".w .buy:visited{-webkit-text-fill-color:#063}", ".w .buy:visited{color:#063}.w .buy:link{color:#fff}", "@media (max-width:600px){a:visited{color:#063}}"]);
+  // Browsers change nothing but the colours of such a link, and those stay as see-through as they were.
+  accepts([".w .buy:visited{color:#ff0}", "a:visited{color:#ccc}", ".note a:visited{color:#063}", "a:visited{display:none}", "a:visited{color:transparent}", ".w .buy:visited{background:#fff;color:#063}"]);
+});

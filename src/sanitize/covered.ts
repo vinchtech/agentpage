@@ -166,7 +166,7 @@ export function findCovered<TContext>(
     return { part, words: (words.length ? words : [part]).map((word) => ({ word, target: pressed(word) })) };
   });
 
-  // Which boxes a rule is for, while nobody does anything to the page: a menu that opens later may lie over a part.
+  // Which boxes a rule is for, while nobody does anything to the page but go to a part: a menu that opens later may lie over it.
   const { when: states, near: ending, conditions } = selectorStates(boxes.slice(), spec.behaviourPrefix, around, spec.isolation, budget);
   const asked = new Map<string, readonly Found[]>();
   const boxesFor = (rule: StyleRule): readonly Found[] => {

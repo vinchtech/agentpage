@@ -129,6 +129,8 @@ export interface StyleRule {
   /** The states it asks for: pseudo-class names, `THEME_STATE`, and "[" for any other attribute test. */
   states: readonly string[];
   themes?: readonly ThemeTest[];
+  /** It asks for a :link, which is one that the visitor did not follow before. */
+  link?: true;
   /** Only :host, the element around the page's root. */
   host: boolean;
   /** Only when the visitor asked for dark colours; such a rule also has `screen`. */

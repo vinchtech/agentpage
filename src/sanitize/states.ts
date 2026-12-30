@@ -1,15 +1,20 @@
 // When a selector matches an element, for selectors that ask for more than names: a state, an attribute, a place.
 //
-// The page is judged as it is while nobody touches it, so :hover and :focus never hold and :not(:hover) always does.
-// What a visitor, a script or the site may change on an element can be so and not so: that becomes a question.
+// The page is judged as it is while nobody touches it, and while a visitor goes to a protected part: points at it, presses
+// it, or gets there with the keyboard. What :hover and :focus do elsewhere on the page is not looked at: there they never
+// hold, and :not(:hover) always does. What a visitor, a script or the site may change on an element can be so and not so: that becomes a question.
 import type { PageSpec } from "../spec/index.js";
-import { Conditions, countQuestions, idOf, maybe, type Answer, type Condition, type Question } from "./conditions.js";
+import { Conditions, countQuestions, idOf, maybe, VISITOR, type Answer, type Condition, type Question } from "./conditions.js";
 import { endingIn, keyOf, outside, partMatches, toCompare, type Ask, type OutlineElement, type SelectorPart, type StyleRule } from "./hidden.js";
 import { readerFor, type Reader } from "./values.js";
 import { KEPT, toKeep, toRead, Work } from "./work.js";
 
-/** States that last only while the visitor does something. Browsers let :visited change colours only. */
+/** States that last only while the visitor does something, with what that is. Browsers let :visited change colours only. */
 const PASSING = /^(?:hover|active|focus|focus-visible|focus-within|visited)$/;
+const DOES: Readonly<Record<string, readonly string[]>> = { hover: ["hover", "press"], active: ["press"], focus: ["press", "keys"], "focus-within": ["press", "keys"], "focus-visible": ["keys"] };
+/** Whether the visitor was at the page of a link before. */
+export const VISITED = "was there before";
+const FOCUSABLE = /^(?:a|button|input|select|textarea|summary)$/;
 const CONTROL = /^(?:button|input|select|textarea|fieldset|option|optgroup)$/;
 /** Attributes that say how something is now, and not what it is, such as the mark on a protected part. */
 const CHANGING = /^(?:disabled|open|hidden|checked|aria-.+|data-(?!ap-part$).+)$/;
@@ -68,10 +73,11 @@ export interface SelectorStates {
 
 /**
  * For a page's elements (its root first): when a selector matches one of them. `prefix` is that of the site's
- * behaviours, `around` are the elements around the parts to look at. What the page's own selectors ask counts in `work`.
+ * behaviours, `around` are the elements around the parts to look at. With `visited` it is a question whether a link was
+ * followed before. What the page's own selectors ask counts in `work`.
  */
 export function selectorStates(
-  elements: readonly OutlineElement[], prefix: string, around: ReadonlySet<number>, isolation: PageSpec["isolation"], work = new Work(),
+  elements: readonly OutlineElement[], prefix: string, around: ReadonlySet<number>, isolation: PageSpec["isolation"], work = new Work(), visited = false,
 ): SelectorStates {
   const shadow = isolation === "shadow-dom";
   const scripted = elements.some((el) => el.behaviour);
@@ -191,6 +197,11 @@ export function selectorStates(
   const state = (name: string, e: number): Condition => {
     const { tag, attributes } = elements[e]!;
     // Inside an :is(), `:scope` is not the page but the document around it.
+    if (name === "visited" && visited && tag === "a") return so(VISITED, "no");
+    if (PASSING.test(name) && DOES[name] && around.has(e) && (!/^focus(?:-visible)?$/.test(name) || (elements[e]!.byHost && (FOCUSABLE.test(tag) || attributes?.has("tabindex"))))) {
+      const does = DOES[name]!;
+      return question(`${VISITOR} ${name}`, () => ({ about: VISITOR, answers: ["no", "hover", "press", "keys"], yes: (a) => does.includes(String(a)), now: "no" }));
+    }
     if (PASSING.test(name) || name === "scope") return false;
     if (name === "enabled") return CONTROL.test(tag) && conditions.not(state("disabled", e));
     if (name === "open") return attribute({ attribute: name, value: "" }, e);

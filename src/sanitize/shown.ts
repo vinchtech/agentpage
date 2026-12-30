@@ -8,7 +8,7 @@
 // Sizes that follow from the content are not known. Then the part gets the benefit of the doubt.
 import type { PageSpec } from "../spec/index.js";
 import { parseColour } from "./colours.js";
-import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
+import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, VISITOR, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
 import { besides, lowered, lowPlaces, type Low } from "./flow.js";
 import { aimsAtPart, endingIn, filtersAway, IMPORTANT_INLINE, INLINE, isImportant, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { seen, seenFrom, shareLeft, times, transformed, UNMOVED, type Matrix } from "./shapes.js";
@@ -54,6 +54,8 @@ const [FAR_UP, FAR_DOWN] = [-900, 4_500];
 const LOW = 400;
 /** With less of its opacity than this, an element is too faint. */
 const FAINT = 0.5;
+/** The same while a visitor points at it. */
+const PALE = 0.2;
 /** The longest an animation may keep a part out of sight, in ms. */
 const LAST = 10_000;
 /** So many variables that use each other one after another are followed. */
@@ -313,7 +315,7 @@ export function variables(around: ReadonlyMap<string, string>, own: ReadonlyMap<
 /** Whether the site has a container around the page. The page does not tell. */
 const AROUND = maybe("a container around the page");
 /** The page's rules as they work on the elements around its protected parts (`needed`). */
-function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, needed: ReadonlySet<number>, work: Work) {
+function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, needed: ReadonlySet<number>, work: Work, around = needed) {
   const { elements, named } = pageElements(outline, scopeClass, spec.isolation, work);
   const read = readerFor(work);
   const names = new Map<string, string>();
@@ -325,7 +327,7 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     const whole = `${tag}.${classes.join(".")}`;
     return (boxNames[e] = names.get(whole) ?? names.set(whole, `box ${names.size}`).get(whole)!);
   };
-  const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, needed, spec.isolation, work);
+  const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, around, spec.isolation, work);
   /** What each style attribute sets, with the weight that it has. */
   const styles = new Map<string, { declarations: Map<string, StyleValue>; when: Condition; weight: number }[]>();
   for (const e of needed) {
@@ -1133,7 +1135,7 @@ export function findUnseen<TContext>(
   const low = lowered(needed, p);
   if (low.length > 0) {
     const next = besides(low, elements, work);
-    p = page(outline, css, spec, scopeClass, inline, new Set([...needed, ...next.seen]), work);
+    p = page(outline, css, spec, scopeClass, inline, new Set([...needed, ...next.seen]), work, needed);
     p.low = lowPlaces(next, p, work);
   }
   const both = framer(p, () => true);
@@ -1146,8 +1148,10 @@ export function findUnseen<TContext>(
   type State = ReturnType<typeof both.start>;
   /** The parts of which it is not known whether the page is high enough for them. */
   const doubts = new Map<number, Blame>();
-  const lostAs = (part: number, drawn: State, own: State): Fate["lost"] => {
+  const lostAs = (part: number, drawn: State, own: State, s: Situation): Fate["lost"] => {
     const by = outOfSight(drawn);
+    // Some sites fade what a visitor points at. It stays where it is.
+    if (by && faint(by) && drawn.opacity >= PALE && (s.get(VISITOR) ?? "no") !== "no") return null;
     if (by && !(faint(by) && drawn.opacity >= FAINT * own.opacity)) return outOfSight(own) ? undefined : { code: "protected-slot-hidden", by };
     if (!by && !own.unsure && !doubts.has(part)) {
       const doubt = drawn.unsure ?? drawn.cuts.find(({ page, height, top }) => page !== undefined && height! <= LOW && top[1] >= height! - SOME_HEIGHT)?.page;
@@ -1293,7 +1297,7 @@ export function findUnseen<TContext>(
     }
     work.spend(states.length * (1 + places.size / 5));
     states.sort((a, b) => compare(a.s, b.s));
-    for (const { s, both, site } of states) out.push({ s, lost: lostAs(part, both, site) });
+    for (const { s, both, site } of states) out.push({ s, lost: lostAs(part, both, site, s) });
     work.drop(before + hidden);
     return theirs.size && out.every(({ lost }) => lost === undefined) ? lookAtPart(part, answers, apart, true) : out;
   };
@@ -1313,7 +1317,7 @@ export function findUnseen<TContext>(
           [drawn, own] = [both.step(drawn, e, whole), site.step(own, e, whole)];
           if (own.gone) return true;
         }
-        return lostAs(part, drawn, own) !== null;
+        return lostAs(part, drawn, own, whole) !== null;
       });
     });
   };
@@ -1422,6 +1426,7 @@ function where(s: Situation, others: readonly Situation[]): string {
   const differs = (other: Situation) => [...s].filter(([about, answer]) => other.get(about) !== answer).map(([about]) => about);
   const about = others.map(differs).reduce((a, b) => (b.length < a.length ? b : a));
   if (about.some((name) => name === RECENT.about)) return ", in some browsers";
+  if (about.includes(VISITOR)) return ", while a visitor points at it, presses it or goes to it with the keyboard";
   if (about.some((name) => name.startsWith(SITE))) return ", when its selector finds what the site has around the page; start it with a class of the page";
   return about.every(ofScreen) ? ", on some screens" : ", in some states";
 }

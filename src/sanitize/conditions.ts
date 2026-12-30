@@ -83,6 +83,8 @@ export function countQuestions(c: Condition): number {
   return count;
 }
 
+/** What a visitor does to a protected part, as a question. */
+export const VISITOR = "what the visitor does";
 /** Conditions as text, to see that two of them are the same. A question is the same when it is one object. */
 const ids = new WeakMap<object, string>();
 let count = 0;
@@ -232,9 +234,9 @@ export class Conditions {
     return typeof c === "boolean" ? !c : this.once(`!${this.numberOf(c)}`, 0, 1, () => not(c));
   }
 
-  /** What is left of a condition while nobody does anything to the page. */
+  /** What is left of a condition while nobody does anything to the page but go to a protected part. */
   atRest(c: Condition): Condition {
-    return typeof c === "boolean" ? c : this.once(`.${this.numberOf(c)}`, sizeOf(c) / 2, sizeOf(c) / 2, () => given(c, (q) => q.now));
+    return typeof c === "boolean" ? c : this.once(`.${this.numberOf(c)}`, sizeOf(c) / 2, sizeOf(c) / 2, () => given(c, (q) => (q.about === VISITOR ? undefined : q.now)));
   }
 
   /** The questions of a condition asked of a box instead of the screen. */

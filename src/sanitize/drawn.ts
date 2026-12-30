@@ -263,7 +263,7 @@ export function pageOutline<TContext>(page: DrawnPage, spec: PageSpec<TContext>,
 }
 
 export interface DrawnFinding {
-  code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions" | "protected-slot-unsure";
+  code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions" | "protected-slot-unsure" | "protected-slot-hover";
   reason: string;
   line: number;
   column: number;

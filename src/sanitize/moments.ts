@@ -6,12 +6,12 @@
 // worked out here, and that the page's own CSS did to colours the site had picked, gets a warning.
 import type { PageSpec } from "../spec/index.js";
 import { contrast, lightDark, over, parseColour, type Colour } from "./colours.js";
-import { answersTo, countAnswered, eachSituation, holds, idOf, RECENT, sizeOf, toAnswer, type Condition, type Question, type Situation } from "./conditions.js";
+import { answersTo, countAnswered, eachSituation, holds, idOf, maybe, RECENT, sizeOf, toAnswer, VISITOR, type Condition, type Question, type Situation } from "./conditions.js";
 import { EFFECTS, everyValue, fadedIn, onto, OWN_INK, PREFIXED, READS, SAME, solid, tooMany, type FadedFinding, type Ink, type Look, type Paint, type Way } from "./faded.js";
 import { filterColours } from "./filter.js";
 import { IMPORTANT, inlineLayers, LAYER, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { variables, variablesFor } from "./shown.js";
-import { selectorStates } from "./states.js";
+import { selectorStates, VISITED } from "./states.js";
 import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor } from "./values.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 
@@ -46,6 +46,8 @@ const GROUND = ["background-color", "background-image", "background-size", "back
 const OUTLINE = ["outline-width", "outline-style", "outline-color", "outline-offset"];
 const STROKE = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"];
 const INHERITED = new Set(["color", "-webkit-text-fill-color", "color-scheme", "font-size", ...STROKE]);
+/** What `:visited` can change. */
+const OF_VISITED = new Set(["color", "background", "background-color", "-webkit-text-fill-color", "-webkit-text-stroke-color", "outline-color"]);
 const PLAYS = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline"];
 const SLIDES = ["transition", "transition-duration", "transition-delay"];
 /** What this check reads of colours, besides variables. */
@@ -77,6 +79,8 @@ interface Declared {
   site: boolean;
   /** For `:host`, the element around the page's root. */
   around: boolean;
+  /** For links that were followed before: how see-through a colour is stays as it is without this. */
+  visited?: true;
 }
 type Lists = ReadonlyMap<string, readonly Declared[]>;
 /** The element itself, its first line or its first letter. */
@@ -165,7 +169,12 @@ export function fadedAtTimes<TContext>(
   const starts = css.rules.some((r) => r.starting && [...r.declarations.keys()].some(counts));
   if (starts) for (const prop of SLIDES) reads.add(prop);
 
+  // Of a link that was followed before browsers change the colours, and nothing else.
+  const follows = css.rules.some((r) => r.states.includes("visited"));
   const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, near, spec.isolation, work);
+  const { when: visitedStates } = follows ? selectorStates(elements, spec.behaviourPrefix, near, spec.isolation, work, true) : { when: states };
+  const linkFor = (e: number): boolean => { for (let i = e; i >= 0; i = elements[i]!.parent) if (elements[i]!.tag === "a") return true; return false; };
+  const NEW = follows ? conditions.not(maybe(VISITED, "no")) : true;
   const boxes = css.rules.filter((r) => ["container", "container-name", "container-type"].some((p) => r.declarations.has(p)));
   const around = new Map<number, string>();
   /** The elements around this one that can be the container that a rule asks about. The same ones are the same question. */
@@ -191,29 +200,33 @@ export function fadedAtTimes<TContext>(
     const lists = own.get(key) ?? own.set(key, new Map()).get(key)!;
     const name = `${of} ${prop} ${idOf(d.when)}`;
     const one: Declared = { ...d, prop, value, id: known.get(name) ?? known.set(name, ++last).get(name)! };
-    for (const long of PARTS[prop] ?? [prop]) (lists.get(long) ?? lists.set(long, []).get(long)!).push(one);
+    for (const long of d.visited && prop === "background" ? ["background-color"] : (PARTS[prop] ?? [prop])) (lists.get(long) ?? lists.set(long, []).get(long)!).push(one);
     work.keep(KEPT.object * 2 + KEPT.inMap);
   };
   css.rules.forEach((rule, n) => {
     work.spend(0.2);
     if (rule.pseudo === "before" || rule.pseudo === "after") return;
-    const said = [...rule.declarations].filter(([prop]) => counts(prop));
-    if (said.length === 0) return;
-    const match = states(rule);
-    for (const e of near) {
-      if (rule.pseudo === "first-letter" && !spotSet.has(e)) continue;
-      const here = match(e);
-      if (here === false) continue;
-      const asked = (rule.boxes ?? []).map(({ name, when }) => conditions.askedOf(`box ${boxesAround(e)} ${name ?? ""}`, when));
-      const when = conditions.all(rule.when, here, rule.recent ? RECENT : true, ...asked);
-      if (when === false) continue;
-      work.spend(said.length / 2);
-      if (rule.starting) {
-        (appearing.get(e) ?? appearing.set(e, []).get(e)!).push({ declarations: rule.declarations, weight: rule.specificity, when });
-        continue;
+    const all = [...rule.declarations].filter(([prop]) => counts(prop));
+    if (all.length === 0) return;
+    const asksVisited = follows && rule.states.includes("visited");
+      for (const said of asksVisited ? [all.filter(([prop]) => OF_VISITED.has(prop)), all.filter(([prop]) => !OF_VISITED.has(prop))] : [all]) {
+      const coloured = asksVisited && said.some(([prop]) => OF_VISITED.has(prop));
+      const match = (coloured ? visitedStates : states)(rule);
+      for (const e of said.length ? near : []) {
+        if (rule.pseudo === "first-letter" && !spotSet.has(e)) continue;
+        const here = match(e);
+        if (here === false) continue;
+        const asked = (rule.boxes ?? []).map(({ name, when }) => conditions.askedOf(`box ${boxesAround(e)} ${name ?? ""}`, when));
+        const when = conditions.all(rule.when, here, rule.recent ? RECENT : true, rule.link && linkFor(e) ? NEW : true, ...asked);
+        if (when === false) continue;
+        work.spend(said.length / 2);
+        if (rule.starting) {
+          (appearing.get(e) ?? appearing.set(e, []).get(e)!).push({ declarations: rule.declarations, weight: rule.specificity, when });
+          continue;
+        }
+        for (const [prop, value] of said) put(`${e} ${rule.pseudo ?? ""}`, prop, value, { weight: rule.specificity, when, line: rule.line, site: rule.origin === "host", around: rule.host, ...(coloured ? { visited: true as const } : {}) }, `${n}`);
       }
-      for (const [prop, value] of said) put(`${e} ${rule.pseudo ?? ""}`, prop, value, { weight: rule.specificity, when, line: rule.line, site: rule.origin === "host", around: rule.host }, `${n}`);
-    }
+      }
   });
   for (const [e, layers] of styles) {
     const { byHost, line, style } = elements[e]!;
@@ -298,9 +311,9 @@ export function fadedAtTimes<TContext>(
       return variables(above, set, work);
     };
     /** What an element is set to, with its variables filled in; null when nothing sets it, or takes it back. */
-    const won = (key: string, e: number, prop: string, around = false): Won | null =>
+    const won = (key: string, e: number, prop: string, only?: "around" | "new"): Won | null =>
       strongest(key, e, prop, (d) => {
-        if (around && !d.around) return null;
+        if ((only === "around" && !d.around) || (only === "new" && d.visited)) return null;
         const whole = d.value.text ?? "";
         const filled = /var\(/i.test(whole) ? filledIn(d.prop, whole, (name) => vars.get(key)!.get(name) ?? null, work) : whole.trim();
         const text = filled === null ? "unset" : partsOf(prop, d.prop, filled);
@@ -308,6 +321,12 @@ export function fadedAtTimes<TContext>(
         return e === 0 && !d.around && INHERITED.has(prop) && /^(?:inherit|unset|revert)$/i.test(text) ? null : text;
       });
 
+    /** A colour for links that were followed before is as see-through as the one for the others. */
+    const asNew = (w: Won, key: string, e: number, prop: string, c: Colour | null, dark: boolean, current: Colour | null, none: number): Colour | null => {
+      if (!w.by.visited || !c) return c;
+      const other = won(key, e, prop, "new");
+      return { ...c, a: other && !WIDE_WORD.test(other.text) ? (colourOf(other.text, dark, current)?.a ?? none) : none };
+    };
     const looks: Look[] = [];
     const inks = new Map<number, Ink | null>();
     const colourIn = new Map<number, Colour | null>();
@@ -332,11 +351,11 @@ export function fadedAtTimes<TContext>(
       let { colour, fill } = before;
       const ink = won(key, e, "color");
       const browsers = OWN_INK.has(tag) && (!ink || /^revert$/i.test(ink.text));
-      if (browsers) colour = { c: tag === "a" && !dark ? parseColour("#0000ee") : null, by: ink, browser: true };
+      if (browsers) colour = { c: tag === "a" && !dark ? parseColour(s.get(VISITED) === "yes" ? "#551a8b" : "#0000ee") : null, by: ink, browser: true };
       else if (ink && /^initial$/i.test(ink.text)) colour = { c: dark ? WHITE : BLACK, by: ink, browser: false };
-      else if (ink && !/^(?:inherit|unset|revert|currentcolor)$/i.test(ink.text)) colour = { c: colourOf(ink.text, dark, before.colour.c), by: ink, browser: false };
+      else if (ink && !/^(?:inherit|unset|revert|currentcolor)$/i.test(ink.text)) colour = { c: asNew(ink, key, e, "color", colourOf(ink.text, dark, before.colour.c), dark, before.colour.c, 1), by: ink, browser: false };
       const filling = keep(won(key, e, "-webkit-text-fill-color"));
-      if (filling) fill = /^(?:initial|currentcolor)$/i.test(filling.text) ? null : { c: colourOf(filling.text, dark, colour.c), by: filling };
+      if (filling) fill = /^(?:initial|currentcolor)$/i.test(filling.text) ? null : { c: asNew(filling, key, e, "-webkit-text-fill-color", colourOf(filling.text, dark, colour.c), dark, colour.c, 1), by: filling };
       const [width, paint] = STROKE.map((prop) => won(key, e, prop));
       const sized = lists.get(key)?.has("font-size") ? keep(won(key, e, "font-size")) : null;
       const font = sized ? (measure(sized.text, { font: before.font, width: 1280, height: 800, whole: before.font }) ?? before.font) : before.font;
@@ -362,13 +381,13 @@ export function fadedAtTimes<TContext>(
       const from = (w: Won | null): Paint => {
         if (!w || /^(?:initial|unset|none|transparent)$/i.test(w.text)) return undefined;
         if (/^inherit$/i.test(w.text)) return behind;
-        const c = colourOf(w.text, now.dark, now.colour.c);
+        const c = asNew(w, key, e, "background-color", colourOf(w.text, now.dark, now.colour.c), now.dark, now.colour.c, 0);
         return c && (c.a === 0 ? undefined : c);
       };
       const byBrowser = key.endsWith(" ") && elements[e]!.tag !== "a" && OWN_INK.has(elements[e]!.tag) && (!colour || /^revert$/i.test(colour.text));
       let base = byBrowser ? null : colour && /^revert$/i.test(colour.text) ? undefined : from(colour);
       if (base === null || base === undefined) mine(colour);
-      if (e === 0 && !colour?.by.around && !solid(base) && has("background-color")) base = onto(base, from(won(key, e, "background-color", true)));
+      if (e === 0 && !colour?.by.around && !solid(base) && has("background-color")) base = onto(base, from(won(key, e, "background-color", "around")));
       if (key.endsWith(" ")) behind = base;
       // Only in the shape of the letters.
       if (clip && /\btext\b/i.test(clip.text)) mine(clip);
@@ -457,7 +476,7 @@ export function fadedAtTimes<TContext>(
       }
       // What `:host` paints lies around the page's root, not in it.
       const root = e === 0 ? won(key, e, "background-color") : null;
-      const back = root && /^(?:initial|unset|revert|transparent)$/i.test(root.text) ? (won(key, e, "background-color", true) ?? root) : root;
+      const back = root && /^(?:initial|unset|revert|transparent)$/i.test(root.text) ? (won(key, e, "background-color", "around") ?? root) : root;
       if (back) mine.set("background-color", { value: back.by.value, specificity: 0, line: back.by.line, around: back.by.around });
       looks[e] = mine;
       if (spot) {
@@ -677,10 +696,13 @@ export function fadedAtTimes<TContext>(
     if (ours.has(`${first} first-letter`)) variants.push("first-letter");
     let wrong: Seen["wrong"];
     let unsure: Seen["unsure"];
+    /** Only while a visitor points at it: then it is still there to press. */
+    let passing: Seen["wrong"];
     const seen = new Set<string>();
     let situation: Situation = new Map();
     eachSituation(asked, (s) => { situation = s; }, () => {
       if (wrong) return;
+      const goes = (situation.get(VISITOR) ?? "no") !== "no";
       work.spend(size / 5);
       const answers = new Map(when.map((c) => [idOf(c), holds(c, situation)]));
       const key = [...answers.values()].map(Number).join("");
@@ -699,7 +721,8 @@ export function fadedAtTimes<TContext>(
         };
         const tryIt = (piece: Piece, overs: readonly Over[]): Looked | null => {
           const now = seenAt(path, ours, on, situation, piece, overs);
-          if (now.wrong && !site().wrong) { wrong = overs.length ? { reason: `${now.wrong.reason}, in an animation or a transition`, line: now.wrong.line } : now.wrong; return null; }
+          if (goes) { if (now.wrong && !site().wrong) passing ??= now.wrong; return now.looked; }
+          if (now.wrong && !site().wrong) { wrong = overs.length ? { reason: `${now.wrong.reason}, in an animation or a transition`, line: now.wrong.line } : situation.get(VISITED) === "yes" && now.wrong.line ? { ...now.wrong, reason: `${now.wrong.reason}, for visitors who were there before` } : now.wrong; return null; }
           if (!unsure && !now.wrong) {
             const by = now.partly && !site().partly && now.looked.blame.get(backdrop(path, now.looked).at);
             unsure = by ? { reason: `${says(by.by, by.text)}, which is the colour of the text in one place`, line: by.by.line } : unsureOf(path, now.looked, site().looked);
@@ -716,12 +739,12 @@ export function fadedAtTimes<TContext>(
         }
       });
     });
-    const found = wrong ?? unsure;
+    const found = wrong ?? passing ?? unsure;
     if (!found) continue;
     const reason = `${found.reason}${found.line ? `, in line ${found.line} of the CSS` : ""}`;
     for (const e of [first!, ...rest]) {
       const { line, column } = elements[e]!;
-      findings.push({ ...(wrong ? {} : { code: "protected-slot-unsure" as const }), reason, line, column, inHtml: true, element: e, cssLine: found.line });
+      findings.push({ ...(wrong ? {} : { code: passing ? ("protected-slot-hover" as const) : ("protected-slot-unsure" as const) }), reason, line, column, inHtml: true, element: e, cssLine: found.line });
     }
   }
   return findings;

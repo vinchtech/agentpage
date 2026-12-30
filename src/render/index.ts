@@ -456,7 +456,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
       h.errors.push(...formatIssues([createIssue(code, line, column, enMessage(code, params), params)], options.formatter));
     }
     const known: { line: number; column: number; cssLine: number | undefined }[] = [];
-    const refuse = (list: Issue[], code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions" | "protected-slot-unsure", line: number, column: number, reason: string) => {
+    const refuse = (list: Issue[], code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions" | "protected-slot-unsure" | "protected-slot-hover", line: number, column: number, reason: string) => {
       work.keepForAll(ERROR_KEPT);
       list.push(...formatIssues([createIssue(code, line, column, enMessage(code, { reason }), { reason })], options.formatter));
     };
@@ -470,7 +470,7 @@ export async function renderPage<TContext = Record<string, unknown>>(
     }
     const gone = known.map(({ line, column }) => ({ line, column }));
     for (const { code, reason, line, column, cssLine } of work.apart(() => findDrawn(drawn, host, [common, c.outline], spec, scopeClass, inline, work))) {
-      if (code !== "protected-slot-hidden" || !known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine))) refuse(code === "protected-slot-unsure" ? h.warnings : h.errors, code, line, column, reason);
+      if (code !== "protected-slot-hidden" || !known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine))) refuse(code === "protected-slot-unsure" || code === "protected-slot-hover" ? h.warnings : h.errors, code, line, column, reason);
       if (code === "protected-slot-hidden") gone.push({ line, column });
     }
     h.warnings.push(...formatIssues(hidden.slice(0, MAX_HIDDEN_WARNINGS).map(({ reason, line, column }) => createIssue("text-hidden", line, column, enMessage("text-hidden", { reason }), { reason })), options.formatter));

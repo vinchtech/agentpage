@@ -1490,7 +1490,7 @@ function specificityOf(sel: PlainNode): [ids: number, classes: number, tags: num
 }
 const weigh = (columns: readonly number[]): number => columns.reduce((sum, n) => sum * COLUMN + Math.min(n, COLUMN - 1), 0);
 
-function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "states" | "themes" | "host" | "pseudo" | "specificity"> | null {
+function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "states" | "themes" | "link" | "host" | "pseudo" | "specificity"> | null {
   const parts: SelectorPart[] = [{ combinator: " ", ids: [], classes: [] }];
   let state = false;
   let dynamic = false;
@@ -1499,6 +1499,7 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
   const themes: ThemeTest[] = [];
   let pseudo: StyleRule["pseudo"];
   let theme: ReturnType<typeof themeTest>;
+  let link = false;
   for (const n of listChildren(sel)) {
     const part = parts[parts.length - 1]!;
     const name = ident.decode(String(n.name ?? ""));
@@ -1524,6 +1525,7 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
       dynamic ||= !theme.not;
     } else if (test?.plain) {
       (part.tests ??= []).push({ not: test.not, any: test.any });
+      link ||= name.toLowerCase() === "link";
     } else {
       // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
       if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
@@ -1545,7 +1547,7 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
       }
     }
   }
-  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity: weigh(specificityOf(sel)) };
+  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), ...(link ? { link } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity: weigh(specificityOf(sel)) };
 }
 
 /** More alternatives than this in one :is() or :not(), or parts in one of them, are a question of their own for the checks that only read names. */
