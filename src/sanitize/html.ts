@@ -22,7 +22,7 @@ import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { checkScene } from "../scene/check.js";
 import type { ScenePayload } from "../scene/protocol.js";
-import { behaviourContract, type LinkDetails, type MediaAssetRule, type MediaUse, type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, type LinkDetails, type MediaAssetRule, type MediaUse, type MediaValidationResult, resolveSlotCardinality, SILENT_LOOP, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
 import { addressForRule, isUnsafeScheme, isWeb, judgeMedia, readAddress } from "./address.js";
 import { isOverBytes, sanitizeInlineStyle, sanitizeSvgValue } from "./css.js";
@@ -619,6 +619,14 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     const first = !group || !openGroups.has(group);
     if (group) openGroups.add(group);
     return first;
+  };
+
+  /** The behaviours that can play a video in them. What one of the site's own does is not known here. */
+  const players = [...(spec.enabledBehaviours.has("hover-swap") ? ["hover-swap"] : []), ...spec.customBehaviours.keys()].map((name) => `data-${spec.behaviourPrefix}-${name}`);
+  /** Whether a behaviour on a video with these attributes, or around it, can play it. */
+  const isPlayed = (attrs: readonly string[]): boolean => {
+    const played = (names: Iterable<string>) => [...names].some((name) => players.includes(name));
+    return played(asWritten(attrs).keys()) || stack.some(({ el }) => el !== undefined && played(outline[el]?.attributes?.keys() ?? [])) || (openTemplate !== null && players.some((name) => openTemplate!.use.behaviours?.includes(` ${name}`)));
   };
 
   /** How the elements open right now hide what is written next, or null when it shows. */
@@ -1670,6 +1678,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       continue;
     }
 
+    if (tag === "video") {
+      if (videoRule?.attributes === "silent-loop") outAttrs.push(...SILENT_LOOP.filter((name) => !outAttrs.includes(name)));
+      else if (!outAttrs.includes("controls") && !isPlayed(outAttrs)) pushWarn(tok.pos, "video-no-controls", { example: spec.enabledBehaviours.has("hover-swap") ? ` (data-${spec.behaviourPrefix}-hover-swap)` : "" });
+    }
     if (tag === "img" && !hasAlt) pushWarn(tok.pos, "image-alt");
     if (tag === "h1") h1Count++;
 

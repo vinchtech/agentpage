@@ -6,7 +6,7 @@ import { cleanHead } from "../src/render/head.js";
 import { sanitizeCss } from "../src/sanitize/css.js";
 import { sanitizeHtml, toPortableHtml } from "../src/sanitize/html.js";
 import { checkMarkdownLinks } from "../src/sanitize/markdown.js";
-import { definePageSpec, type LinkDetails } from "../src/spec/index.js";
+import { definePageSpec, type LinkDetails, type PageSpecInput } from "../src/spec/index.js";
 
 const shopSpec = definePageSpec<{ liveUrl: string; rel: string }>({
   name: "shop-test",
@@ -384,6 +384,32 @@ describe("link, contact and video options", () => {
     const without = sanitizeHtml(html, spec, { context: {} });
     expect(without.html).toBe(`<a href="#contact">Ask</a>`);
     expect(without.warnings.map((w) => w.code)).toEqual(["behaviour-unknown"]);
+  });
+
+  describe("a video that nothing starts", () => {
+    const own = (extra: Partial<PageSpecInput> = {}, attributes?: "silent-loop") =>
+      definePageSpec({ name: "v", isolation: "shadow-dom", links: spec.links, media: { images: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }) }, video: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }), attributes } }, ...extra });
+    const codes = (html: string, s = own()) => sanitizeHtml(html, s).warnings.map((w) => w.code);
+
+    it("always loops without sound when the site says so", () => {
+      const loop = own({}, "silent-loop");
+      expect(sanitizeHtml('<video src="/a.mp4"></video><video src="/b.mp4" muted controls></video>', loop).html).toBe('<video src="/a.mp4" muted loop playsinline></video><video src="/b.mp4" muted controls loop playsinline></video>');
+      expect(codes('<video src="/a.mp4"></video>', loop)).toEqual([]);
+      expect(designGuideToMarkdown(buildDesignGuide(loop))).toContain("The site writes muted, loop, playsinline on every <video>");
+      expect(sanitizeHtml('<video src="/a.mp4"></video>', own()).html).toBe('<video src="/a.mp4"></video>');
+    });
+
+    it("gets a warning without controls, unless a behaviour can play it", () => {
+      expect(codes('<video src="/a.mp4" muted loop playsinline></video>')).toEqual(["video-no-controls"]);
+      expect(codes('<video src="/a.mp4" controls></video>')).toEqual([]);
+      expect(codes('<div data-b-hover-swap><p><video src="/a.mp4"></video></p></div>')).toEqual([]);
+      expect(codes('<div data-b-hover-swap></div><video src="/a.mp4"></video>')).toEqual(["video-no-controls"]);
+      expect(codes('<div data-b-tilt><video src="/a.mp4"></video></div>')).toEqual(["video-no-controls"]);
+      const custom = own({ customBehaviours: [{ name: "clip" }] });
+      expect(codes('<video src="/a.mp4" data-b-clip></video><div data-b-clip><video src="/a.mp4"></video></div>', custom)).toEqual([]);
+      expect(sanitizeHtml('<video src="/a.mp4"></video>', own(), { formatter: nlFormatter }).warnings[0]!.message).toBe("Niets speelt deze video af, en bezoekers kunnen het ook niet: zet er controls op, of laat een gedrag het afspelen (data-b-hover-swap).");
+      expect(buildDesignGuide(own()).media.video.playback).toContain("give it controls, or put it in an element with data-b-hover-swap");
+    });
   });
 
   describe("what a file is for", () => {

@@ -43,6 +43,8 @@ Does it have a short text of its own, such as a caption or a message? Name that 
 
 YouTube and Vimeo work when you turn them on. The site takes the number of the video and builds the player itself, so a lookalike address never gets in.
 
+A clip of your own never starts by itself. The agent gives it `controls`, or puts it in a behaviour that plays it, and gets a warning when it does neither. Does your site play clips while they are in view? Set `media.video.attributes` to `"silent-loop"`. Every `<video>` then gets `muted loop playsinline`, and the guide says so.
+
 ## 3D scenes
 
 With `scenes: true`, an agent can write real three.js code. That code runs in a closed frame: it can’t read your page, use the network or go to another address.

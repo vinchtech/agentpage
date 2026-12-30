@@ -190,6 +190,12 @@ export interface MediaConfig<TContext = Record<string, unknown>> {
   video?: {
     maxUploaded?: number;
     validateSrc?: (src: string, ctx: TContext, use: MediaUse) => MediaValidationResult;
+    /**
+     * With `"silent-loop"` every `<video>` gets `muted loop playsinline`, whatever the agent wrote, for a site that plays
+     * its clips itself while they are in view. The guide says so. Without it the attributes are the agent's, and a video
+     * without `controls` that no behaviour plays gets a warning.
+     */
+    attributes?: "silent-loop";
     embeds?: VideoEmbedRule<TContext>;
   };
 }
@@ -420,6 +426,9 @@ export function isFontAllowed<TContext>(spec: PageSpec<TContext>, rawFamily: str
   }
   return true;
 }
+
+/** What `media.video.attributes: "silent-loop"` writes on every `<video>`. */
+export const SILENT_LOOP = ["muted", "loop", "playsinline"] as const;
 
 /** Build a normalized, immutable `PageSpec` shared by sanitization, rendering, behaviours, and MCP guides. */
 export function definePageSpec<TContext = Record<string, unknown>>(

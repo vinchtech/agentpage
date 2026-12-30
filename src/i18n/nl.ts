@@ -154,6 +154,7 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   "selector-hook-class": "\".{name}\" is geen vaste klasse van de pagina. Gebruik de klassen uit de lijst.",
   "selector-not-hooked": "Begin elke selector bij een vaste klasse van de pagina (zoals {hooks}) of bij :host.",
   "content-text-not-allowed": "content mag geen tekst tonen: gebruik none, normal, \"\", een aanhalingsteken-sleutelwoord of één counter() met cijfers of opsommingstekens.",
+  "video-no-controls": "Niets speelt deze video af, en bezoekers kunnen het ook niet: zet er controls op, of laat een gedrag het afspelen{example}.",
   "video-autoplay": "Video's starten pas als de bezoeker erop klikt: autoplay is weggelaten.",
   "video-settings": "De site stelt de speler van deze video zelf in, dus dit is weggelaten: {settings}.",
   "video-title": "Geef elke video een title die zegt wat erin te zien is.",

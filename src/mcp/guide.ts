@@ -10,7 +10,7 @@ import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTR
 import { HEAD_LIMITS } from "../render/head.js";
 import { longestFor } from "../sanitize/values.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
-import { behaviourContract, resolveSlotCardinality, type CustomBehaviourDef, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, resolveSlotCardinality, SILENT_LOOP, type CustomBehaviourDef, type PageSpec, type SlotDef } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { resolveToolNames, type DesignToolNames } from "./names.js";
 
@@ -164,7 +164,7 @@ export interface DesignGuide {
   media: {
     images: { max?: number; notes?: string };
     audio: { allowed: boolean; max?: number; notes?: string };
-    video: { uploaded: boolean; maxUploaded?: number; youtube: boolean; vimeo: boolean; maxEmbeds?: number; notes?: string };
+    video: { uploaded: boolean; maxUploaded?: number; youtube: boolean; vimeo: boolean; maxEmbeds?: number; /** How a `<video>` plays. */ playback?: string; notes?: string };
   };
   fonts: { max: number; families?: string[]; notes: string };
   icons: { syntax: string; max: number; sets?: readonly DesignGuideIconSet[]; notes: string };
@@ -584,6 +584,14 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
         youtube: v?.embeds?.youtube === true,
         vimeo: v?.embeds?.vimeo === true,
         ...(v?.embeds && (v.embeds.youtube || v.embeds.vimeo) ? { maxEmbeds: v.embeds.max ?? 6 } : {}),
+        ...(v?.validateSrc
+          ? {
+              playback:
+                v.attributes === "silent-loop"
+                  ? `The site writes ${SILENT_LOOP.join(", ")} on every <video>, whatever you write. Do not write autoplay.`
+                  : `A <video> never starts by itself: give it controls${spec.enabledBehaviours.has("hover-swap") ? `, or put it in an element with data-${spec.behaviourPrefix}-hover-swap, which plays it silently on hover` : ""}. No autoplay.`,
+            }
+          : {}),
         ...(options.mediaNotes?.video ? { notes: options.mediaNotes.video } : {}),
       },
     },
@@ -719,7 +727,7 @@ export function designGuideToMarkdown(guide: DesignGuide): string {
   lines.push(`- Audio: ${m.audio.allowed ? `allowed${m.audio.max !== undefined ? ` (max ${m.audio.max})` : ""}${m.audio.notes ? `. ${m.audio.notes}` : ""}` : "not allowed"}`);
   const embeds = [m.video.youtube ? "YouTube" : "", m.video.vimeo ? "Vimeo" : ""].filter(Boolean).join(" and ");
   lines.push(
-    `- Video: ${m.video.uploaded ? `uploaded clips${m.video.maxUploaded !== undefined ? ` (max ${m.video.maxUploaded})` : ""}` : "no uploaded clips"}${embeds ? `; ${embeds} embeds via <iframe src="…embed URL…" title="…"> (max ${m.video.maxEmbeds}). The site sets up the player: only the video, its start time (YouTube), title, class, id, width and height are kept, and it never starts by itself` : ""}${m.video.notes ? `. ${m.video.notes}` : ""}`,
+    `- Video: ${m.video.uploaded ? `uploaded clips${m.video.maxUploaded !== undefined ? ` (max ${m.video.maxUploaded})` : ""}` : "no uploaded clips"}${embeds ? `; ${embeds} embeds via <iframe src="…embed URL…" title="…"> (max ${m.video.maxEmbeds}). The site sets up the player: only the video, its start time (YouTube), title, class, id, width and height are kept, and it never starts by itself` : ""}${m.video.playback ? `. ${m.video.playback.replace(/\.$/, "")}` : ""}${m.video.notes ? `. ${m.video.notes}` : ""}`,
   );
   lines.push("");
 

@@ -154,6 +154,7 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   "selector-hook-class": "\".{name}\" is not one of the page's documented classes. Use the listed classes.",
   "selector-not-hooked": "Start every selector at one of the page's documented classes (like {hooks}) or :host.",
   "content-text-not-allowed": "content may not draw text: use none, normal, \"\", a quote keyword or one counter() with a digit or bullet style.",
+  "video-no-controls": "Nothing plays this video, and visitors cannot either: write controls on it, or let a behaviour play it{example}.",
   "video-autoplay": "Videos start when the visitor clicks: autoplay was left out.",
   "video-settings": "The player of this video is set up by the site, so this was left out: {settings}.",
   "video-title": "Give every video a title that says what it shows.",
