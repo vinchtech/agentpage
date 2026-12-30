@@ -39,6 +39,20 @@ Name it in your page rules with `customBehaviours`, and add the code in the brow
 
 Does it have a short text of its own, such as a caption or a message? Name that attribute in `labelAttrs`, so it is part of the text you review. `maxLabel` says how many characters fit. A longer one is refused, and the agent hears why.
 
+Name what its value may say in `options`. The guide lists them, as it does for the behaviours that come with it:
+
+```js
+customBehaviours: [
+  {
+    name: "glow",
+    description: "A soft light that moves around the element.",
+    options: { "speed:": "seconds for one round", soft: "a softer edge" },
+  },
+],
+```
+
+Does an agent write an option that doesn’t exist? Then it gets a warning with the closest name, so nothing is left out in silence.
+
 ## Video
 
 YouTube and Vimeo work when you turn them on. The site takes the number of the video and builds the player itself, so a lookalike address never gets in.

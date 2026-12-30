@@ -67,6 +67,10 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
 
   // Behaviours
   "behaviour-unknown": "Onbekend gedrag \"{attr}\".{suggestion}",
+  "behaviour-option-unknown": "{attr} heeft geen optie \"{option}\", dus die doet niets. Mogelijk zijn: {options}.",
+  "behaviour-option-nearest": "{attr} heeft geen optie \"{option}\", dus die doet niets. Bedoelde je \"{nearest}\"? Mogelijk zijn: {options}.",
+  "behaviour-no-options": "{attr} kan niets met \"{option}\". De ontwerpgids zegt wat de waarde mag zijn.",
+  "behaviour-option-typed": "{attr} heeft geen opties: \"{option}\" komt als tekst op de pagina. Schrijf alleen de woorden die er moeten staan.",
   "behaviour-disabled": "Het gedrag \"{name}\" is op deze pagina niet ingeschakeld.",
   "label-cut": "\"{attr}\" heeft {length} tekens. Alleen de eerste {max} staan op de pagina: maak het korter.",
   "label-too-long": "\"{attr}\" heeft {length} tekens, en er passen er hoogstens {max}. Maak het korter.",

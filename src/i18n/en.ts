@@ -67,6 +67,10 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
 
   // Behaviours
   "behaviour-unknown": "Unknown behaviour \"{attr}\".{suggestion}",
+  "behaviour-option-unknown": "{attr} has no option \"{option}\", so that does nothing. It has: {options}.",
+  "behaviour-option-nearest": "{attr} has no option \"{option}\", so that does nothing. Did you mean \"{nearest}\"? It has: {options}.",
+  "behaviour-no-options": "{attr} cannot do anything with \"{option}\". The design guide says what its value may be.",
+  "behaviour-option-typed": "{attr} has no options: \"{option}\" is shown on the page as text. Write only the words to show.",
   "behaviour-disabled": "Behaviour \"{name}\" is not enabled for this page.",
   "label-cut": "\"{attr}\" has {length} characters. Only the first {max} are on the page: make it shorter.",
   "label-too-long": "\"{attr}\" has {length} characters, and at most {max} fit. Make it shorter.",

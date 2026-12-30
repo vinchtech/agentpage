@@ -81,6 +81,8 @@ export interface GuideBehaviour {
   name: string;
   description: string;
   childAttributes: string[];
+  /** What its value may say: a word, a setting that takes a value (`"ms:"`), or under `""` a value without a name. Empty: no options. */
+  options?: Readonly<Record<string, string>>;
   /** How many characters a label among those may have, by attribute. */
   labels?: Record<string, number>;
   /** Attributes the behaviour writes itself while it runs: for CSS selectors, not for the HTML. */
@@ -255,13 +257,14 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
   return out;
 }
 
-function behaviourEntry({ behaviourPrefix: prefix, labelLimits }: Pick<PageSpec, "behaviourPrefix" | "labelLimits">, { name, description = "Host-provided behaviour.", childAttrs = [], labelAttrs = [], stateAttrs = [] }: Omit<CustomBehaviourDef, "valuePattern"> & Pick<BehaviourDefinition, "stateAttrs">): GuideBehaviour {
+function behaviourEntry({ behaviourPrefix: prefix, labelLimits }: Pick<PageSpec, "behaviourPrefix" | "labelLimits">, { name, description = "Host-provided behaviour.", childAttrs = [], labelAttrs = [], stateAttrs = [], options }: Omit<CustomBehaviourDef, "valuePattern"> & Pick<BehaviourDefinition, "stateAttrs">): GuideBehaviour {
   return {
     attribute: `data-${prefix}-${name}`,
     name,
     description: description.replace(/\bdata-b-/g, `data-${prefix}-`),
     // Some states are accepted as child attributes too, but writing them in the HTML does nothing.
     childAttributes: childAttrs.filter((a) => !stateAttrs.includes(a)).map((a) => `data-${prefix}-${a}`),
+    ...(options ? { options } : {}),
     ...(labelAttrs.length ? { labels: Object.fromEntries(labelAttrs.map((a) => [`data-${prefix}-${a}`, labelLimits.get(a.toLowerCase()) ?? MAX_LABEL])) } : {}),
     ...(stateAttrs.length ? { stateAttributes: stateAttrs.map((a) => `data-${a}`) } : {}),
   };
@@ -274,7 +277,8 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
     const list: GuideBehaviour[] = [];
     for (const def of Object.values(BEHAVIOUR_CATALOG) as BehaviourDefinition[]) {
       if (def.bundle !== bundle || !spec.enabledBehaviours.has(def.name)) continue;
-      list.push(behaviourEntry(spec, def));
+      // With code of its own, the site says itself which options there are.
+      list.push(behaviourEntry(spec, spec.customBehaviours.has(def.name) ? { ...def, options: undefined } : def));
     }
     if (list.length > 0) bundles[bundle] = list;
   }
@@ -629,6 +633,13 @@ export function buildDesignGuide<TContext = Record<string, unknown>>(
   return guide;
 }
 
+function optionsText(options: GuideBehaviour["options"]): string {
+  if (!options) return "";
+  const { "": plain, ...named } = options;
+  const list = Object.entries(named).map(([name, does]) => `\`${name.endsWith(":") ? `${name} …` : name}\` (${does})`);
+  return `${plain ? ` Value: ${plain}.` : ""}${list.length ? ` Options: ${list.join(", ")}.` : plain ? "" : " No options."}`;
+}
+
 function cardText(c: GuideSlot["cardinality"]): string {
   if (c === "depends on the page") return c;
   return c.max === null ? `${c.min}+` : c.min === c.max ? `${c.min}` : `${c.min}–${c.max}`;
@@ -713,7 +724,7 @@ export function designGuideToMarkdown(guide: DesignGuide): string {
       const kids = b.childAttributes.length ? ` Parts: ${b.childAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
       const states = b.stateAttributes?.length ? ` Sets, for your CSS: ${b.stateAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
       const labels = b.labels ? ` Longest text: ${Object.entries(b.labels).map(([a, max]) => `\`${a}\` ${max} characters`).join(", ")}.` : "";
-      lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${labels}${states}`);
+      lines.push(`- \`${b.attribute}\`: ${b.description}${optionsText(b.options)}${kids}${labels}${states}`);
     }
     lines.push("");
   }

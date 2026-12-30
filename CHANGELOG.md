@@ -14,6 +14,9 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **A site that plays its clips itself can have every video ready for that.** With `media: { video: { attributes: "silent-loop" } }`, each `<video>` gets `muted loop playsinline`, whatever the agent wrote, and the guide says so.
 - **A warning for a video that nobody can play.** Without `controls`, and without a behaviour on or around it that plays it, a `<video>` stays a still picture. The agent now hears that as `video-no-controls`, and the guide says how a video starts.
 
+- **The guide lists the options of each behaviour, and an unknown one gets a warning.** `data-b-reveal="slide-up; delay: 80ms"` did nothing and nobody said so. Now the agent hears which part does nothing, which options there are, and which one it probably meant. `data-b-typewriter="speed: 40ms"` gets one too, because those words would be typed on the page. The page itself stays as it was written.
+- **Your own behaviours can name their options.** With `options: { "speed:": "seconds for one round", soft: "a softer edge" }` in `customBehaviours`, they are in the guide and the check knows them. A behaviour that doesn't name any is not checked for it.
+
 ### Fixed
 
 - **`!IMPORTANT` in capitals, or with a CSS escape in it, is taken out like any other.** It stayed in the page's CSS, and the checks did not see it. It could hide a protected part.
@@ -27,10 +30,11 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ### When you update
 
+- Does your site put code of its own in the place of a built-in behaviour, with `registerBehaviour()`? Name it in `customBehaviours`, with its `options`. Otherwise its options are checked, and explained in the guide, as those of the built-in one.
 - Does your own script start every `<video>`? Set `attributes: "silent-loop"`, or your pages get the warning `video-no-controls`.
 - Does your `validateSrc` return a `srcset`? It now also gets on `<source>`. Return it only for `use: "img"` when you don't want that.
 - `links.resolve` is now called after the other attributes of the same link are checked. Links are still asked about once each, in their order.
-- Do you have translations of your own? Add `css-important-not-here`, `label-cut`, `label-too-long` and `video-no-controls`.
+- Do you have translations of your own? Add `css-important-not-here`, `label-cut`, `label-too-long`, `video-no-controls`, `behaviour-option-unknown`, `behaviour-option-nearest`, `behaviour-no-options` and `behaviour-option-typed`.
 
 ## 0.15.1, 29 December 2026
 

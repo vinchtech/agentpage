@@ -17,6 +17,9 @@ import {
   suggestBehaviour,
   type BehaviourValueKind,
   type PageBundle,
+  suggestOption,
+  unknownOptions,
+  type BehaviourContract,
 } from "../behaviours/manifest.js";
 import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
@@ -899,6 +902,20 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   };
 
   const behaviourAttrStart = `data-${spec.behaviourPrefix}-`;
+  /** An option that a behaviour does nothing with, once per page. */
+  const warnOption = (attr: string, option: string, { options = {}, holds = {} }: BehaviourContract, pos: number) => {
+    const key = `${attr} ${option}`;
+    if (optionsWarned.has(key)) return;
+    optionsWarned.add(key);
+    const name = option.slice(0, 40);
+    if (holds[""]) return pushWarn(pos, "behaviour-option-typed", { attr, option: name });
+    const names = Object.keys(options).filter(Boolean);
+    if (!names.length) return pushWarn(pos, "behaviour-no-options", { attr, option: name });
+    const nearest = suggestOption(option, names);
+    pushWarn(pos, nearest ? "behaviour-option-nearest" : "behaviour-option-unknown", { attr, option: name, ...(nearest ? { nearest } : {}), options: names.join(", ") });
+  };
+  const optionsWarned = new Set<string>();
+
   /**
    * One `data-*` attribute of the author's: the checked attribute to write, or null when it is dropped (and reported).
    * What it takes the place of goes in `replaced`.
@@ -944,7 +961,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       pushErr(pos, "behaviour-value-invalid", { attr });
       return null;
     }
-    const { holds = {}, replaces = [] } = behaviourContract(spec, canonical);
+    const contract = behaviourContract(spec, canonical);
+    const { holds = {}, replaces = [] } = contract;
+    for (const option of unknownOptions(contract, rawVal)) warnOption(attr, option, contract, pos);
     let val: string | null = rawVal;
     if (holds[""] && rawVal.trim()) val = behaviourValue(holds[""], rawVal.trim(), tag, pos, canonical);
     else if (Object.keys(holds).some((k) => k.endsWith(":"))) {
