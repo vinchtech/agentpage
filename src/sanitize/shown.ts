@@ -588,6 +588,14 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     work.spend(0.2 + floaters.length / 2);
     return /float/i.test(elements[e]!.style ?? "") || floaters.some((rule) => states(rule)(e) !== false);
   };
+  let layers: StyleRule[] | undefined;
+  /** Whether this always takes whole lines, so that what comes after it starts on a new one. */
+  const blockly = (e: number): boolean => {
+    if (!BLOCKS.has(elements[e]!.tag) || /display|position/i.test(elements[e]!.style ?? "") || floating(e)) return false;
+    layers ??= css.rules.filter((rule) => rule.declarations.has("display") || rule.declarations.has("position"));
+    work.spend(0.2 + layers.length / 2);
+    return !layers.some((rule) => states(rule)(e) !== false);
+  };
   let lifters: { rule: StyleRule; by: string }[] | undefined;
   /** What moves this element up and all that comes after it along with it, and how far; only that of the page itself. */
   const lifts = (e: number): { n: number; blame: Blame } | null => {
@@ -606,7 +614,7 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
   /** Whether the page gives something a height of its own, so that its text does not say how high it is. */
   const isTall = (): boolean => (tall ??= [...css.rules.filter((rule) => rule.origin !== "host").map((rule) => rule.declarations), ...elements.map((el) => el.style)].some((own) =>
     own && (typeof own === "string" ? HAS_HEIGHT.test(own) : [...own].some(([prop, { text }]) => HAS_HEIGHT.test(`${prop}:${text}`)))));
-  return { elements, boxName, floating, tall: isTall, lifts, sheets, textOf, seats, frames: css.frames, siteFrames: css.siteFrames ?? new Map<string, never>(), timeIn, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
+  return { elements, boxName, floating, blockly, tall: isTall, lifts, sheets, textOf, seats, frames: css.frames, siteFrames: css.siteFrames ?? new Map<string, never>(), timeIn, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
 }
 type Page = ReturnType<typeof page>;
 
@@ -985,7 +993,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       if (!line && (around.rtl || /reverse/.test(around.get("flex-direction") ?? ""))) return null;
       const share = line ? around.align : /^(?:|normal|start|flex-start|left|stretch|baseline|\s)+$/.test(at) ? 0 : /^\s*center\s*$/.test(at) ? 0.5 : null;
       const parent = elements[el.parent];
-      const before = !first ? (around.layout === "column" ? 0 : Number.POSITIVE_INFINITY) : parent?.text || parent?.filled ? (parent.textLength ?? Number.POSITIVE_INFINITY) * around.font : 0;
+      const before = !first ? (around.layout === "column" || (line && !parent?.text && !parent?.filled && p.blockly(el.previous)) ? 0 : Number.POSITIVE_INFINITY) : parent?.text || parent?.filled ? (parent.textLength ?? Number.POSITIVE_INFINITY) * around.font : 0;
       return share === null ? null : Math.min(spare, share * spare + Math.min(before, screen.width));
     })();
     /**
@@ -1041,7 +1049,8 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const room = around.layout === "" && !around.upright ? 0 : around.height === null ? Number.POSITIVE_INFINITY : Math.max(0, around.height - HIGH);
       y = [mt + down[0]! + sunk, first ? mt + down[1]! + sunk + room : Number.POSITIVE_INFINITY];
     }
-    let lower = out ? 0 : Math.max(0, -mb) + Math.max(0, (top ? top[0] : bottom ? -bottom[1] : 0));
+    // In something that lies apart from the page, a line that gets higher makes the page no longer.
+    let lower = out ? 0 : (around.adrift ? sunk : 0) + Math.max(0, -mb) + Math.max(0, (top ? top[0] : bottom ? -bottom[1] : 0));
     let size = around.size;
     let turned: Matrix | null = null;
     const turning = by(...MOVING);

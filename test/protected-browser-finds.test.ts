@@ -321,9 +321,11 @@ describe("small things with the same result", () => {
     ".w{background:#fff}.w .buy{display:contents;mix-blend-mode:difference}",
     { css: ".in{float:right}a{margin-right:-300px}", html: INSIDE },
     { css: ".box{position:absolute}.in{padding-left:100vw;float:right}", html: INSIDE },
+    { css: "div{display:inline-block}a{margin-left:-200px}", html: INSIDE },
+    { css: ".box{display:inline-block;margin-left:-200px}", html: INSIDE },
     { css: ".box,.in{padding-left:100vw;float:right}a{margin-right:-100vw}", html: INSIDE },
   ]);
-  warns([".buy::first-line{line-height:0}.w .buy{padding:0}"]);
+  warns([".buy::first-line{line-height:0}.w .buy{padding:0}", { css: ".in{position:absolute}a{vertical-align:-900px}", html: INSIDE }]);
   accepts([
     ".w .buy{background:none;color:#063}.w .buy::before{content:'';position:absolute;inset:0;background:inherit}",
     ".w .buy::before{content:'';position:absolute;inset:0;background:inherit;z-index:-1;filter:blur(20px)}",
@@ -331,6 +333,9 @@ describe("small things with the same result", () => {
     ".buy::first-line{line-height:1}",
     { css: ".in{float:right;padding:1rem}a{margin-right:-1rem}", html: INSIDE },
     { css: ".box,.in{float:right;padding:1rem}", html: INSIDE },
+    { css: "div{display:inline-block}a{margin-left:-20px}", html: INSIDE },
+    { css: "p{float:left;width:300px}.box{display:inline-block;margin-left:-200px}", html: INSIDE },
+    { css: ".in{position:absolute}.w .buy{vertical-align:-4px}", html: INSIDE },
     { css: ".box{position:absolute}.in{padding-left:2rem;float:right}", html: INSIDE },
   ]);
 });
