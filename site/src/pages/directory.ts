@@ -3,7 +3,7 @@ import { button, card, cells, columns, empty, head, pager } from "../components.
 import { html } from "../html.ts";
 import { layout } from "../layout.ts";
 
-const shown = (s: Site) => card({ level: "h2", href: `https://${s.host}/`, title: s.name, picture: s.picture_at ? { src: `/directory/pictures/${pictureOf(s.host)}?${s.picture_at.slice(0, 10)}`, alt: "" } : null, note: s.host, text: s.about });
+const shown = (s: Site) => card({ level: "h2", href: `https://${s.host}/`, title: s.name, picture: s.picture_at ? { src: `/directory/pictures/${pictureOf(s.host)}?${Date.parse(s.picture_at)}`, alt: "" } : null, note: s.host, text: s.about });
 const to = (n: number) => ({ href: `/directory?page=${n}`, text: `Page ${n}` });
 
 export function directoryPage(sites: readonly Site[], page: number, more: boolean): string {
