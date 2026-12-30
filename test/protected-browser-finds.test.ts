@@ -322,6 +322,7 @@ describe("small things with the same result", () => {
     { css: ".in{float:right}a{margin-right:-300px}", html: INSIDE },
     { css: ".box{position:absolute}.in{padding-left:100vw;float:right}", html: INSIDE },
     { css: "div{display:inline-block}a{margin-left:-200px}", html: INSIDE },
+    ".w .buy{width:900px}*{text-align:end;display:inline}",
     { css: ".box{display:inline-block;margin-left:-200px}", html: INSIDE },
     { css: ".box,.in{padding-left:100vw;float:right}a{margin-right:-100vw}", html: INSIDE },
   ]);
@@ -334,6 +335,8 @@ describe("small things with the same result", () => {
     { css: ".in{float:right;padding:1rem}a{margin-right:-1rem}", html: INSIDE },
     { css: ".box,.in{float:right;padding:1rem}", html: INSIDE },
     { css: "div{display:inline-block}a{margin-left:-20px}", html: INSIDE },
+    ".w .buy{width:900px;max-width:100%}*{text-align:end;display:inline}",
+    ".box{text-align:right}.w .buy{width:50%}",
     { css: "p{float:left;width:300px}.box{display:inline-block;margin-left:-200px}", html: INSIDE },
     { css: ".in{position:absolute}.w .buy{vertical-align:-4px}", html: INSIDE },
     { css: ".box{position:absolute}.in{padding-left:2rem;float:right}", html: INSIDE },

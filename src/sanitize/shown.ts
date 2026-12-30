@@ -1265,8 +1265,9 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
 function outOfSight(f: Frame): Blame | null {
   const lost = f.gone ?? f.unseen ?? f.tiny ?? f.tight["letter-spacing"] ?? f.tight["word-spacing"];
   if (lost) return lost;
-  const on = f.snug ? 0 : f.pull;
   for (const { left, top, width, height, rolls, page } of f.cuts) {
+    // At the end of its line already, it only goes on past that by what is wider than all of it.
+    const on = f.snug ? Math.max(0, f.pull - width) : f.pull;
     const [x0, x1] = [left[0] + on, left[1] + on];
     const beside = (i: number) => x1 + i <= SOME_WIDTH - WIDE + f.pads || (!rolls[0] && x0 + i >= width - SOME_WIDTH);
     if (beside(0)) return f.moved ?? { what: "a box that cuts it off" };
