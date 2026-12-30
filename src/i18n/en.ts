@@ -68,6 +68,8 @@ export const EN_MESSAGES: Readonly<Record<string, string>> = {
   // Behaviours
   "behaviour-unknown": "Unknown behaviour \"{attr}\".{suggestion}",
   "behaviour-disabled": "Behaviour \"{name}\" is not enabled for this page.",
+  "label-cut": "\"{attr}\" has {length} characters. Only the first {max} are on the page: make it shorter.",
+  "label-too-long": "\"{attr}\" has {length} characters, and at most {max} fit. Make it shorter.",
   "behaviour-value-invalid": "The value of \"{attr}\" is not allowed.",
   "behaviour-value-address": "\"{attr}\" takes no address. Use a link or an image for it.",
   "behaviour-limit": "Too many behaviour attributes (maximum {max}).",

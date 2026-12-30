@@ -8,6 +8,8 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 - **A page can keep `!important`.** Set `css: { allowImportant: true }` with `isolation: "shadow-dom"`, and rules such as `.art-phone { display: none !important }` come out as they were written. The checks on hidden and covered parts, on faded parts, on hidden text and on contrast weigh it as browsers do: above styles in the HTML, above animations, and with layers the other way around. It is taken out with the new warning `css-important-not-here` where it could undo what your site does: in `:host` rules, `@keyframes` and layers named `ap-…`, with `revert-layer`, and on animations, transitions and `scroll-behavior`. The guide says all this to the agent.
 - **With that option, colours are checked at every moment.** A protected part whose text only gets the colour of its background on some screens or in some states is refused too.
+- **`links.resolve` sees the link's other attributes.** Its third argument has them, checked and as they will be on the page: `resolve: (href, ctx, { attrs }) => …`. So a label such as `data-b-message` on a link can go into the attributes that your rule writes, without counting links. For an address in a behaviour, `behaviour` names the attribute it is in.
+- **A behaviour of your own says how long its labels may be.** With `maxLabel: 300`, a label in its `labelAttrs` of up to 300 characters stays whole, and a longer one is refused with `label-too-long`. The guide names the longest text per label.
 
 ### Fixed
 
@@ -15,9 +17,14 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **A declaration with another word after the `!` is refused** with `css-invalid-value`. Browsers drop such a declaration, while the check counted it: `visibility: visible !ie` after `visibility: hidden` passed, and the part stayed hidden.
 - **`!important` in layers of your own `baseCss`** counts in the order that browsers use, so the first layer wins.
 
+### Better
+
+- **No label is cut without a word.** A label has room for 120 characters, and the text of a scene for 200. What is longer was cut in silence; now the warning `label-cut` says so.
+
 ### When you update
 
-- Do you have translations of your own? Add `css-important-not-here`.
+- `links.resolve` is now called after the other attributes of the same link are checked. Links are still asked about once each, in their order.
+- Do you have translations of your own? Add `css-important-not-here`, `label-cut` and `label-too-long`.
 
 ## 0.15.1, 29 December 2026
 

@@ -37,6 +37,8 @@ Agents can write their own animations in CSS. When a visitor asked for less move
 
 Name it in your page rules with `customBehaviours`, and add the code in the browser with `registerBehaviour()` from `pagebyagent/behaviours`. The agent then reads about it in the guide.
 
+Does it have a short text of its own, such as a caption or a message? Name that attribute in `labelAttrs`, so it is part of the text you review. `maxLabel` says how many characters fit. A longer one is refused, and the agent hears why.
+
 ## Video
 
 YouTube and Vimeo work when you turn them on. The site takes the number of the video and builds the player itself, so a lookalike address never gets in.

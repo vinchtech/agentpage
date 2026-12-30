@@ -6,11 +6,11 @@ import { z } from "zod";
 import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES, type BehaviourBundle, type BehaviourDefinition } from "../behaviours/manifest.js";
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { CSS_RULES } from "../sanitize/css.js";
-import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
+import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, MAX_LABEL, SVG_ATTRS } from "../sanitize/html.js";
 import { HEAD_LIMITS } from "../render/head.js";
 import { longestFor } from "../sanitize/values.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
-import { behaviourContract, resolveSlotCardinality, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, resolveSlotCardinality, type CustomBehaviourDef, type PageSpec, type SlotDef } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { resolveToolNames, type DesignToolNames } from "./names.js";
 
@@ -81,6 +81,8 @@ export interface GuideBehaviour {
   name: string;
   description: string;
   childAttributes: string[];
+  /** How many characters a label among those may have, by attribute. */
+  labels?: Record<string, number>;
   /** Attributes the behaviour writes itself while it runs: for CSS selectors, not for the HTML. */
   stateAttributes?: string[];
 }
@@ -253,13 +255,14 @@ function buildSlots<TContext>(spec: PageSpec<TContext>, ctx: TContext | undefine
   return out;
 }
 
-function behaviourEntry(prefix: string, name: string, description: string, childAttrs: readonly string[] = [], stateAttrs: readonly string[] = []): GuideBehaviour {
+function behaviourEntry({ behaviourPrefix: prefix, labelLimits }: Pick<PageSpec, "behaviourPrefix" | "labelLimits">, { name, description = "Host-provided behaviour.", childAttrs = [], labelAttrs = [], stateAttrs = [] }: Omit<CustomBehaviourDef, "valuePattern"> & Pick<BehaviourDefinition, "stateAttrs">): GuideBehaviour {
   return {
     attribute: `data-${prefix}-${name}`,
     name,
     description: description.replace(/\bdata-b-/g, `data-${prefix}-`),
     // Some states are accepted as child attributes too, but writing them in the HTML does nothing.
     childAttributes: childAttrs.filter((a) => !stateAttrs.includes(a)).map((a) => `data-${prefix}-${a}`),
+    ...(labelAttrs.length ? { labels: Object.fromEntries(labelAttrs.map((a) => [`data-${prefix}-${a}`, labelLimits.get(a.toLowerCase()) ?? MAX_LABEL])) } : {}),
     ...(stateAttrs.length ? { stateAttributes: stateAttrs.map((a) => `data-${a}`) } : {}),
   };
 }
@@ -271,14 +274,14 @@ function buildBehaviours<TContext>(spec: PageSpec<TContext>, styleHooks?: readon
     const list: GuideBehaviour[] = [];
     for (const def of Object.values(BEHAVIOUR_CATALOG) as BehaviourDefinition[]) {
       if (def.bundle !== bundle || !spec.enabledBehaviours.has(def.name)) continue;
-      list.push(behaviourEntry(prefix, def.name, def.description, def.childAttrs, def.stateAttrs));
+      list.push(behaviourEntry(spec, def));
     }
     if (list.length > 0) bundles[bundle] = list;
   }
   const custom: GuideBehaviour[] = [];
   for (const def of spec.customBehaviours.values()) {
     if (!spec.enabledBehaviours.has(def.name.toLowerCase())) continue;
-    custom.push(behaviourEntry(prefix, def.name, def.description ?? "Host-provided behaviour.", def.childAttrs));
+    custom.push(behaviourEntry(spec, def));
   }
   return {
     prefix,
@@ -701,7 +704,8 @@ export function designGuideToMarkdown(guide: DesignGuide): string {
     for (const b of list) {
       const kids = b.childAttributes.length ? ` Parts: ${b.childAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
       const states = b.stateAttributes?.length ? ` Sets, for your CSS: ${b.stateAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
-      lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${states}`);
+      const labels = b.labels ? ` Longest text: ${Object.entries(b.labels).map(([a, max]) => `\`${a}\` ${max} characters`).join(", ")}.` : "";
+      lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${labels}${states}`);
     }
     lines.push("");
   }

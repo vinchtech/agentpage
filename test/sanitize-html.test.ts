@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { nlFormatter } from "../src/i18n/nl.js";
+import { buildDesignGuide, designGuideToMarkdown } from "../src/mcp/guide.js";
 import { sanitizeHtml, toPortableHtml } from "../src/sanitize/html.js";
 import { checkMarkdownLinks } from "../src/sanitize/markdown.js";
-import { definePageSpec } from "../src/spec/index.js";
+import { definePageSpec, type LinkDetails } from "../src/spec/index.js";
 
 const shopSpec = definePageSpec<{ liveUrl: string; rel: string }>({
   name: "shop-test",
@@ -381,6 +382,63 @@ describe("link, contact and video options", () => {
     const without = sanitizeHtml(html, spec, { context: {} });
     expect(without.html).toBe(`<a href="#contact">Ask</a>`);
     expect(without.warnings.map((w) => w.code)).toEqual(["behaviour-unknown"]);
+  });
+
+  describe("a label of the site's own behaviour", () => {
+    const seen: LinkDetails[] = [];
+    const own = (maxLabel?: number) =>
+      definePageSpec({
+        name: "own",
+        isolation: "shadow-dom",
+        customBehaviours: [{ name: "contact", childAttrs: ["message"], labelAttrs: ["message"], maxLabel }],
+        links: { policy: "https-and-anchors", resolve: (href, _ctx, link) => { seen.push(link); return href === "#contact" ? { href: "/contact", attrs: { "data-text": link.attrs["data-b-message"] ?? "" } } : undefined; } },
+        media: spec.media,
+      });
+    const run = (label: string, maxLabel?: number, formatter?: typeof nlFormatter) => sanitizeHtml(`<a href="#contact" data-b-message="${label}" title="T">Ask</a>`, own(maxLabel), { formatter });
+
+    it("reaches the site's link rule, checked", () => {
+      const html = `<a href="#contact" data-b-message="I'd like the &quot;logo&quot;" title="T" data-other="x">Ask</a>`;
+      seen.length = 0;
+      const r = sanitizeHtml(html, own());
+      expect(seen).toEqual([{ attrs: { "data-b-message": `I'd like the "logo"`, title: "T" } }]);
+      expect(r.html).toContain(`href="/contact"`);
+      expect(r.html).toMatch(/data-text="I(?:'|&#39;)d like the &quot;logo&quot;"/);
+    });
+
+    it("names the attribute for an address in a behaviour", () => {
+      seen.length = 0;
+      sanitizeHtml(`<button type="button" data-b-share data-b-share-url="https://a.example/">Share</button>`, own());
+      expect(seen).toEqual([{ attrs: {}, behaviour: "share-url" }]);
+    });
+
+    it("is as long as the behaviour says, and refused when it is longer", () => {
+      const fits = run("x".repeat(300), 300);
+      expect(fits.warnings).toEqual([]);
+      expect(fits.html).toContain(`data-text="${"x".repeat(300)}"`);
+      const long = run("x".repeat(301), 300);
+      expect(long.errors.map((e) => e.code)).toEqual(["label-too-long"]);
+      expect(long.errors[0]!.message).toBe('"data-b-message" has 301 characters, and at most 300 fit. Make it shorter.');
+      expect(long.html).not.toContain("xxx");
+      expect(run("x".repeat(301), 300, nlFormatter).errors.map((e) => e.message).join()).toContain("heeft 301 tekens, en er passen er hoogstens 300");
+      // Also past the longest attribute.
+      expect(run("x".repeat(1500), 1500).html).toContain("x".repeat(1500));
+    });
+
+    it("is cut with a warning without a length of its own", () => {
+      const cut = run("x".repeat(130));
+      expect(cut.html).toContain(`data-b-message="${"x".repeat(120)}"`);
+      expect(cut.warnings.map((w) => w.code)).toEqual(["label-cut"]);
+      expect(run("x".repeat(130), undefined, nlFormatter).warnings[0]!.message).toContain("Alleen de eerste 120 staan op de pagina");
+      expect(sanitizeHtml(`<ap-icon name="a:b" label="${"x".repeat(130)}"></ap-icon>`, own()).warnings.map((w) => w.code)).toEqual(["label-cut"]);
+    });
+
+    it("has its length in the guide", () => {
+      const guide = buildDesignGuide(own(300));
+      expect(guide.behaviours.custom[0]!.labels).toEqual({ "data-b-message": 300 });
+      expect(designGuideToMarkdown(guide)).toContain("Longest text: `data-b-message` 300 characters.");
+      expect(buildDesignGuide(own()).behaviours.custom[0]!.labels).toEqual({ "data-b-message": 120 });
+      expect(() => own(0)).toThrow(/maxLabel/);
+    });
   });
 
   it("refuses mailto, tel and http, and rewrites external links but reports the real address", () => {

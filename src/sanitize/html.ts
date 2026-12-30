@@ -22,7 +22,7 @@ import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { checkScene } from "../scene/check.js";
 import type { ScenePayload } from "../scene/protocol.js";
-import { behaviourContract, type MediaAssetRule, type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, type LinkDetails, type MediaAssetRule, type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
 import { addressForRule, isUnsafeScheme, isWeb, judgeMedia, readAddress } from "./address.js";
 import { isOverBytes, sanitizeInlineStyle, sanitizeSvgValue } from "./css.js";
@@ -133,6 +133,9 @@ const WIDTH_FROM_ATTR = new Set(["img", "video", "iframe", "svg"]);
 const MAX_ICONS_DEFAULT = 300;
 const MAX_EXTERNAL_LINKS_DEFAULT = 10;
 const MAX_TRACK_LEN = 16_000;
+/** Characters of a label, unless its behaviour says how many (`maxLabel`), and of what a scene shows. */
+export const MAX_LABEL = 120;
+const MAX_SCENE_LABEL = 200;
 
 const words = (s: string): Set<string> => new Set(s.trim().split(/\s+/));
 
@@ -788,8 +791,19 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     answered?: boolean;
   }
 
+  /** A label, whole or cut with a warning. Null when it is longer than its behaviour allows (and reported). */
+  const labelText = (attr: string, value: string, pos: number, max = MAX_LABEL, limit?: number): string | null => {
+    if (limit !== undefined && value.length > limit) {
+      pushErr(pos, "label-too-long", { attr, length: value.length, max: limit });
+      return null;
+    }
+    if (limit !== undefined || value.length <= max) return value;
+    pushWarn(pos, "label-cut", { attr, length: value.length, max });
+    return value.slice(0, max);
+  };
+
   /** An address that the page sends visitors to, judged as their browser reads it. Null when it is refused (and reported). */
-  const takeLink = (written: string, pos: number): PageLink | null => {
+  const takeLink = (written: string, pos: number, details: LinkDetails): PageLink | null => {
     const href = written.trim();
     const refuse = (reason: string) => {
       pushErr(pos, "link-invalid", { href: href.slice(0, 200), reason });
@@ -803,7 +817,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     if (web && (url.username || url.password)) return refuse(`it opens ${url.hostname}, not the name before the @`);
     if (web && !address.full) return refuse(`it opens ${url.hostname}; write the whole address, starting with https://`);
 
-    const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(addressForRule(href), ctx) : undefined;
+    const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(addressForRule(href), ctx, details) : undefined;
     if (answer) {
       if ("refuse" in answer) return refuse(answer.refuse);
       if (!isResolvable(answer.href)) return refuse("the site's own address for it is not a valid link");
@@ -854,9 +868,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   };
 
   /** A behaviour's value, checked as the thing it is. Null when it is refused (and reported). */
-  const behaviourValue = (kind: BehaviourValueKind, value: string, tag: string, pos: number): string | null => {
+  const behaviourValue = (kind: BehaviourValueKind, value: string, tag: string, pos: number, behaviour: string): string | null => {
     if (kind === "text" || kind === "phrases") return pageText(value, pos, kind);
-    if (kind === "link") return takeLink(value, pos)?.href ?? null;
+    if (kind === "link") return takeLink(value, pos, { attrs: {}, behaviour })?.href ?? null;
     if (kind !== "video") return takeFile(kind, value, tag, pos)?.resolvedSrc ?? null;
     const video = parseEmbed(value);
     if (video) return takeEmbed(video, value, pos) && !embeds?.asLinks?.(ctx) ? video.embed : null;
@@ -896,7 +910,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       }
       if (spec.replacedParts.has(rest)) replaced.push({ attr, paragraph: false });
       const kind = spec.childValues.get(rest);
-      const val = spec.allowedLabelAttrs.has(rest) ? pageText(rawVal.slice(0, 120), pos) : kind && rawVal.trim() ? behaviourValue(kind, rawVal, tag, pos) : plainValue(attr, rawVal, pos);
+      const label = spec.allowedLabelAttrs.has(rest) ? labelText(attr, rawVal, pos, MAX_LABEL, spec.labelLimits.get(rest)) : undefined;
+      const val = label !== undefined ? label && pageText(label, pos) : kind && rawVal.trim() ? behaviourValue(kind, rawVal, tag, pos, rest) : plainValue(attr, rawVal, pos);
       return val === null ? null : `${attr}="${escAttr(val)}"`;
     }
     const canonical = spec.customBehaviours.has(rest) ? rest : resolveBehaviourName(rest);
@@ -920,7 +935,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     }
     const { holds = {}, replaces = [] } = behaviourContract(spec, canonical);
     let val: string | null = rawVal;
-    if (holds[""] && rawVal.trim()) val = behaviourValue(holds[""], rawVal.trim(), tag, pos);
+    if (holds[""] && rawVal.trim()) val = behaviourValue(holds[""], rawVal.trim(), tag, pos, canonical);
     else if (Object.keys(holds).some((k) => k.endsWith(":"))) {
       // Read as the runtime does: settings between semicolons, a name up to the first colon.
       val = rawVal
@@ -929,7 +944,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           const colon = setting.indexOf(":") + 1;
           const kind = holds[setting.slice(0, colon).trim().toLowerCase()];
           if (!kind || !setting.slice(colon).trim()) return plainValue(attr, setting, pos) ?? "";
-          const checked = behaviourValue(kind, setting.slice(colon).trim(), tag, pos);
+          const checked = behaviourValue(kind, setting.slice(colon).trim(), tag, pos, canonical);
           return checked === null ? "" : `${setting.slice(0, colon)} ${checked}`;
         })
         .join(";");
@@ -1039,7 +1054,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     let id: string | undefined;
     let cls = "";
     for (const [attr, value] of tok.attrs) {
-      if (attr === "label") label = transformText(value.trim().slice(0, 200));
+      if (attr === "label") label = transformText(labelText(attr, value.trim(), tok.pos, MAX_SCENE_LABEL) ?? "");
       else if (attr === "class") cls = cleanClasses(value, (bad) => pushWarn(tok.pos, "attr-class-invalid", { value: bad }));
       else if (attr === "id" || attr === "track") {
         if (!idOk(value)) pushErr(tok.pos, "attr-id-invalid", { value });
@@ -1224,7 +1239,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           }
           const size = rawSize && ICON_SIZE_RE.test(rawSize) ? rawSize : undefined;
           const rawLabel = attrMap.get("label");
-          const label = rawLabel ? transformText(rawLabel.slice(0, 120)) : undefined;
+          const label = rawLabel ? transformText(labelText("label", rawLabel, tok.pos) ?? "") : undefined;
           const classes = attrMap.get("class") ? cleanClasses(attrMap.get("class")!) : undefined;
           if (label) textChunks.push(label);
           const { line, column } = locAt(tok.pos);
@@ -1420,6 +1435,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     let hasValidSrc = false;
     let idForHeading: string | undefined;
     let link: PageLink | null = null;
+    let hrefToResolve: string | undefined;
+    const pageLink = (href: string, attrs: Record<string, string>): PageLink | null => {
+      const taken = takeLink(href, tok.pos, { attrs });
+      if (taken && !taken.answered) unanswered.add(tok.pos);
+      for (const anchor of taken?.anchors ?? []) anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
+      return taken;
+    };
     const replaced: Replaced["attrs"] = [];
     let dropElement = false;
     let hasAlt = false;
@@ -1454,7 +1476,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         continue;
       }
 
-      const maxLen = attr === "d" ? spec.html.maxPathLength : attr.endsWith("-track") ? MAX_TRACK_LEN : spec.html.maxAttributeLength;
+      const maxLen = attr === "d" ? spec.html.maxPathLength : attr.endsWith("-track") ? MAX_TRACK_LEN : Math.max(spec.html.maxAttributeLength, attr.startsWith(behaviourAttrStart) ? (spec.labelLimits.get(attr.slice(behaviourAttrStart.length)) ?? 0) : 0);
       if (rawVal.length > maxLen) {
         pushErr(tok.pos, "attr-too-long", { attr, tag, max: maxLen });
         continue;
@@ -1530,9 +1552,9 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
             else pushErr(tok.pos, href === ITEM_HREF ? "link-needs-item" : "link-item-whole", {});
             continue;
           }
-          link = takeLink(href, tok.pos);
-          if (link && !link.answered) unanswered.add(tok.pos);
-          for (const anchor of link?.anchors ?? []) anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
+          // The site's own rule also gets the other attributes, once they are checked.
+          if (spec.links.resolve) hrefToResolve = href;
+          else link = pageLink(href, {});
           continue;
         }
 
@@ -1618,6 +1640,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
       pushErr(tok.pos, "attr-not-allowed", { attr, tag });
     }
 
+    if (hrefToResolve !== undefined) link = pageLink(hrefToResolve, Object.fromEntries(asWritten(outAttrs)));
     if (link) {
       const { rewriteExternal } = spec.links;
       outAttrs.unshift(`href="${escAttr(link.external && rewriteExternal ? rewriteExternal(link.href, ctx) : link.href)}"`);

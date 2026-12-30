@@ -68,6 +68,8 @@ export const NL_MESSAGES: Readonly<Record<string, string>> = {
   // Behaviours
   "behaviour-unknown": "Onbekend gedrag \"{attr}\".{suggestion}",
   "behaviour-disabled": "Het gedrag \"{name}\" is op deze pagina niet ingeschakeld.",
+  "label-cut": "\"{attr}\" heeft {length} tekens. Alleen de eerste {max} staan op de pagina: maak het korter.",
+  "label-too-long": "\"{attr}\" heeft {length} tekens, en er passen er hoogstens {max}. Maak het korter.",
   "behaviour-value-invalid": "De waarde van \"{attr}\" is niet toegestaan.",
   "behaviour-value-address": "\"{attr}\" neemt geen adres. Gebruik er een link of een afbeelding voor.",
   "behaviour-limit": "Te veel gedragsattributen (maximaal {max}).",

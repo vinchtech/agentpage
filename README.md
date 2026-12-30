@@ -475,9 +475,18 @@ The agent calls the guide, previews a draft, reads the diagnostics, edits, and p
 pagebyagent knows how to check, draw and edit a page. It knows nothing about any app that uses it: no app's names, prices, contact forms, old attribute names or link rules. Before adding something, ask whether an app you have never heard of would use it. If not, it goes in your app, through what the spec already offers:
 
 - **Your own live parts:** `slots`, filled in by your `resolveSlots`.
-- **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse), and is asked once for each; say what it does in `links.description`, so the agent reads it in the guide.
+- **Your own link rules:** `links.resolve` decides about each link (allow, change or refuse), and is asked once for each; say what it does in `links.description`, so the agent reads it in the guide. Its third argument has the link's other attributes, already checked, so a label of your own behaviour can go into what you write:
+
+  ```ts
+  customBehaviours: [{ name: "contact", childAttrs: ["message"], labelAttrs: ["message"], maxLabel: 300 }],
+  links: {
+    policy: "https-and-anchors",
+    resolve: (href, ctx, { attrs }) =>
+      href === "#contact" ? { href: "/contact", attrs: { "data-text": attrs["data-b-message"] ?? "" } } : undefined,
+  },
+  ```
 - **`!important`:** taken out of the page's CSS with a warning, unless you set `css: { allowImportant: true }` with `isolation: "shadow-dom"`. The checks then follow it as browsers do, with layers in reverse and above animations, so a page that hides, covers or fades a protected part with it is refused. It never stays in `:host` rules, in `@keyframes`, in layers named `ap-…`, with `revert-layer`, or on animations, transitions and `scroll-behavior`, so what your site does for visitors who asked for less motion keeps working.
-- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser. Name in `holds` which values are words or an address, and in `replaces` where the behaviour puts something in the place of what the page wrote. The checks go by those.
+- **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser. Name in `holds` which values are words or an address, and in `replaces` where the behaviour puts something in the place of what the page wrote. The checks go by those. `labelAttrs` are short words for visitors, such as a caption; `maxLabel` says how many characters fit (120 without it), and a longer one is refused.
 - **Your own names:** `behaviourPrefix`, `slotTag`, `iconTag` and a `tag` per slot.
 - **Pages written before you used pagebyagent:** rewrite them once when you move over.
 

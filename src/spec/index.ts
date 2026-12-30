@@ -86,6 +86,14 @@ export type LinkResolution =
   | { refuse: string }
   | undefined;
 
+/** What `links.resolve` gets to know about a link besides its address. */
+export interface LinkDetails {
+  /** The other attributes of the `<a>`, checked and as they will be on the page, by name: `attrs["data-b-message"]`. Empty for the address that a behaviour uses. */
+  readonly attrs: Readonly<Record<string, string>>;
+  /** The behaviour attribute that the address is in, without its prefix, such as `share-url`. Left out for the `href` of an `<a>`. */
+  readonly behaviour?: string;
+}
+
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   policy: "https-and-anchors" | "allowlist";
   /**
@@ -95,8 +103,10 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
    * checked or drawn: keep a count in the context of that one time. `href` is what the author wrote, or the full address
    * when a browser reads something else in it (`https:/x.nl`, `/\x.nl`). Unsafe schemes never get here, and the answer is
    * checked too. A link resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
+   * `link` has the link's other attributes, so that a label of your own behaviour can go into what you write:
+   * `(href, ctx, { attrs }) => href === "#contact" ? { href: "/contact", attrs: { "data-text": attrs["data-b-message"] ?? "" } } : undefined`.
    */
-  resolve?: (href: string, ctx: TContext) => LinkResolution;
+  resolve?: (href: string, ctx: TContext, link: LinkDetails) => LinkResolution;
   /** Your own link rules in plain words, for the design guide: what `resolve` refuses or changes. */
   description?: string;
   /** Maximum distinct external links allowed (default 10 for https-and-anchors/allowlist). */
@@ -203,6 +213,8 @@ export interface CustomBehaviourDef extends BehaviourContract {
   name: string;
   childAttrs?: readonly string[];
   labelAttrs?: readonly string[];
+  /** The most characters that a value of `labelAttrs` may have. A longer one is refused. Without it a label has room for 120, and what is longer is cut with a warning. */
+  maxLabel?: number;
   description?: string;
   /** Optional pattern the attribute value must match (e.g. a lens tag); otherwise the attribute is refused. */
   valuePattern?: RegExp;
@@ -312,6 +324,8 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
   readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
   readonly allowedChildAttrs: ReadonlySet<string>;
   readonly allowedLabelAttrs: ReadonlySet<string>;
+  /** The label attributes for which a behaviour says how long they may be (`maxLabel`). */
+  readonly labelLimits: ReadonlyMap<string, number>;
   /** The child attributes that hold words or an address (`holds` of the enabled behaviours). */
   readonly childValues: ReadonlyMap<string, BehaviourValueKind>;
   /** The child attributes on parts that an enabled behaviour fills itself (`replaces`). */
@@ -409,11 +423,15 @@ export function definePageSpec<TContext = Record<string, unknown>>(
   // What parts may carry is known once the enabled behaviours are (filled in below).
   const allowedChildAttrs = new Set<string>();
   const allowedLabelAttrs = new Set<string>();
+  const labelLimits = new Map<string, number>();
   const childValues = new Map<string, BehaviourValueKind>();
   const replacedParts = new Set<string>();
 
   for (const cb of input.customBehaviours ?? []) {
     const key = cb.name.toLowerCase();
+    if (cb.maxLabel !== undefined && !(Number.isInteger(cb.maxLabel) && cb.maxLabel > 0)) {
+      throw new TypeError(`definePageSpec("${input.name}"): maxLabel of the behaviour "${cb.name}" has to be a whole number above 0.`);
+    }
     // One that takes the place of a built-in behaviour keeps that one's contract, unless it brings its own.
     customBehaviours.set(key, { holds: CATALOG[key]?.holds, replaces: CATALOG[key]?.replaces, ...cb, name: key });
     enabledBehaviours.add(key);
@@ -430,6 +448,9 @@ export function definePageSpec<TContext = Record<string, unknown>>(
       for (const a of def?.childAttrs ?? []) allowedChildAttrs.add(a.toLowerCase());
       for (const a of def?.labelAttrs ?? []) allowedLabelAttrs.add(a.toLowerCase());
     }
+    const { labelAttrs = [], maxLabel } = customBehaviours.get(name) ?? {};
+    // Two behaviours can have the same label: the one with the most room decides.
+    if (maxLabel) for (const a of labelAttrs) labelLimits.set(a.toLowerCase(), Math.max(maxLabel, labelLimits.get(a.toLowerCase()) ?? 0));
     for (const [part, kind] of Object.entries(holds)) if (part && !part.endsWith(":")) childValues.set(part.toLowerCase(), kind);
     for (const part of replaces) if (/^[a-z]/i.test(part)) replacedParts.add(part.toLowerCase());
   }
@@ -481,6 +502,7 @@ export function definePageSpec<TContext = Record<string, unknown>>(
     customBehaviours,
     allowedChildAttrs,
     allowedLabelAttrs,
+    labelLimits,
     childValues,
     replacedParts,
     head: input.head ?? false,
