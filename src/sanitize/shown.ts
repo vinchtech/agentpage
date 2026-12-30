@@ -22,7 +22,7 @@ const boxOf = (name: string) => [name, ...["top", "right", "bottom", "left", "in
 
 /** What this check reads. */
 export const SHOWING_PROPERTIES: ReadonlySet<string> = new Set([
-  "display", "visibility", "opacity", "font", "font-size", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-align", "writing-mode", "pointer-events",
+  "display", "visibility", "opacity", "font", "font-size", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-align", "text-align-last", "writing-mode", "pointer-events",
   "position", "top", "right", "bottom", "left", ...boxOf("inset"), ...boxOf("margin"), ...boxOf("padding"), ...boxOf("border").flatMap((name) => [name, `${name}-width`]), "float",
   ...["", "min-", "max-"].flatMap((m) => ["width", "height", "inline-size", "block-size"].map((s) => m + s)), "aspect-ratio", "box-sizing",
   "container", "container-name", "container-type", "overflow", "overflow-x", "overflow-y",
@@ -38,12 +38,15 @@ const MOVING = ["transform", "translate", "rotate", "scale"];
 
 /** What an element takes from the one around it when nothing sets it, with what the browser starts from. */
 const INHERITED: Record<string, string> = {
-  visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "word-spacing": "normal", "text-indent": "0", "text-align": "start", "pointer-events": "auto", "writing-mode": "horizontal-tb",
+  visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "word-spacing": "normal", "text-indent": "0", "text-align": "start", "text-align-last": "auto", "pointer-events": "auto", "writing-mode": "horizontal-tb",
 };
 const TEXT_SIZES: Record<string, number> = { "xx-small": 9, "x-small": 10, small: 13, medium: 16, large: 18, "x-large": 24, "xx-large": 32, "xxx-large": 48 };
 
 /** How wide and high a part is at least: a short button. */
 const [WIDE, HIGH] = [120, 40];
+/** How wide a letter is at most, on average, and what is as wide as it likes. */
+const LETTER = 12;
+const WIDE_ONES = new Set(["img", "svg", "video", "picture", "iframe", "canvas", "table", "object", "input", "textarea", "select", "pre", "hr", "audio"]);
 /** What of it has to stay in view. */
 const [SOME_WIDTH, SOME_HEIGHT] = [24, 14];
 /** With letters or words that are pushed into each other further than this, in em, nobody can read it. */
@@ -118,6 +121,8 @@ interface Frame {
   indent: { n: number; by: Blame | null };
   /** Where on a line text starts, from 0 to 1. */
   align: number;
+  /** It is only as wide as what is in it, and it was put at the end of its line as if that is short. */
+  snug: boolean;
   rtl: boolean;
   upright: boolean;
   opacity: number;
@@ -154,7 +159,7 @@ const EMPTY_CUT: Omit<Cut, "width"> = { left: [0, 0], top: [0, 0], height: null,
 /** The page itself, on whatever screen. */
 const EMPTY_PAGE: Omit<Frame, "id" | "vars" | "width" | "box" | "asked" | "cuts" | "edge"> = {
   keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-  align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
+  align: 0, snug: false, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
 };
 
 /** A declaration as the longer ones that it sets. */
@@ -619,6 +624,37 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     })));
     return (grids[e] = (seat) => (all ? `${seat}` : [...rounds].map((n) => seat % n).join(",")));
   };
+  /**
+   * How wide what is in each element can be at most, as long as it stands on one line: null with an image or the like in
+   * it. A part alone is as short as a button can be.
+   */
+  const lengths: (number | null)[] = [];
+  const lengthOf = (e: number): number | null => {
+    if (lengths.length === 0) {
+      budget.spend(elements.length / 5);
+      const [words, others, parts] = [elements.map(() => 0), elements.map(() => false), elements.map(() => false)];
+      for (let i = elements.length - 1; i >= 0; i--) {
+        const el = elements[i]!;
+        const mine = el.part !== undefined || el.slot !== undefined || parts[i]!;
+        if (el.part || el.slot !== undefined) parts[i] = true;
+        else if (el.text || el.filled) words[i] = words[i]! + (el.textLength ?? 40);
+        if (WIDE_ONES.has(el.tag) && !mine) others[i] = true;
+        lengths[i] = others[i] ? null : words[i]! * LETTER + (parts[i] || words[i] === 0 ? WIDE : 0);
+        if (el.parent >= 0) {
+          words[el.parent] = words[el.parent]! + words[i]!;
+          others[el.parent] ||= others[i]!;
+          parts[el.parent] ||= parts[i]!;
+        }
+      }
+    }
+    return lengths[e]!;
+  };
+  const nexts = new Set(elements.map((el) => el.previous).filter((e) => e >= 0));
+  /** Whether it is the only thing in what is around it. */
+  const only = (e: number): boolean => {
+    const { previous, parent } = elements[e]!;
+    return previous < 0 && !nexts.has(e) && !(parent >= 0 && (elements[parent]!.text || elements[parent]!.filled));
+  };
   /** Elements that are the same themselves have one number, whatever is around them. */
   const kinds = new Map<string, number>();
   const kind: number[] = [];
@@ -628,7 +664,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const grid = el.parent >= 0 ? gridOf(el.parent) : null;
     const mine = sheetsOf(e);
     const box = mine.some((s) => s.declarations.has("container-type") || s.declarations.has("container")) ? p.boxName(e) : "";
-    const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0 && `first ${el.parent >= 0 && elements[el.parent]!.filled ? elements[el.parent]!.textLength : 0}`, grid?.(seats[e]!), box, p.low.has(e) ? `low ${e}` : "", ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
+    const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0 && `first ${el.parent >= 0 && elements[el.parent]!.filled ? elements[el.parent]!.textLength : 0}`, only(e), lengthOf(e), grid?.(seats[e]!), box, p.low.has(e) ? `low ${e}` : "", ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
     budget.spend(toRead(key) / 2);
     if (!kinds.has(key)) {
       budget.keep(toKeep(key) + KEPT.inMap);
@@ -685,7 +721,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const cuts = (list: readonly Cut[]) => list.map(({ left, top, width, height, rolls, page }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]} ${page === undefined ? "" : blamed(page)}`).join();
     const key = [
       blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
-      f.align, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
+      f.align, f.snug, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
       p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved), f.page, f.adrift, blamed(f.unsure),
       ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
       ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
@@ -793,8 +829,9 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const tightOf = (prop: keyof typeof TIGHT) => (pieces ? ofPiece([prop], (text) => isTight(prop, text)) : null) ?? (word(prop) === "" ? around.tight[prop] : isTight(prop, word(prop)) ? by(prop) : null);
     const tinyPiece = pieces ? ofPiece(["font-size"], (text) => (measure(text, { ...scale(font), whole: font }) ?? 16) <= 5) : null;
     const rtl = el.attributes?.has("dir") ? el.attributes.get("dir")!.toLowerCase() === "rtl" : around.rtl;
-    const side = word("text-align");
-    const align = side === "" ? (rtl === around.rtl ? around.align : rtl ? 1 : 0) : side === "center" || side === "-webkit-center" ? 0.5 : side === "right" || side === (rtl ? "start" : "end") || (rtl && side === "justify") ? 1 : 0;
+    // The last line is the one that a part on a single line stands on.
+    const side = (/^(?:|auto)$/.test(word("text-align-last")) ? word("text-align") : word("text-align-last"));
+    const align = side === "" ? (rtl === around.rtl ? around.align : rtl ? 1 : 0) : side === "center" || side === "-webkit-center" ? 0.5 : side === "right" || side === "-webkit-right" || side === (rtl ? "start" : "end") || (rtl && side === "justify") ? 1 : 0;
     const display = word("display");
     if (/^(?:none|table-column|table-column-group)$/.test(display)) lost(by("display"));
     if (display === "contents" && /^(?:img|input|select|textarea|iframe|video|audio|canvas|object|embed|svg)$/.test(el.tag)) lost(by("display"));
@@ -873,6 +910,27 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const before = !first ? (around.layout === "column" ? 0 : Number.POSITIVE_INFINITY) : parent?.text || parent?.filled ? (parent.textLength ?? Number.POSITIVE_INFINITY) * around.font : 0;
       return share === null ? null : Math.min(spare, share * spare + Math.min(before, screen.width));
     })();
+    /**
+     * How far along it stands at least: at the end of its line, or in the middle, less the half of its own width. When it
+     * can be as wide as the line, that is nothing.
+     */
+    const ends = ((): number => {
+      if (around.snug || around.upright || out || !loose || placed) return 0;
+      const said = (...props: string[]) => props.map((prop) => (prop.endsWith("-self") ? word(prop) : around.get(prop) === undefined ? "" : read.lower(around.get(prop)!))).find((text) => !/^(?:|auto|normal)$/.test(text)) ?? "";
+      const floats = /^(?:right|inline-end)$/.test(word("float")) && around.layout === "";
+      const reverse = /reverse/.test(around.get("flex-direction") ?? "") && around.layout === "row";
+      const at = around.layout === "row" ? said("justify-content", "place-content") : around.layout === "column" ? said("align-self", "align-items", "place-items") : `${said("justify-self", "place-self", "justify-items", "place-items")} ${said("justify-content", "place-content")}`;
+      const share = floats ? (first ? 1 : 0)
+        : around.layout === "" ? (get("width") === undefined && side !== "" ? Math.min(around.align, align) : around.align)
+        : around.rtl || (around.layout !== "column" && !only(e)) ? 0
+        : word("margin-left") === "auto" ? (word("margin-right") === "auto" ? 0.5 : 1)
+        : /\bcenter\b|space-(?:around|evenly)/.test(at) ? 0.5
+        : /\bright\b|(?:^|\s|-)end\b/.test(at) ? (reverse && !/right/.test(at) ? 0 : 1)
+        : reverse && !/left/.test(at) ? 1 : 0;
+      if (share === 0 || (around.layout === "row" && (length("flex-grow", 1) ?? 0) > 0)) return 0;
+      const most = get("width") !== undefined ? width : lengthOf(e);
+      return most === null ? 0 : share * Math.max(0, across - Math.min(width, most) - Math.max(0, pl + pr));
+    })();
     const inline = /^inline/.test(display) || (display === "" && !BLOCKS.has(el.tag));
     /** A line starts further on, or back, by its indent; what is a box of its own in it starts there. */
     const dent = line && first && /^inline-/.test(display) ? around.indent.n : 0;
@@ -889,7 +947,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     } else {
       const from = autoLeft ? (roomX - width - mr) / (word("margin-right") === "auto" ? 2 : 1) : rtl ? across - mr - width : ml;
       const by = left ? left : right ? [-right[1], -right[0]] : [0, 0];
-      x = [from + by[0]! + dent, from + by[1]! + dent + (loose ? (start ?? spare) : 0)];
+      x = [from * (autoLeft && ends > 0 ? 0 : 1) + by[0]! + dent + ends, from + by[1]! + dent + (loose ? Math.max(ends, start ?? spare) : 0)];
       const down = top ? top : bottom ? [-bottom[1], -bottom[0]] : [0, 0];
       const room = around.layout === "" && !around.upright ? 0 : around.height === null ? Number.POSITIVE_INFINITY : Math.max(0, around.height - HIGH);
       y = [mt + down[0]! + sunk, first ? mt + down[1]! + sunk + room : Number.POSITIVE_INFINITY];
@@ -974,6 +1032,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, indent,
       // As wide as what is in it, and where it stands on its line was counted already.
       align: line && start !== null && /^inline-/.test(display) && get("width") === undefined && side === "" ? 0 : align,
+      snug: around.snug || (ends > 0 && get("width") === undefined),
       rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
       eye: length("perspective", null), layout,
@@ -1090,7 +1149,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
 function outOfSight(f: Frame): Blame | null {
   const lost = f.gone ?? f.unseen ?? f.tiny ?? f.tight["letter-spacing"] ?? f.tight["word-spacing"];
   if (lost) return lost;
-  const on = f.align * Math.max(0, f.width - WIDE);
+  const on = f.snug ? 0 : f.align * Math.max(0, f.width - WIDE);
   for (const { left, top, width, height, rolls, page } of f.cuts) {
     const [x0, x1] = [left[0] + on, left[1] + on];
     const beside = (i: number) => x1 + i <= SOME_WIDTH - WIDE || (!rolls[0] && x0 + i >= width - SOME_WIDTH);
