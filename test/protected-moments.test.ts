@@ -103,3 +103,137 @@ describe("the weight of a selector", () => {
     ":is(h1,h2,h3,h4,h5,h6,p,ul,ol,li,b,i,em,strong,small,span,div,main,section) .note{color:#222}",
   ]);
 });
+
+const ON_WHITE = ".w{background:#fff}";
+/** What the site draws in other ways than with two plain colours. */
+const GRADIENT = ".buy{color:#fff;background:linear-gradient(#063,#063);padding:10px 20px;display:inline-block;font-size:16px}";
+const VARIABLES = ".buy{--ink:#fff;--bg:#063;color:var(--ink);background:var(--bg);padding:10px 20px;display:inline-block;font-size:16px}";
+const PLAIN = ".buy{color:#063;font-size:16px}";
+
+describe("the colours at every moment", () => {
+  // With a condition, or through a variable that has its value from around the part.
+  refuses([
+    ".w{--c:#fff}@media (max-width:600px){.w{--c:#063!important}}a{color:var(--c)!important}",
+    ".w{--c:#fff;container-type:inline-size}@container (max-width:600px){.box{--c:#063!important}}a{color:var(--c)!important}",
+    ".w{--c:#fff}@media (max-width:600px){.w{--c:#063}}.w .box a{color:var(--c)}",
+    ".w{--c:#063}.art{--c:#fff}a:not(:hover){color:var(--c)!important}",
+    ".w{--c:#063}.art{--c:#fff}.w .box a{color:var(--c)}",
+    ".w{--c:#063}.art{--c:#fff}@media (min-width:9999px){a{color:red!important}}a{color:var(--c)!important}",
+    ".w{--a:var(--b);--b:#063}.art{--a:#fff}.w .buy{color:var(--a)}",
+    ".w{--a:var(--b);--b:var(--a)}.w .buy{color:var(--a,#063)}",
+    "a:not(:hover){color:#063!important;background-image:none!important}",
+    "@media (max-width:600px){.w .buy{color:#063}}",
+    "@media (min-width:600px){.w .buy{background:#fff}}",
+    "@supports (display:grid){.w .buy{color:#063}}",
+    "@media (max-width:600px){.w{-webkit-text-fill-color:#063}}",
+    ".box{color:#063}.w .buy{color:inherit}",
+    ".w .buy{color:rgb(calc(0) 102 51)}",
+    ".w .buy{background:#fff;color:Canvas}",
+    { css: ".w .buy{--ink:#063}", base: VARIABLES },
+    { css: "@media (max-width:600px){.w .buy{--ink:var(--bg)}}", base: VARIABLES },
+  ]);
+  // The background taken away, with the page's own behind it.
+  refuses([
+    ...["unset", "initial", "revert", "none", "transparent"].flatMap((v) => [`${ON_WHITE}a:not(:hover){background:${v}!important}`, `${ON_WHITE}.w .buy{background:${v}}`]),
+    `${ON_WHITE}@media (max-width:600px){.w .buy{background-color:transparent}}`,
+    ".box{background:#fff}.w .buy{background:inherit}",
+    ".w .buy{color:revert;background:#0000ee}",
+  ]);
+  refuses([
+    "@media (max-width:600px){.w{color-scheme:dark}}a{color:light-dark(#fff,#063)!important}",
+    ".w{color-scheme:dark}.art{color-scheme:light}a{color:light-dark(#fff,#063)!important}",
+    ".w{color-scheme:dark}.w .buy{color:light-dark(#fff,#063)}",
+    ".w{color-scheme:light dark}.w .buy{color:light-dark(#fff,#063)}",
+    "@media (prefers-color-scheme:dark){.w .buy{color:#063}}",
+  ]);
+  refuses([
+    "a{background-color:#fff}a{-webkit-text-fill-color:#063!important}",
+    "a{background-color:#fff}.w .buy{-webkit-text-fill-color:#063}",
+    "a{background-image:none}.w .buy{color:#063}",
+    "@layer a{.w .buy{color:#063}}.w .buy{color:revert-layer}",
+  ]);
+  accepts([
+    "@media (max-width:600px){.w{background:#111;color:#eee}.w .buy{background:#eee;color:#111}}",
+    ".w{--bg:#fff;--ink:#111;background:var(--bg);color:var(--ink)}.w .buy{background:var(--ink);color:var(--bg)}",
+    ".w{color-scheme:light dark;background:light-dark(#fff,#111);color:light-dark(#111,#eee)}.w .buy{background:light-dark(#111,#eee);color:light-dark(#eee,#111)}",
+    "@media (prefers-color-scheme:dark){.w{background:#111;color:#eee}.w .buy{background:#eee;color:#111}}",
+    ".w .buy{background:#fc0;color:#111}",
+    ".w{--c:#063}.art{--c:#fff}.art a{color:var(--c)}",
+    ".box{-webkit-text-fill-color:#063}.w .buy{-webkit-text-fill-color:currentcolor}",
+    { css: ".box{--c:#063}.w .box a{color:var(--c)}", html: PAGE.replace('class="box"', 'class="box" style="--c:#fff"') },
+    { css: ".w .buy{background-color:#fff}", base: GRADIENT },
+    { css: ".w .buy{--bg:#052}", base: VARIABLES },
+  ]);
+});
+
+describe("what lies over or behind the text of a part", () => {
+  refuses([
+    `${ON_WHITE}.w .buy{background:linear-gradient(#fff,#fff)}`,
+    ".w .buy{background:linear-gradient(90deg,#fff,#fefefe)}",
+    ".w .buy{background:conic-gradient(#fff,#fff)}",
+    { css: `${ON_WHITE}.w .buy{background-size:0 0}`, base: GRADIENT },
+    { css: `${ON_WHITE}@media (max-width:600px){.w .buy{background-size:0px 5px}}`, base: GRADIENT },
+    ".w .buy{box-shadow:inset 0 0 0 100px #fff}",
+    ".w .buy{box-shadow:inset 0 100px #fff}",
+    "@media (max-width:600px){.w .buy{box-shadow:0 1px 2px #000,inset 0 0 0 5em #fff}}",
+    ".w .buy{-webkit-text-stroke:20px #063}",
+    ".w{-webkit-text-stroke:4px #063}",
+    ".w .buy{-webkit-text-stroke-width:5px}",
+    ".w .buy{outline:60px solid #063;outline-offset:-60px}",
+    "a{outline:60px solid #063!important;outline-offset:-60px!important}",
+  ]);
+  accepts([
+    ".w .buy{background:linear-gradient(90deg,#063,#0a5)}",
+    ".w{background:linear-gradient(#111,#333);color:#eee}",
+    ".w .buy{box-shadow:0 4px 10px rgb(0 0 0/.3),inset 0 0 0 2px #fff}",
+    ".w .buy{-webkit-text-stroke:.3px #063}",
+    ".w .buy{outline:2px solid #fff;outline-offset:-4px}",
+    ".w .buy{outline:2px solid #063;outline-offset:3px}",
+    ".w .buy{outline:60px none #063;outline-offset:-60px}",
+  ]);
+});
+
+describe("the first line and the first letter", () => {
+  refuses([
+    "a::first-line{color:#063}", "a::first-line{color:transparent}", ".w .buy::first-line{background:#fff}", "@media (max-width:600px){a::first-line{color:#063}}",
+    ".w{--c:#063}a::first-line{color:var(--c)}", "a::first-letter{color:#063}", { css: "@media (max-width:600px){.box::first-line{color:#fff}}.w{background:#fff}", base: ".buy{color:inherit}" },
+  ]);
+  accepts([
+    "p::first-line{color:#063}", "p::first-letter{color:#063;font-size:3em}", "a::first-letter{font-weight:bold}", "a::selection{color:#063;background:#fff}",
+    { css: ".box::first-line{color:#fff}.w{background:#fff}", base: PLAIN },
+  ]);
+});
+
+describe("colours at the end of an animation", () => {
+  refuses([
+    "@keyframes k{to{color:#063}}.w .buy{animation:k .1s forwards}",
+    "@keyframes k{to{color:#063}}.w .buy{animation-name:k;animation-duration:.1s;animation-fill-mode:both}",
+    "@keyframes k{to{background:#fff}}.w .buy{animation:k .1s forwards}",
+    "@keyframes k{to{color:#063}}.w{--k:k}.w .buy{animation:var(--k) .1s forwards}",
+    "@keyframes k{to{--c:#063}}.w{--c:#fff}.box{animation:k .1s forwards}.w .buy{color:var(--c)}",
+    "@keyframes k{0%,100%{color:#063}}.w .buy{animation:k 9s infinite}",
+    "@keyframes k{from{color:#063}}.w .buy{animation:k 1s paused}",
+    "@keyframes k{from{color:#063}}.w .buy{animation:k 99s}",
+    "@starting-style{.w .buy{color:#063}}.w .buy{transition:color 99s}",
+    "@media (max-width:600px){.w .buy{animation:k .1s forwards}}@keyframes k{to{-webkit-text-stroke:20px #063}}",
+  ]);
+  accepts([
+    "@keyframes in{from{opacity:0}to{opacity:1}}.w .buy{animation:in .3s both}",
+    "@keyframes g{to{background:#052}}.w .buy{animation:g 2s infinite alternate}",
+    "@keyframes k{to{color:#063}}h1{animation:k 1s forwards}",
+    "@keyframes k{from{color:#063}}.w .buy{animation:k .3s}",
+    "@starting-style{.w .buy{color:#063}}.w .buy{transition:color .2s}",
+  ]);
+});
+
+describe("colours that only a browser can work out", () => {
+  const warned = async (on: boolean, c: Case) => { const { errors, warnings } = await run(on, c); return { errors, warned: warnings.some((w) => w.code === "protected-slot-unsure") }; };
+  it.each(ways([
+    ".w .buy{color:oklch(from #063 l c h)}", ".w .buy{background:none}", "a{background:unset!important}", "a{background:url(/x.png)!important;color:green!important}", ".w .buy{background:linear-gradient(red,#fff)}",
+    { css: ".w .buy{background-size:0 0}", base: GRADIENT }, { css: ".w .buy{--bg:initial}", base: VARIABLES },
+  ]))("warns, %s: %s", async (_, __, on, c) => expect(await warned(on, c)).toEqual({ errors: [], warned: true }));
+  it.each(ways([
+    "", ".w{background:url(/x.png)}", ".w .buy{background:#052}", ".w{background:url(/x.png);color:#fff}.w .buy{background:#fff;color:#063}", ".w{color:oklch(from #063 l c h)}", ".note{background:none}",
+    { css: ".w{color:#222}", base: PLAIN },
+  ]))("does not, %s: %s", async (_, __, on, c) => expect(await warned(on, c)).toEqual({ errors: [], warned: false }));
+});

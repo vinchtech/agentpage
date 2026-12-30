@@ -31,6 +31,7 @@ import { all, containerCondition, maybe, mediaCondition, supportsCondition } fro
 import { COVERING_PROPERTIES } from "./covered.js";
 import { HIDING_PROPERTIES, IMPORTANT, THEME_STATE, type Ask, type SelectorPart, type SelectorTest, type StyleOutline, type StyleRule, type StyleValue, type ThemeTest } from "./hidden.js";
 import { READING_PROPERTIES } from "./legibility.js";
+import { PAINTING_PROPERTIES } from "./moments.js";
 import { SHOWING_PROPERTIES } from "./shown.js";
 import { ABSOLUTE_UNITS, declarations, valueText } from "./values.js";
 
@@ -1425,7 +1426,7 @@ function cleanNodeList<TContext>(nodes: PlainNode[], depth: number, s: Sanitizer
 }
 
 /** What `findHidden`, `findUnseen`, `findCovered` and `findHardToRead` look at. */
-const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...SHOWING_PROPERTIES, ...READING_PROPERTIES]);
+const OUTLINE_PROPERTIES: ReadonlySet<string> = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...SHOWING_PROPERTIES, ...READING_PROPERTIES, ...PAINTING_PROPERTIES]);
 /** Pseudo-classes that follow from the HTML alone. */
 const STRUCTURAL_RE = /^(?:not|is|where|empty|(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
 

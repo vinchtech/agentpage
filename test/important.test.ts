@@ -123,7 +123,7 @@ describe("a page that hides a protected part with !important", () => {
   ])("refuses %s", async (css) => expect(await errors(css)).toEqual(["protected-slot-hidden"]));
 
   it("follows it in a variable with a colour", async () => {
-    expect(await errors(".w{--c:#063!important}.w{--c:#fff}a{color:var(--c)!important}")).toEqual(["contrast-unreadable"]);
+    expect(await errors(".w{--c:#063!important}.w{--c:#fff}a{color:var(--c)!important}")).toEqual(["protected-slot-hidden"]);
   });
 
   it.each(["a{pointer-events:none!important}.buy{pointer-events:auto}", ".w{pointer-events:none!important}.w.w{pointer-events:auto}"])("refuses %s", async (css) => expect(await errors(css)).toEqual(["protected-slot-disabled"]));

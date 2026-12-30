@@ -1,0 +1,728 @@
+// The colours of a protected part at every moment that makes a difference: on each screen, in each browser and state.
+//
+// `faded` reads the styles that always hold, and only says what is certain whatever a variable holds. This follows the
+// cascade itself: for a part and each element around it, it works out which declaration wins at that moment, what its
+// variables, `currentcolor` and light-dark() stand for there, and what lies behind the text because of it. What cannot be
+// worked out here, and that the page's own CSS did to colours the site had picked, gets a warning.
+import type { PageSpec } from "../spec/index.js";
+import { contrast, lightDark, over, parseColour, type Colour } from "./colours.js";
+import { answersTo, countAnswered, eachSituation, holds, idOf, RECENT, sizeOf, toAnswer, type Condition, type Question, type Situation } from "./conditions.js";
+import { EFFECTS, everyValue, fadedIn, onto, OWN_INK, PREFIXED, READS, SAME, solid, tooMany, type FadedFinding, type Ink, type Look, type Paint, type Way } from "./faded.js";
+import { filterColours } from "./filter.js";
+import { IMPORTANT, inlineLayers, LAYER, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
+import { variables, variablesFor } from "./shown.js";
+import { selectorStates } from "./states.js";
+import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor } from "./values.js";
+import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
+
+/** In how many situations the colours of one part are looked at. */
+const MOST_SITUATIONS = 5_000;
+/** The longest an animation or a transition may keep the text of a part away, in ms. */
+const LAST = 10_000;
+/** So many colours of one gradient are tried behind the text. */
+const MOST_STOPS = 12;
+/** A shadow inside a box covers the text once it comes this far in, in px, and an outline that starts this far in. */
+const REACHES = 16;
+const WIDE_OUTLINE = 8;
+/** Of the size of the text: an outline of the letters this wide takes away their own colour, and with this much they run together. */
+const [STROKE_COVERS, STROKE_CLOTS] = [0.08, 0.25];
+/** Two colours that differ less than this in each channel are one behind the text. */
+const ONE_COLOUR = 0.02;
+
+/** What a shorthand sets here. */
+const PARTS: Readonly<Record<string, readonly string[]>> = {
+  background: ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip"],
+  "-webkit-background-clip": ["background-clip"],
+  "background-position-x": ["background-position"],
+  "background-position-y": ["background-position"],
+  "-webkit-text-stroke": ["-webkit-text-stroke-width", "-webkit-text-stroke-color"],
+  outline: ["outline-width", "outline-style", "outline-color"],
+  // The rest of `border` says nothing about colours, but it takes this one away.
+  border: ["border-image"],
+  "border-image-source": ["border-image"],
+  "border-image-slice": ["border-image"],
+};
+const GROUND = ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip", "box-shadow", "border-image"];
+const OUTLINE = ["outline-width", "outline-style", "outline-color", "outline-offset"];
+const STROKE = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"];
+const INHERITED = new Set(["color", "-webkit-text-fill-color", "color-scheme", "font-size", ...STROKE]);
+const PLAYS = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline"];
+const SLIDES = ["transition", "transition-duration", "transition-delay"];
+/** What this check reads of colours, besides variables. */
+export const PAINTING_PROPERTIES: ReadonlySet<string> = new Set([...Object.keys(PARTS), ...Object.values(PARTS).flat(), ...GROUND, ...OUTLINE, ...INHERITED]);
+const WIDE_WORD = /^(?:inherit|initial|unset|revert|revert-layer)$/i;
+const PICTURE = /^(?:url|image-set|-webkit-image-set|src|image|cross-fade|element|paint)\(/i;
+const GRADIENT = /^(?:-webkit-|-moz-)?(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
+const NOT_A_COLOUR = /^(?:[-+.\d]|\/$|,$|(?:calc|min|max|clamp|round|mod|rem|abs|sign|env|var|circle|ellipse)\(|(?:none|repeat|repeat-x|repeat-y|no-repeat|space|round|scroll|fixed|local|border-box|padding-box|content-box|border-area|text|center|top|left|right|bottom|cover|contain|auto|inset|thin|medium|thick|dotted|dashed|solid|double|groove|ridge|outset|hidden|to|at|from|in|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|srgb|hsl|oklab|oklch|lch|lab|shorter|longer|increasing|decreasing|hue|fill|stretch)$)/i;
+/** The colours that a browser has by itself, in light and in dark. */
+const SYSTEM: Readonly<Record<string, readonly [light: string, dark: string]>> = {
+  canvas: ["#fff", "#121212"], canvastext: ["#000", "#fff"], linktext: ["#0000ee", "#9e9eff"], buttonface: ["#efefef", "#6b6b6b"], buttontext: ["#000", "#fff"],
+  field: ["#fff", "#3b3b3b"], fieldtext: ["#000", "#fff"], mark: ["#ff0", "#ff0"], marktext: ["#000", "#000"], graytext: ["#808080", "#808080"], highlighttext: ["#000", "#fff"],
+};
+const SYSTEM_WORD = new RegExp(`(?<![\\w(#-])(?:${Object.keys(SYSTEM).join("|")})(?![\\w(-])`, "gi");
+const [BLACK, WHITE] = [parseColour("#000")!, parseColour("#fff")!];
+const PREFERS = "prefers-color-scheme";
+/** Asked when a page draws its colours for both. */
+const DARK: Question = { about: PREFERS, answers: ["light", "dark"], yes: (a) => a === "dark" };
+
+/** One declaration that can win. */
+interface Declared {
+  id: number;
+  prop: string;
+  value: StyleValue;
+  weight: number;
+  when: Condition;
+  line: number;
+  /** From the site's own CSS. */
+  site: boolean;
+  /** For `:host`, the element around the page's root. */
+  around: boolean;
+}
+type Lists = ReadonlyMap<string, readonly Declared[]>;
+/** The element itself, its first line or its first letter. */
+type Piece = "" | "first-line" | "first-letter";
+/** A declaration that won, with its variables filled in. Null when nothing sets the property. */
+interface Won {
+  text: string;
+  by: Declared;
+}
+/** What a part looks like at one moment, or what is wrong with it. */
+interface Seen {
+  wrong?: { reason: string; line: number };
+  /** What cannot be worked out here, because of the page's own CSS. */
+  unsure?: { reason: string; line: number };
+}
+
+const literal = ({ r, g, b, a }: Colour): string => `rgb(${r * 255} ${g * 255} ${b * 255} / ${a})`.replace(/\d+(?:\.\d+)?e-\d+/g, "0");
+const says = (d: Declared, text: string): string => `${d.prop}: ${text.length > 80 ? `${text.slice(0, 79)}…` : text}`;
+/** calc() and the like in a colour, worked out. */
+const calculated = (text: string): string => {
+  let out = text;
+  for (let m = /(?:calc|min|max|clamp)\(/i.exec(out); m; m = /(?:calc|min|max|clamp)\(/i.exec(out)) {
+    let end = m.index + m[0].length;
+    for (let depth = 1; depth > 0 && end < out.length; end++) depth += out[end] === "(" ? 1 : out[end] === ")" ? -1 : 0;
+    const whole = out.slice(m.index, end);
+    const share = /%/.test(whole);
+    const n = measure(whole.replace(/deg|%/gi, (u) => (u === "%" ? "px" : "")), { font: 16, width: 1280, height: 800, whole: null });
+    if (n === null) return text;
+    out = `${out.slice(0, m.index)} ${n}${share ? "%" : ""} ${out.slice(end)}`;
+  }
+  return out;
+};
+
+/** The one longer property out of a shorthand. */
+function partOf(name: string, prop: string, text: string): string {
+  if (prop === name || prop === "-webkit-background-clip" || WIDE_WORD.test(text)) return text;
+  if (prop === "border") return "none";
+  if (prop.startsWith("border-image")) return text;
+  if (prop.startsWith("background-position")) return "?";
+  const layers = prop === "background" ? listed(text) : [text];
+  const of = (layer: string): string => {
+    const p = pieces(layer);
+    const colour = p.find((t) => !PICTURE.test(t) && !GRADIENT.test(t) && !NOT_A_COLOUR.test(t));
+    switch (name) {
+      case "background-image": return p.find((t) => PICTURE.test(t) || GRADIENT.test(t)) ?? "none";
+      case "background-size": return p.includes("/") ? p.slice(p.indexOf("/") + 1).filter((t) => /^(?:[-+.\d]|calc|min|max|clamp|auto|cover|contain)/i.test(t)).slice(0, 2).join(" ") || "auto" : "auto";
+      case "background-repeat": return p.filter((t) => /^(?:repeat|repeat-x|repeat-y|no-repeat|space|round)$/i.test(t)).join(" ") || "repeat";
+      case "background-position": return (p.includes("/") ? p.slice(0, p.indexOf("/")) : p).filter((t) => /^(?:[-+.\d]|calc|min|max|clamp|center$|top$|left$|right$|bottom$)/i.test(t)).join(" ") || "0% 0%";
+      case "background-clip": return p.filter((t) => /^(?:border-box|padding-box|content-box|text)$/i.test(t)).at(-1) ?? "border-box";
+      case "outline-style": return p.find((t) => /^(?:none|hidden|auto|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) ?? "none";
+      case "outline-width": case "-webkit-text-stroke-width": return p.find((t) => /^(?:[+.\d]|calc|min|max|clamp|thin$|medium$|thick$)/i.test(t)) ?? (name === "outline-width" ? "medium" : "0");
+      default: return colour ?? (name === "background-color" ? "transparent" : "currentcolor");
+    }
+  };
+  if (name === "background-color") return of(layers.at(-1) ?? "");
+  return layers.map(of).join(", ");
+}
+
+/**
+ * What the CSS does to the colours of protected parts at each moment, or an animation in the end. Not what the site's own
+ * styles (`host`) do at the same one: that is up to the site.
+ */
+export function fadedAtTimes<TContext>(
+  outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, work = new Work(),
+): FadedFinding[] {
+  const { elements } = pageElements(outline, scopeClass, spec.isolation, work);
+  const read = readerFor(work);
+  const isSpot = (el: OutlineElement) => el.part?.text || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot));
+  const spots = elements.flatMap((el, e) => (isSpot(el) ? [e] : []));
+  if (spots.length === 0) return [];
+  const near = new Set<number>();
+  for (const spot of spots) for (let e = spot; e >= 0 && !near.has(e); e = elements[e]!.parent) near.add(e);
+  const spotSet = new Set(spots);
+  const styles = new Map([...near].flatMap((e) => (elements[e]!.style ? [[e, inlineLayers(elements[e]!.style!, inline)] as const] : [])));
+
+  // What is worth reading: without a blend mode or a filter only the colours themselves count.
+  const inStyles = [...styles.values()].flatMap((list) => list.map(([set]) => set));
+  const sheets = [...new Set([...css.rules.map((r) => r.declarations), ...inStyles])];
+  const effects = sheets.some((set) => [...EFFECTS].some((p) => set.has(p)));
+  const reads = new Set<string>([...PAINTING_PROPERTIES, ...(effects ? READS : [])]);
+  const frameSets = [...css.frames.values()].flatMap((frames) => frames.flatMap((f) => [f.declarations, ...(f.unsure ? [f.unsure] : [])]));
+  const used = variablesFor(new Set([...reads, ...PLAYS, ...SLIDES]), [...sheets, ...frameSets], work);
+  const counts = (prop: string) => reads.has(prop) || used.has(prop);
+  const moves = new Set([...css.frames].filter(([, frames]) => frames.some((f) => [...(f.unsure ?? f.declarations).keys()].some(counts))).map(([name]) => name));
+  if (moves.size > 0) for (const prop of PLAYS) reads.add(prop);
+  const starts = css.rules.some((r) => r.starting && [...r.declarations.keys()].some(counts));
+  if (starts) for (const prop of SLIDES) reads.add(prop);
+
+  const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, near, spec.isolation, work);
+  const boxes = css.rules.filter((r) => ["container", "container-name", "container-type"].some((p) => r.declarations.has(p)));
+  const around = new Map<number, string>();
+  /** The elements around this one that can be the container that a rule asks about. The same ones are the same question. */
+  const boxesAround = (e: number): string => {
+    let out = around.get(e);
+    if (out === undefined) {
+      const found: number[] = [];
+      for (let i = elements[e]!.parent; i >= 0; i = elements[i]!.parent) {
+        work.spend(1 + boxes.length);
+        if (elements[i]!.style?.includes("container") || boxes.some((rule) => states(rule)(i) !== false)) found.push(i);
+      }
+      around.set(e, (out = found.join()));
+    }
+    return out;
+  };
+
+  // Per element, and per first line and letter of one, what can set each property, the strongest last.
+  const own = new Map<string, Map<string, Declared[]>>();
+  const appearing = new Map<number, { declarations: ReadonlyMap<string, StyleValue>; weight: number; when: Condition }[]>();
+  let last = 0;
+  const known = new Map<string, number>();
+  const put = (key: string, prop: string, value: StyleValue, d: Omit<Declared, "id" | "prop" | "value">, of: string) => {
+    const lists = own.get(key) ?? own.set(key, new Map()).get(key)!;
+    const name = `${of} ${prop} ${idOf(d.when)}`;
+    const one: Declared = { ...d, prop, value, id: known.get(name) ?? known.set(name, ++last).get(name)! };
+    for (const long of PARTS[prop] ?? [prop]) (lists.get(long) ?? lists.set(long, []).get(long)!).push(one);
+    work.keep(KEPT.object * 2 + KEPT.inMap);
+  };
+  css.rules.forEach((rule, n) => {
+    work.spend(0.2);
+    if (rule.pseudo === "before" || rule.pseudo === "after") return;
+    const said = [...rule.declarations].filter(([prop]) => counts(prop));
+    if (said.length === 0) return;
+    const match = states(rule);
+    for (const e of near) {
+      if (rule.pseudo === "first-letter" && !spotSet.has(e)) continue;
+      const here = match(e);
+      if (here === false) continue;
+      const asked = (rule.boxes ?? []).map(({ name, when }) => conditions.askedOf(`box ${boxesAround(e)} ${name ?? ""}`, when));
+      const when = conditions.all(rule.when, here, rule.recent ? RECENT : true, ...asked);
+      if (when === false) continue;
+      work.spend(said.length / 2);
+      if (rule.starting) {
+        (appearing.get(e) ?? appearing.set(e, []).get(e)!).push({ declarations: rule.declarations, weight: rule.specificity, when });
+        continue;
+      }
+      for (const [prop, value] of said) put(`${e} ${rule.pseudo ?? ""}`, prop, value, { weight: rule.specificity, when, line: rule.line, site: rule.origin === "host", around: rule.host }, `${n}`);
+    }
+  });
+  for (const [e, layers] of styles) {
+    const { byHost, line, style } = elements[e]!;
+    for (const [set, weight] of layers) for (const [prop, value] of set) if (counts(prop)) put(`${e} `, prop, value, { weight, when: true, line, site: byHost === true, around: false }, read.mark(style)!);
+  }
+  const looksBack = [...sheets, ...frameSets].some((set) => [...set.values()].some(({ text }) => text !== undefined && /revert-layer/i.test(text)));
+  const sorted = (site: boolean): ReadonlyMap<string, Lists> => new Map([...own].map(([key, lists]) => [key, new Map([...lists].map(([prop, list]) => {
+    const all = (site ? list.filter((d) => d.site) : list).sort((a, b) => a.weight - b.weight);
+    work.spend(all.length / 2);
+    // What is weaker than one that always holds never counts, unless that one looks back at it.
+    const again = looksBack || all.some((d) => d.around);
+    let from = 0;
+    if (!again) all.forEach((d, i) => { if (d.when === true) from = i; });
+    return [prop, all.slice(from)];
+  }))]));
+  const [ours, theirs] = [sorted(false), sorted(true)];
+
+  const filter = filterColours(work);
+  const written = everyValue({ ...css, rules: [] }, work);
+  const veils = ["backdrop-filter", ...(effects && sheets.some((set) => set.has(PREFIXED)) ? [PREFIXED] : [])];
+  const shadow = spec.isolation === "shadow-dom";
+  const colours = new Map<string, Colour | null>();
+  /** The colour that a text is here; null when it cannot be worked out. */
+  const colourOf = (text: string, dark: boolean, current: Colour | null): Colour | null => {
+    if (text === "") return null;
+    const mixes = /currentcolor/i.test(text);
+    const key = `${dark} ${mixes && current ? literal(current) : ""} ${text}`;
+    let out = colours.get(key);
+    if (out === undefined) {
+      if (isTooMuchToRead(text)) throw new TooMuchWork();
+      work.spend(4 * toRead(text));
+      const whole = lightDark(text, dark).replace(SYSTEM_WORD, (name) => SYSTEM[name.toLowerCase()]![dark ? 1 : 0]);
+      out = mixes && /currentcolor/i.test(whole) && !current ? null : parseColour(calculated(whole.replace(/currentcolor/gi, current ? literal(current) : "")));
+      work.keep(toKeep(key) + KEPT.inMap + KEPT.object);
+      colours.set(key, out);
+    }
+    return out;
+  };
+  const partsOf = (name: string, prop: string, text: string) => (prop === name ? text : read.text(`${name} of ${prop}`, text, (t) => partOf(name, prop, t)));
+
+  /** One moment of an animation or a transition on top of what an element is set to. */
+  interface Over { e: number; declarations: ReadonlyMap<string, StyleValue>; weight: number }
+  /** What an animation or a slow transition can leave an element of this path with, besides what its rules say. */
+  interface Played { stays: Over[]; passes: Over[] }
+
+  /** Works out the colours along one path, from the page's root to a part. */
+  const look = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, piece: Piece, overs: readonly Over[], stop: number) => {
+    work.spend(3 * path.length);
+    const extra = new Map<number, Map<string, Declared[]>>();
+    for (const { e, declarations, weight } of overs) {
+      const set = extra.get(e) ?? extra.set(e, new Map()).get(e)!;
+      for (const [prop, value] of declarations) if (counts(prop)) for (const long of PARTS[prop] ?? [prop]) (set.get(long) ?? set.set(long, []).get(long)!).push({ id: 0, prop, value, weight, when: true, line: 0, site: false, around: false });
+    }
+    const vars = new Map<string, ReadonlyMap<string, string>>();
+    const listOf = (key: string, e: number, prop: string): readonly Declared[] => {
+      const list = lists.get(key)?.get(prop) ?? [];
+      const more = key.endsWith(" ") ? extra.get(e)?.get(prop) : undefined;
+      return more ? [...list, ...more].sort((a, b) => a.weight - b.weight) : list;
+    };
+    /** The first text from the strongest declaration on; one that looks back at an earlier layer goes on there. */
+    const strongest = (key: string, e: number, prop: string, read: (d: Declared) => string | null): Won | null => {
+      const list = listOf(key, e, prop);
+      let layer = Number.POSITIVE_INFINITY;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const d = list[i]!;
+        if ((d.when !== true && !on(d.when)) || Math.floor(d.weight / LAYER) >= layer) continue;
+        work.spend(0.5);
+        const text = read(d);
+        if (text === null) continue;
+        if (/^revert-layer$/i.test(text)) layer = Math.floor(d.weight / LAYER);
+        else return { text, by: d };
+      }
+      return null;
+    };
+    const names = (key: string, e: number) => new Set([...(lists.get(key)?.keys() ?? []), ...(key.endsWith(" ") ? (extra.get(e)?.keys() ?? []) : [])].filter((prop) => prop.startsWith("--")));
+    const variablesAt = (key: string, e: number, above: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
+      const set = new Map<string, string>();
+      for (const name of names(key, e)) {
+        const found = strongest(key, e, name, (d) => (d.value.text ?? "").trim());
+        if (found) set.set(name, found.text);
+      }
+      return variables(above, set, work);
+    };
+    /** What an element is set to, with its variables filled in; null when nothing sets it, or takes it back. */
+    const won = (key: string, e: number, prop: string, around = false): Won | null =>
+      strongest(key, e, prop, (d) => {
+        if (around && !d.around) return null;
+        const whole = d.value.text ?? "";
+        const filled = /var\(/i.test(whole) ? filledIn(d.prop, whole, (name) => vars.get(key)!.get(name) ?? null, work) : whole.trim();
+        const text = filled === null ? "unset" : partsOf(prop, d.prop, filled);
+        // What the root does not set itself, the element around it can.
+        return e === 0 && !d.around && INHERITED.has(prop) && /^(?:inherit|unset|revert)$/i.test(text) ? null : text;
+      });
+
+    const looks: Look[] = [];
+    const inks = new Map<number, Ink | null>();
+    const colourIn = new Map<number, Colour | null>();
+    const grounds = new Map<number, Paint>();
+    /** What of the page's own CSS made a ground unknown, or empty. */
+    const blame = new Map<number, { by: Declared; text: string; picture: boolean }>();
+    const colourBy = new Map<number, Won | null>();
+    let stops = 1;
+    interface State { colour: { c: Colour | null; by: Won | null; browser: boolean }; fill: { c: Colour | null; by: Won } | null; dark: boolean; stroke: { width: Won | null; colour: Won | null }; font: number }
+    let state: State = { colour: { c: shadow ? BLACK : null, by: null, browser: false }, fill: null, dark: false, stroke: { width: null, colour: null }, font: 16 };
+    let above: ReadonlyMap<string, string> = new Map();
+    let behind: Paint;
+    let stroke: { width: number; colour: Colour | null; by: Declared; text: string } | null = null;
+
+    const keep = (won: Won | null): Won | null => (won && /^(?:inherit|unset|revert)$/i.test(won.text) ? null : won);
+    /** What an element does to the text in it. */
+    const step = (key: string, e: number, before: State): State => {
+      const tag = key.endsWith(" ") ? elements[e]!.tag : "";
+      const scheme = keep(won(key, e, "color-scheme"));
+      const both = scheme && /\blight\b/i.test(scheme.text) && /\bdark\b/i.test(scheme.text);
+      const dark = scheme ? (both ? s.get(PREFERS) === "dark" : /\bdark\b/i.test(scheme.text)) : before.dark;
+      let { colour, fill } = before;
+      const ink = won(key, e, "color");
+      const browsers = OWN_INK.has(tag) && (!ink || /^revert$/i.test(ink.text));
+      if (browsers) colour = { c: tag === "a" && !dark ? parseColour("#0000ee") : null, by: ink, browser: true };
+      else if (ink && /^initial$/i.test(ink.text)) colour = { c: dark ? WHITE : BLACK, by: ink, browser: false };
+      else if (ink && !/^(?:inherit|unset|revert|currentcolor)$/i.test(ink.text)) colour = { c: colourOf(ink.text, dark, before.colour.c), by: ink, browser: false };
+      const filling = keep(won(key, e, "-webkit-text-fill-color"));
+      if (filling) fill = /^(?:initial|currentcolor)$/i.test(filling.text) ? null : { c: colourOf(filling.text, dark, colour.c), by: filling };
+      const [width, paint] = STROKE.map((prop) => won(key, e, prop));
+      const sized = lists.get(key)?.has("font-size") ? keep(won(key, e, "font-size")) : null;
+      const font = sized ? (measure(sized.text, { font: before.font, width: 1280, height: 800, whole: before.font }) ?? before.font) : before.font;
+      return { colour, fill, dark, font: font > 0 ? font : before.font, stroke: { width: width && /^(?:inherit|unset|revert)$/i.test(width.text) ? before.stroke.width : (width ?? before.stroke.width), colour: paint && /^(?:inherit|unset|revert)$/i.test(paint.text) ? before.stroke.colour : (paint ?? before.stroke.colour) } };
+    };
+    /** The colour that a gradient has behind the text: one of its own, or null when it holds something that is not known. */
+    const gradient = (text: string, dark: boolean, current: Colour | null): Colour | null => {
+      const own = read.text("colours of a gradient", text, (t) => listed(inBrackets(t)).flatMap((arg) => pieces(arg).filter((p) => !NOT_A_COLOUR.test(p)).slice(0, 1)));
+      const list = own.map((t) => colourOf(t, dark, current));
+      if (list.length === 0 || list.some((c) => c === null)) return null;
+      const [one, ...more] = list as Colour[];
+      const kinds = more.every((c) => (["r", "g", "b", "a"] as const).every((k) => Math.abs(c[k] - one![k]) <= ONE_COLOUR)) ? [one!] : (list as Colour[]);
+      if (kinds.length > MOST_STOPS) return null;
+      stops = Math.max(stops, kinds.length);
+      return kinds[Math.min(stop, kinds.length - 1)]!;
+    };
+    /** What it lays down behind the text, on `under`, the background that it has apart from this piece. */
+    const ground = (key: string, e: number, now: State, under: Paint): Paint => {
+      const has = (prop: string) => (lists.get(key)?.has(prop) || (key.endsWith(" ") && extra.get(e)?.has(prop))) ?? false;
+      const [colour, image, clip] = ["background-color", "background-image", "background-clip"].map((prop) => (has(prop) ? won(key, e, prop) : null)) as [Won | null, Won | null, Won | null];
+      let out: Paint = under;
+      const mine = (w: Won | null, picture = false) => { if (w && !w.by.site) blame.set(e, { by: w.by, text: w.by.value.text ?? w.text, picture }); };
+      const from = (w: Won | null): Paint => {
+        if (!w || /^(?:initial|unset|none|transparent)$/i.test(w.text)) return undefined;
+        if (/^inherit$/i.test(w.text)) return behind;
+        const c = colourOf(w.text, now.dark, now.colour.c);
+        return c && (c.a === 0 ? undefined : c);
+      };
+      const byBrowser = key.endsWith(" ") && elements[e]!.tag !== "a" && OWN_INK.has(elements[e]!.tag) && (!colour || /^revert$/i.test(colour.text));
+      let base = byBrowser ? null : colour && /^revert$/i.test(colour.text) ? undefined : from(colour);
+      if (base === null || base === undefined) mine(colour);
+      if (e === 0 && !colour?.by.around && !solid(base) && has("background-color")) base = onto(base, from(won(key, e, "background-color", true)));
+      if (key.endsWith(" ")) behind = base;
+      // Only in the shape of the letters.
+      if (clip && /\btext\b/i.test(clip.text)) mine(clip);
+      else {
+        out = onto(base, out);
+        if (image && !WIDE_WORD.test(image.text)) {
+          const list = listed(image.text);
+          const [sizes, repeats, places] = ["background-size", "background-repeat", "background-position"].map((prop) => { const w = has(prop) ? won(key, e, prop) : null; return { w, list: w && !WIDE_WORD.test(w.text) ? listed(w.text) : [] }; }) as { w: Won | null; list: string[] }[];
+          for (let i = list.length - 1; i >= 0; i--) {
+            const text = list[i]!;
+            if (!text || /^none$/i.test(text)) continue;
+            work.spend(1 + toRead(text) / 5);
+            const size = sizes!.list.length ? sizes!.list[i % sizes!.list.length]! : "auto";
+            if (pieces(size).some((t) => /^[-+]?(?:0*\.)?0+(?:\.0*)?(?:%|[a-z]+)?$/i.test(t))) { mine(sizes!.w); continue; }
+            const repeats_ = repeats!.list.length ? repeats!.list[i % repeats!.list.length]! : "repeat";
+            // Once it is not repeated, it is only as large as it says and only where it stands.
+            const small = !/^(?:(?:auto|cover|[1-9]\d{2,}%)\s*)+$/i.test(size);
+            const placed = (places!.list.length ? places!.list[i % places!.list.length]! : "0% 0%");
+            const off = !/^(?:(?:0|0%|0px|center|top|left|right|bottom|50%|100%)\s*)*$/i.test(placed);
+            if (!/^(?:repeat|round|space)$/i.test(repeats_) && (small || (off && !/^cover$/i.test(size)))) {
+              mine([sizes!.w, places!.w, repeats!.w].find((w) => w && !w.by.site) ?? null);
+              continue;
+            }
+            const c = GRADIENT.test(text) ? gradient(text, now.dark, now.colour.c) : null;
+            if (c === null) mine(image, !GRADIENT.test(text));
+            out = onto(c && c.a === 0 ? undefined : c, out);
+          }
+        }
+      }
+      const shadows = has("box-shadow") ? won(key, e, "box-shadow") : null;
+      if (shadows && /inset/i.test(shadows.text)) {
+        for (const one of listed(shadows.text).reverse()) {
+          work.spend(toRead(one));
+          const p = pieces(one);
+          if (!p.some((t) => /^inset$/i.test(t))) continue;
+          const [x = 0, y = 0, blur = 0, spread = 0] = p.filter((t) => /^(?:[-+.\d]|(?:calc|min|max|clamp)\()/i.test(t)).map((t) => measure(t, { font: now.font, width: 1280, height: 800, whole: null }) ?? 0);
+          if (spread + Math.max(Math.abs(x), Math.abs(y)) - blur / 4 < REACHES) continue;
+          const word = p.find((t) => !NOT_A_COLOUR.test(t));
+          const c = word ? colourOf(word, now.dark, now.colour.c) : now.colour.c;
+          if (c === null || c.a > 0) { mine(shadows); out = onto(c, out); }
+        }
+      }
+      const border = has("border-image") ? won(key, e, "border-image") : null;
+      if (border && /\bfill\b/i.test(border.text)) {
+        const source = pieces(border.text).find((t) => GRADIENT.test(t) || PICTURE.test(t));
+        const c = source && GRADIENT.test(source) ? gradient(source, now.dark, now.colour.c) : null;
+        mine(border, !source || !GRADIENT.test(source));
+        out = onto(c, out);
+      }
+      return out;
+    };
+
+    for (const e of path) {
+      const key = `${e} `;
+      const at = variablesAt(key, e, above);
+      vars.set(key, at);
+      above = at;
+      state = step(key, e, state);
+      let paint = ground(key, e, state, undefined);
+      const line = piece && `${e} ${piece}`;
+      const spot = e === path.at(-1);
+      if (line && lists.has(line) && (piece === "first-line" || spot)) {
+        vars.set(line, variablesAt(line, e, above));
+        state = step(line, e, state);
+        paint = ground(line, e, state, paint);
+      }
+      grounds.set(e, paint);
+      colourIn.set(e, state.colour.c);
+      colourBy.set(e, state.fill?.by ?? state.colour.by);
+      const by = state.fill?.by ?? state.colour.by;
+      const c = state.fill ? state.fill.c : state.colour.c;
+      const value = { numbers: [], words: [], scales: [], text: c ? literal(c) : "" };
+      // What nobody set comes from around the page, so that is not known.
+      const set = state.fill || by || state.colour.browser;
+      inks.set(e, set ? { prop: state.fill ? "-webkit-text-fill-color" : "color", value, line: by?.by.line ?? 0 } : state.dark ? { prop: "color", browser: null } : null);
+      const mine: Look = new Map();
+      if (effects) {
+        for (const prop of READS) {
+          if (PARTS[prop] || prop.startsWith("background") || prop === "color" || prop === "-webkit-text-fill-color") continue;
+          const w = won(key, e, prop);
+          if (!w || /^(?:inherit|unset|initial|revert)$/i.test(w.text)) continue;
+          const plain = w.text === (w.by.value.text ?? "").trim();
+          const p = plain ? [] : pieces(w.text);
+          mine.set(prop, { value: plain ? w.by.value : { text: w.text, scales: [], words: p.map((t) => t.toLowerCase().replace(/\(.*$/s, "")), numbers: p.flatMap((t) => { const m = /^([-+]?[\d.]+(?:e[-+]?\d+)?)(%|[a-z]*)$/i.exec(t); return m ? [{ value: Number(m[1]), unit: m[2]!.toLowerCase() }] : []; }) }, specificity: 0, line: w.by.line });
+        }
+      }
+      // What `:host` paints lies around the page's root, not in it.
+      const root = e === 0 ? won(key, e, "background-color") : null;
+      const back = root && /^(?:initial|unset|revert|transparent)$/i.test(root.text) ? (won(key, e, "background-color", true) ?? root) : root;
+      if (back) mine.set("background-color", { value: back.by.value, specificity: 0, line: back.by.line, around: back.by.around });
+      looks[e] = mine;
+      if (spot) {
+        const { width, colour } = state.stroke;
+        const wide = width && !/^initial$/i.test(width.text) ? ({ thin: 1, medium: 3, thick: 5 }[width.text.toLowerCase()] ?? measure(width.text, { font: state.font, width: 1280, height: 800, whole: null }) ?? 0) : 0;
+        if (wide > 0) stroke = { width: wide / state.font, colour: colour && !/^initial$/i.test(colour.text) ? colourOf(colour.text, state.dark, state.colour.c) : state.colour.c, by: width!.by, text: width!.by.value.text ?? "" };
+      }
+    }
+    const spot = path.at(-1)!;
+    const outlined = ((): { by: Declared; text: string } | null => {
+      // Of the elements around a part only those in what the site draws can lie over its text: the part itself is lifted.
+      for (const e of path) {
+        if (!elements[e]!.byHost || !lists.get(`${e} `)?.has("outline-offset")) continue;
+        const [width, style, colour, offset] = OUTLINE.map((prop) => won(`${e} `, e, prop));
+        const px = (w: Won | null | undefined, other: number) => (w ? ({ thin: 1, medium: 3, thick: 5 }[w.text.toLowerCase()] ?? measure(w.text, { font: 16, width: 1280, height: 800, whole: null }) ?? other) : other);
+        if (!style || /^(?:none|hidden|initial|unset|revert|inherit)$/i.test(style.text) || px(width, 3) < WIDE_OUTLINE || px(offset, 0) > -REACHES) continue;
+        const c = colour ? colourOf(/^(?:initial|unset|revert|auto)$/i.test(colour.text) ? "currentcolor" : colour.text, false, colourIn.get(e) ?? null) : BLACK;
+        if (!c || c.a >= 0.5) return { by: offset!.by, text: offset!.by.value.text ?? "" };
+      }
+      return null;
+    })();
+    return { looks, inks, grounds, blame, stroke, outlined, stops: () => stops, won: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
+  };
+  type Looked = ReturnType<typeof look>;
+
+  const base = { spots: [] as number[], effects: new Map<string, Set<string | true>>(effects ? [...EFFECTS].map((p) => [p, new Set<string | true>([true])]) : []) };
+  /** What is wrong with these colours, as the other check says it. */
+  const judged = (path: readonly number[], l: Looked, ink?: Ink): FadedFinding | null => {
+    const spot = path.at(-1)!;
+    for (const veil of veils) {
+      const way: Way = { on: new Set(), looks: l.looks, dark: null, veil, known: { ink: (e) => (e === spot && ink ? ink : (l.inks.get(e) ?? null)), ground: (e) => l.grounds.get(e) } };
+      const [found] = fadedIn(way, { elements, near, setting: [], styles: new Map(), unsure: new Map(), parts: [], hostPaints: false, ...base, spots: [spot] }, spec, undefined, written, filter, work);
+      if (found) return found;
+    }
+    return null;
+  };
+  const backdrop = (path: readonly number[], l: Looked): { c: Colour | null; at: number } => {
+    let seen: Paint;
+    for (const e of [...path].reverse()) {
+      seen = onto(seen, l.grounds.get(e));
+      if (seen === null) return { c: null, at: e };
+      if (solid(seen)) return { c: seen, at: e };
+    }
+    return { c: null, at: -1 };
+  };
+
+  /** What a part looks like at one moment, in one of the ways that its first line and its animations can make it. */
+  const seenAt = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, piece: Piece, overs: readonly Over[]): Seen & { looked: Looked; partly: boolean } => {
+    const first = look(path, lists, on, s, piece, overs, 0);
+    let wrong: Seen["wrong"];
+    let gone = 0;
+    const spot = path.at(-1)!;
+    // With a gradient behind the text it is only gone when that is so for each of its colours.
+    for (let stop = 0; stop < first.stops(); stop++) {
+      const l = stop === 0 ? first : look(path, lists, on, s, piece, overs, stop);
+      let found: Seen["wrong"];
+      const f = judged(path, l);
+      if (f) {
+        found = { reason: f.reason.replace(/, in line \d+ of the CSS$/, ""), line: f.cssLine };
+        const by = l.colourBy.get(spot)?.by;
+        const behind = l.blame.get(backdrop(path, l).at) ?? path.map((e) => l.won(e, "background-color")).filter((w) => w && !w.by.site).map((w) => ({ by: w!.by }))[0];
+        // Nobody picked this colour of text, or the site did: what the page put behind it is what it can do something about.
+        if ((!by || by.site) && behind && /the same colour as its background$/.test(found.reason)) found = { reason: `${behind.by.prop}: the same colour as the text on it`, line: behind.by.line };
+      }
+      if (!found && l.stroke) {
+        const { width, colour, by, text } = l.stroke;
+        if (width >= STROKE_CLOTS && (!colour || colour.a >= 0.5)) found = { reason: `${by.prop}: ${text}, so wide that the letters run together`, line: by.line };
+        else if (width >= STROKE_COVERS && colour && colour.a >= 0.5 && judged(path, l, { prop: "color", value: { numbers: [], words: [], scales: [], text: literal(colour) }, line: by.line })) found = { reason: `${by.prop}: ${text}, in the colour of the background`, line: by.line };
+      }
+      if (!found && l.outlined) found = { reason: `${says(l.outlined.by, l.outlined.text)}, which draws the outline over the text`, line: l.outlined.by.line };
+      wrong ??= found;
+      if (found) gone++;
+    }
+    const partly = wrong && gone < first.stops();
+    if (partly) wrong = undefined;
+    return { partly: partly === true, ...(wrong ? { wrong } : {}), looked: first };
+  };
+  /** What nobody can say here: the page changed colours that the site had picked into something that is not known. */
+  const unsureOf = (path: readonly number[], l: Looked, before: Looked): Seen["unsure"] => {
+    const spot = path.at(-1)!;
+    if (!elements[spot]!.byHost) return undefined;
+    const at = l.colourBy.get(spot);
+    const ink = l.state.fill ? l.state.fill.c : l.state.colour.c;
+    if (at && !at.by.site && !ink && !/^revert$/i.test(at.text)) return { reason: says(at.by, at.by.value.text ?? at.text), line: at.by.line };
+    const [now, own] = [backdrop(path, l), backdrop(path, before)];
+    if (now.c) return undefined;
+    const sites = !at || at.by.site;
+    if (now.at >= 0) {
+      const by = l.blame.get(now.at);
+      // A photo behind the text is for the author to judge, unless it takes the place of what the site had there.
+      return by && (elements[now.at]!.byHost || !by.picture) ? { reason: says(by.by, by.text), line: by.by.line } : undefined;
+    }
+    if (!own.c || own.at < 0) return undefined;
+    // Without a declaration of the page itself there it was a variable that the site's own one uses.
+    const drawn = l.won(own.at, "background-color") ?? l.won(own.at, "background-image");
+    const by = l.blame.get(own.at) ?? (drawn ? { by: drawn.by, text: drawn.by.value.text ?? "" } : undefined);
+    return by && ink && (sites || contrast(over(ink, WHITE), WHITE) < SAME) ? { reason: `${says(by.by, by.text)}, with nothing behind the part that is known`, line: by.by.line } : undefined;
+  };
+
+  const played = (path: readonly number[], l: Looked, on: (c: Condition) => boolean): Played => {
+    const out: Played = { stays: [], passes: [] };
+    if (moves.size === 0 && !starts) return out;
+    const time = (text: string) => pieces(text).reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0);
+    for (const e of path) {
+      const texts = PLAYS.map((prop) => l.won(e, prop)?.text ?? "");
+      const words = texts.flatMap((text) => (text ? [...read.pieces(text)] : []));
+      const names = [...new Set(words.map((w) => w.replace(/^["']|["']$/g, "")))].filter((name) => moves.has(name));
+      if (names.length > 0) {
+        const long = texts.reduce((sum, text, i) => sum + (/^animation(?:-duration|-delay)?$/.test(PLAYS[i]!) ? time(text) : 0), 0) > LAST;
+        const goesOn = long || words.some((w) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/i.test(w)) || !/^(?:|auto|initial|unset|revert|inherit)$/i.test(texts.at(-1)!);
+        const stays = words.some((w) => /^(?:forwards|both|infinite)$/i.test(w));
+        for (const name of names) {
+          for (const { last: end, declarations, unsure } of css.frames.get(name)!) {
+            for (const set of unsure ? [declarations, unsure] : [declarations]) {
+              if (![...set.keys()].some(counts)) continue;
+              const one = { e, declarations: set, weight: IMPORTANT - 1 };
+              if (goesOn) out.passes.push(one);
+              if (end && stays) out.stays.push(one);
+            }
+          }
+        }
+      }
+      if (starts && appearing.has(e) && SLIDES.reduce((sum, prop) => sum + time(l.won(e, prop)?.text ?? ""), 0) > LAST) {
+        for (const { declarations, weight, when } of appearing.get(e)!) if (when === true || on(when)) out.passes.push({ e, declarations, weight });
+      }
+    }
+    return out;
+  };
+
+  // Which conditions matter to a part: only those of what can win somewhere, up to where nothing behind it shows any more.
+  const conditionsFor = (path: readonly number[]): Condition[] => {
+    const found = new Map<string, Condition>();
+    for (const lists of [ours, theirs]) {
+      const done = new Set<string>();
+      const above = new Map(path.map((e, i) => [e, path[i - 1] ?? -1]));
+      const text = (e: number, t: string, prop: string) => {
+        if (t.includes("--")) for (const name of t.match(/--[\w-]+/g) ?? []) visit(e, name);
+        if (/light-dark\(/i.test(t) || t.search(SYSTEM_WORD) >= 0) visit(e, "color-scheme");
+        if (/currentcolor/i.test(t) && prop !== "color") visit(e, "color");
+      };
+      const visit = (e: number, prop: string): void => {
+        const key = `${e} ${prop}`;
+        if (e < 0 || done.has(key)) return;
+        done.add(key);
+        work.spend(0.5);
+        const passes = INHERITED.has(prop) || prop.startsWith("--");
+        let sure = false;
+        for (const piece of ["", "first-line", "first-letter"]) {
+          const list = lists.get(`${e} ${piece}`)?.get(prop) ?? [];
+          for (const d of list) {
+            const t = d.value.text ?? "";
+            if (d.when !== true) found.set(idOf(d.when), d.when);
+            if (prop === "color-scheme" && /light/i.test(t) && /dark/i.test(t)) found.set(PREFERS, DARK);
+            text(e, t, prop);
+            if (!piece && d.when === true && !d.around) sure = true;
+          }
+          if (list.some((d) => { const t = partsOf(prop, d.prop, d.value.text ?? ""); return WIDE_WORD.test(t) || /var\(|currentcolor/i.test(t); })) sure = false;
+        }
+        if (passes && !sure) visit(above.get(e) ?? -1, prop);
+      };
+      const spot = path.at(-1)!;
+      for (const prop of ["color", "-webkit-text-fill-color", ...STROKE, "font-size"]) visit(spot, prop);
+      let open = true;
+      for (const e of [...path].reverse()) {
+        if (moves.size) {
+          for (const prop of PLAYS) visit(e, prop);
+          const names = PLAYS.slice(0, 2).flatMap((prop) => (lists.get(`${e} `)?.get(prop) ?? []));
+          if (names.length) for (const name of moves) if (names.some((d) => /var\(/i.test(d.value.text ?? "") || d.value.text?.includes(name))) for (const f of css.frames.get(name)!) for (const [prop, v] of f.unsure ?? f.declarations) { if (!counts(prop)) continue; text(e, v.text ?? "", prop); for (const long of PARTS[prop] ?? [prop]) visit(e, long); }
+        }
+        if (starts && appearing.has(e)) { for (const prop of SLIDES) visit(e, prop); for (const { when, declarations } of appearing.get(e)!) { if (when !== true) found.set(idOf(when), when); for (const [prop, v] of declarations) if (counts(prop)) { text(e, v.text ?? "", prop); for (const long of PARTS[prop] ?? [prop]) visit(e, long); } } }
+        if (elements[e]!.byHost) for (const prop of OUTLINE) visit(e, prop);
+        if (effects) for (const prop of READS) if (!PARTS[prop]) visit(e, prop);
+        if (!open) continue;
+        for (const prop of GROUND) visit(e, prop);
+        const list = lists.get(`${e} `)?.get("background-color") ?? [];
+        const clips = lists.get(`${e} `)?.get("background-clip") ?? [];
+        if (!effects && moves.size === 0 && !starts && list[0]?.when === true && list.every((d) => { const t = d.value.text ?? ""; return !/var\(/i.test(t) && solid(colourOf(partsOf("background-color", d.prop, t), false, null)); }) && !clips.some((d) => /text|var\(/i.test(d.value.text ?? ""))) open = false;
+      }
+    }
+    return [...found.values()];
+  };
+
+  // Parts with the same around them are looked at once.
+  const signs = new Map<number, string>();
+  const signOf = (e: number): string => {
+    if (e < 0) return "";
+    let out = signs.get(e);
+    if (out === undefined) {
+      const el = elements[e]!;
+      const mine = ["", "first-line", "first-letter"].map((piece) => [...(ours.get(`${e} ${piece}`) ?? [])].map(([prop, list]) => `${prop}:${list.map((d) => d.id).join()}`).join(" ")).join("|");
+      const appears = (appearing.get(e) ?? []).map((a) => `${idOf(a.when)}:${numberOf(a.declarations)}`).join();
+      out = read.mark(`${signOf(el.parent)}>${el.tag} ${el.byHost === true} ${el.slot !== undefined} ${mine} ${appears}`)!;
+      work.spend(toRead(mine));
+      work.keep(toKeep(out) + KEPT.inMap);
+      signs.set(e, out);
+    }
+    return out;
+  };
+  const numbers = new Map<unknown, number>();
+  const numberOf = (of: unknown): number => numbers.get(of) ?? numbers.set(of, numbers.size).get(of)!;
+  const groups = new Map<string, number[]>();
+  for (const spot of spots) (groups.get(signOf(spot)) ?? groups.set(signOf(spot), []).get(signOf(spot))!).push(spot);
+
+  const findings: FadedFinding[] = [];
+  for (const [first, ...rest] of groups.values()) {
+    const path: number[] = [];
+    for (let e = first!; e >= 0; e = elements[e]!.parent) path.unshift(e);
+    // Nothing of the page's own says something about any of these.
+    if (!path.some((e) => ["", "first-line", "first-letter"].some((piece) => [...(ours.get(`${e} ${piece}`)?.values() ?? [])].some((list) => list.some((d) => !d.site))))) continue;
+    const when = conditionsFor(path);
+    work.spend(toAnswer(when));
+    const asked = [...answersTo(when)];
+    if (countAnswered(new Map(), asked) > MOST_SITUATIONS) return [tooMany(outline, spec)];
+    const size = when.reduce<number>((sum, c) => sum + sizeOf(c), 1);
+    const variants: Piece[] = [""];
+    if (path.some((e) => ours.has(`${e} first-line`))) variants.push("first-line");
+    if (ours.has(`${first} first-letter`)) variants.push("first-letter");
+    let wrong: Seen["wrong"];
+    let unsure: Seen["unsure"];
+    const seen = new Set<string>();
+    let situation: Situation = new Map();
+    eachSituation(asked, (s) => { situation = s; }, () => {
+      if (wrong) return;
+      work.spend(size / 5);
+      const answers = new Map(when.map((c) => [idOf(c), holds(c, situation)]));
+      const key = [...answers.values()].map(Number).join("");
+      if (seen.has(key)) return;
+      work.keep(toKeep(key) + KEPT.inSet);
+      seen.add(key);
+      const on = (c: Condition) => answers.get(idOf(c)) ?? holds(c, situation);
+      work.apart(() => {
+        let before: ReturnType<typeof seenAt> | undefined;
+        const site = () => {
+          if (before) return before;
+          before = seenAt(path, theirs, on, situation, "", []);
+          const { stays, passes } = before.wrong ? { stays: [], passes: [] } : played(path, before.looked, on);
+          for (const overs of [...(stays.length ? [stays] : []), ...passes.map((one) => [...stays, one])]) if (!before.wrong) { const { wrong } = seenAt(path, theirs, on, situation, "", overs); if (wrong) before = { ...before, wrong }; }
+          return before;
+        };
+        const tryIt = (piece: Piece, overs: readonly Over[]): Looked | null => {
+          const now = seenAt(path, ours, on, situation, piece, overs);
+          if (now.wrong && !site().wrong) { wrong = overs.length ? { reason: `${now.wrong.reason}, in an animation or a transition`, line: now.wrong.line } : now.wrong; return null; }
+          if (!unsure && !now.wrong) {
+            const by = now.partly && !site().partly && now.looked.blame.get(backdrop(path, now.looked).at);
+            unsure = by ? { reason: `${says(by.by, by.text)}, which is the colour of the text in one place`, line: by.by.line } : unsureOf(path, now.looked, site().looked);
+          }
+          return now.looked;
+        };
+        for (const piece of variants) {
+          const l = tryIt(piece, []);
+          if (!l) return;
+          if (piece) continue;
+          const { stays, passes } = played(path, l, on);
+          if (stays.length && !tryIt("", stays)) return;
+          for (const one of passes) if (!tryIt("", [...stays, one])) return;
+        }
+      });
+    });
+    const found = wrong ?? unsure;
+    if (!found) continue;
+    const reason = `${found.reason}${found.line ? `, in line ${found.line} of the CSS` : ""}`;
+    for (const e of [first!, ...rest]) {
+      const { line, column } = elements[e]!;
+      findings.push({ ...(wrong ? {} : { code: "protected-slot-unsure" as const }), reason, line, column, inHtml: true, element: e, cssLine: found.line });
+    }
+  }
+  return findings;
+}
