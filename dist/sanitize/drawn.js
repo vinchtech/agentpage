@@ -1,5 +1,6 @@
 import { findFaded } from "./faded.js";
 import { mergeOutlines, PART } from "./hidden.js";
+import { fadedAtTimes } from "./moments.js";
 import { addedElement, adder, isOverCopied, readPage, startTags } from "./parsed.js";
 import { findUnseen } from "./shown.js";
 import { Work } from "./work.js";
@@ -156,7 +157,7 @@ export function pageOutline(page, spec, show, read = (html) => readPage(html, sp
                     mine.push([node, { ...el, text: text && !off, behaviour: [...attributes.keys()].some((a) => a.startsWith(`data-${spec.behaviourPrefix}-`)), within: name }]);
             }
             else if (within[i] || around.has(parent)) {
-                mine.push([node, { ...el, text: false, behaviour: false, ...(within[i] && !off && (text || shows) ? { part: { ...within[i], text, control } } : {}) }]);
+                mine.push([node, { ...el, text: false, filled: (text || shows) && !off, behaviour: false, ...(within[i] && !off && (text || shows) ? { part: { ...within[i], text, control } } : {}) }]);
             }
         });
         if (mine.length > room)
@@ -223,7 +224,7 @@ export function pageOutline(page, spec, show, read = (html) => readPage(html, sp
         const run = drawnIn[n];
         if (run === undefined) {
             const el = own(n);
-            place.push(node.tag === "#comment" ? around : add(el ? { ...el, text: show !== "parts" && node.text, ...(noIcon.has(n) ? { absent: true } : {}) } : addedElement(nodes, n, own), around));
+            place.push(node.tag === "#comment" ? around : add(el ? { ...el, text: show !== "parts" && node.text, ...(show === "parts" && node.text ? { filled: true } : {}), ...(noIcon.has(n) ? { absent: true } : {}) } : addedElement(nodes, n, own), around));
         }
         else if (placeholders.has(run)) {
             place.push(standsAt.has(n) ? add({ ...slotOf(run), absent: node.tag === "#comment" }, around) : around);
@@ -244,6 +245,9 @@ export function findDrawn(drawn, host, css, spec, scopeClass, inline, work = new
     const bare = drawn.some((el) => !el.byHost && el.style) ? drawn.map((el) => (el.byHost || el.style === undefined ? el : { ...el, style: undefined })) : drawn;
     const fadedBefore = new Set(findFaded(bare, host, spec, scopeClass, inline, undefined, work).map((f) => f.element));
     const faded = findFaded(drawn, both, spec, scopeClass, inline, undefined, work).flatMap(({ element, ...f }) => (element === undefined || fadedBefore.has(element) ? [] : [{ ...f, code: f.code ?? "protected-slot-hidden" }]));
+    // What holds always, by its names alone, was looked at now. The rest differs from one moment to the next.
+    if (faded.length === 0)
+        faded.push(...fadedAtTimes(drawn, both, spec, scopeClass, inline, work).map((f) => ({ ...f, code: f.code ?? "protected-slot-hidden" })));
     // One problem per placement is enough to act on.
     const seen = new Set();
     return [...findUnseen(drawn, both, spec, scopeClass, inline, work), ...faded].filter(({ code, line, column }) => {

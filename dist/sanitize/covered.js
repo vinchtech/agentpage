@@ -8,10 +8,10 @@
 import { slotClasses } from "../spec/index.js";
 import { lightDark, parseColour } from "./colours.js";
 import { answersTo, countAnswered, eachSituation, holds, idOf, ofScreen, questionsIn, RECENT, sizeOf, toAnswer } from "./conditions.js";
-import { filtersAway, keyOf, PART, toCompare } from "./hidden.js";
+import { filtersAway, inlineLayers, isImportant, keyOf, PART, toCompare } from "./hidden.js";
 import { longhands, setsOf, SHOWING_PROPERTIES, variables, variablesFor } from "./shown.js";
 import { selectorStates } from "./states.js";
-import { filledIn, inBrackets, listed, LONGEST, pieces, readerFor } from "./values.js";
+import { filledIn, inBrackets, listed, LONGEST, pieces, readerFor, movesNothing } from "./values.js";
 import { KEPT, toKeep, toRead, Work } from "./work.js";
 /** What this check reads, on top of the properties that hide. */
 export const COVERING_PROPERTIES = [
@@ -51,12 +51,14 @@ const LOOK_KEPT = 4 * KEPT.map;
 const LAYER = 0.5;
 /** How much this check may do for one page, in how many situations, and with how many rules that each hold at another time. */
 const [MOST_WORK, MOST_SITUATIONS, MOST_RULES] = [1_000_000, 500_000, 10_000];
+/** Colours whose own value is not known here and that let nothing through: the colour of the text, those of the browser, and ones made of another colour. */
+const FULL = /^(?:currentcolor|canvas(?:text)?|linktext|visitedtext|activetext|button(?:face|text|border)|field(?:text)?|highlight(?:text)?|selecteditem(?:text)?|mark(?:text)?|graytext|accentcolor(?:text)?|(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)\(\s*from\s(?:[^/]|\/\s*(?:1|100%|alpha)\s*\))*|color-mix\((?!.*(?:transparent|\/|rgba|hsla|\d%|#[0-9a-f]{4}\b|#[0-9a-f]{8}\b)).*)$/i;
 /** How much of what is under it a background or a shadow in these colours lets through, from 0 to 1. */
 function through(layers) {
     return layers.reduce((left, layer) => {
         const parts = pieces(layer).flatMap((t) => (/gradient\($/i.test(t.slice(0, t.indexOf("(") + 1)) ? listed(inBrackets(t)).flatMap(pieces) : [t]));
-        const colours = parts.map((t) => parseColour(lightDark(t, false))).filter((c) => c !== null);
-        return left * (1 - (colours.length ? Math.min(...colours.map((c) => c.a)) : 0));
+        const colours = parts.map((t) => { const one = lightDark(t, false); return parseColour(one)?.a ?? (FULL.test(one) ? 1 : null); }).filter((a) => a !== null);
+        return left * (1 - (colours.length ? Math.min(...colours) : 0));
     }, 1);
 }
 /** Whether this background lets nothing through. */
@@ -116,7 +118,7 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
         };
         return { part, words: (words.length ? words : [part]).map((word) => ({ word, target: pressed(word) })) };
     });
-    // Which boxes a rule is for, while nobody does anything to the page: a menu that opens later may lie over a part.
+    // Which boxes a rule is for, while nobody does anything to the page but go to a part: a menu that opens later may lie over it.
     const { when: states, near: ending, conditions } = selectorStates(boxes.slice(), spec.behaviourPrefix, around, spec.isolation, budget);
     const asked = new Map();
     const boxesFor = (rule) => {
@@ -149,7 +151,7 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
     const written = css.rules.filter((rule) => !(rule.print || rule.starting || rule.when === false || rule.pseudo?.startsWith("first")));
     const reading = written.filter((rule) => [...rule.declarations.keys()].some((prop) => READS.has(prop)));
     budget.spend(css.rules.length / 5);
-    const styles = boxes.map(({ style }) => (style ? inline(style) : null));
+    const styles = boxes.map(({ style }) => (style ? inlineLayers(style, inline) : []));
     // Only what may lie over a part counts, with the part itself and what is around them.
     const places = ({ declarations }) => [...PLACES].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && !(prop === "position" && STAYS.test(text)); });
     const counts = new Uint8Array(count);
@@ -173,7 +175,7 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
                     include(e);
                 }
             }
-    styles.forEach((declarations, e) => { if (declarations && places({ declarations })) {
+    styles.forEach((layers, e) => { if (layers.some(([declarations]) => places({ declarations }))) {
         place(`${e}`);
         include(e);
     } });
@@ -205,7 +207,7 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
         }
         return out;
     };
-    const used = variablesFor(READS, [...reading.filter((rule) => isFor(rule).length > 0).map((r) => r.declarations), ...styles.filter((d, e) => d !== null && counts[e])], budget);
+    const used = variablesFor(READS, [...reading.filter((rule) => isFor(rule).length > 0).map((r) => r.declarations), ...styles.flatMap((layers, e) => (counts[e] ? layers.map(([declarations]) => declarations) : []))], budget);
     const read = readerFor(budget);
     /** As split(), once per text. */
     const splitOnce = (prop, text) => read.text(`split ${prop}`, text, (t) => split(prop, t), 8);
@@ -242,17 +244,32 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
             return [tooMany];
     }
     const moving = (props) => new Set([...css.frames].filter(([, frames]) => frames.some(({ declarations, unsure = declarations }) => props.some((p) => unsure.has(p)))).map(([name]) => name));
-    const animated = { lifting: moving(LIFTS), stacking: moving(["z-index"]) };
-    const styled = boxes.map(({ pseudo }, e) => (!pseudo && counts[e] && styles[e] ? declared(styles[e]) : []));
+    // A layer that an animation gives its colour.
+    const painting = new Set([...css.frames].filter(([, frames]) => frames.some(({ declarations, unsure = declarations }) => ["background", "background-color", "background-image"].some((p) => { const text = unsure.get(p)?.text; return !!text && (hasVariables(text) || read.text("solid", text, isSolid, 40)); }))).map(([name]) => name));
+    const animated = { lifting: moving(LIFTS), stacking: moving(["z-index"]), painting };
+    const styled = boxes.map(({ pseudo }, e) => (!pseudo && counts[e] ? (styles[e] ?? []).map(([declarations, specificity]) => ({ list: declared(declarations), specificity })).filter(({ list }) => list.length > 0) : []));
     // `* { animation: none }` says nothing about a box without an animation that matters here.
     const plays = new Set();
-    const moves = (d) => isAnimation(d) && (hasVariables(d.text) || [animated.lifting, animated.stacking].some((names) => names.size > 0 && read.text(names, d.text, (t) => pieces(t).some((name) => names.has(name)), 8)));
+    const moves = (d) => isAnimation(d) && (hasVariables(d.text) || [animated.lifting, animated.stacking, animated.painting].some((names) => names.size > 0 && read.text(names, d.text, (t) => pieces(t).some((name) => names.has(name)), 8)));
     for (const { list, hits } of rules)
         if (list.some(moves))
             for (const e of hits)
                 plays.add(e);
-    styled.forEach((list, e) => { if (list.some(moves))
+    styled.forEach((layers, e) => { if (layers.some(({ list }) => list.some(moves)))
         plays.add(e); });
+    // What has `!important` an animation does not change. Browsers do not agree on whether the element is still drawn as one
+    // piece then, so a page has to be right both ways.
+    const overruled = new Set();
+    if (animated.lifting.size > 0) {
+        const fixes = ({ list, specificity }) => isImportant(specificity) && list.some(({ prop }) => LIFTS.includes(prop));
+        for (const rule of rules)
+            if (!rule.own && fixes(rule))
+                for (const e of rule.hits)
+                    if (plays.has(e))
+                        overruled.add(e);
+        styled.forEach((layers, e) => { if (plays.has(e) && layers.some(fixes))
+            overruled.add(e); });
+    }
     rules = rules.flatMap((rule) => {
         if (!rule.list.some(isAnimation))
             return [rule];
@@ -426,19 +443,23 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
             let kept = 0;
             /** Counts what is kept for this situation only. */
             const holdNow = (words) => { budget.keep(words); kept += words; };
-            const with_ = (own) => covering(boxes, { inside, pathTo }, around, kindOf, alike, group.layers, (n) => { const at = place.get(rules[n]); return at !== undefined && on[at] && (!own || rules[n].own) ? rules[n] : null; }, animated, work, budget, holdNow, first, looks);
-            const over = with_(false);
-            let own;
-            for (const { part, words } of group.seen) {
-                if (!all && found.has(part))
-                    continue;
-                for (const { word, target } of words) {
-                    // What the host itself stacks in a part is its own business.
-                    const layer = over(word, target).find((e) => !inside(e, part) || !(own ??= with_(true))(word, target).includes(e));
-                    if (layer === undefined)
+            const covers = (still, own) => covering(boxes, { inside, pathTo }, around, kindOf, alike, group.layers, (n) => { const at = place.get(rules[n]); return at !== undefined && on[at] && (!own || rules[n].own) ? rules[n] : null; }, { ...animated, still }, work, budget, holdNow, first, looks);
+            const now = new Set();
+            for (const still of overruled.size ? [NONE_OF, overruled] : [NONE_OF]) {
+                const over = covers(still, false);
+                let own;
+                for (const { part, words } of group.seen) {
+                    if (now.has(part) || (!all && found.has(part)))
                         continue;
-                    found.set(part, { layer: found.get(part)?.layer ?? boxes[layer], times: (found.get(part)?.times ?? 0) + 1 });
-                    break;
+                    for (const { word, target } of words) {
+                        // What the host itself stacks in a part is its own business.
+                        const layer = over(word, target).find((e) => !inside(e, part) || !(own ??= covers(still, true))(word, target).includes(e));
+                        if (layer === undefined)
+                            continue;
+                        now.add(part);
+                        found.set(part, { layer: found.get(part)?.layer ?? boxes[layer], times: (found.get(part)?.times ?? 0) + 1 });
+                        break;
+                    }
                 }
             }
             budget.drop(kept);
@@ -473,6 +494,7 @@ export function findCovered(outline, css, spec, scopeClass, inline, budget = new
         return { layer: pseudo ? `::${pseudo} of ${name}` : name, ...when, line, column };
     });
 }
+const NONE_OF = new Set();
 /**
  * Leaves out the rules that hold but have no say, because stronger ones for the same elements set all of it again. The
  * host's rules are also looked at without the page's, so only its own can replace them.
@@ -527,7 +549,7 @@ alike,
 layers, 
 /** A rule by its number; null for one that does not hold. */
 ruleOf, 
-/** Names of the @keyframes that draw an element as one piece while they run, and of those that change its z-index. */
+/** Names of the @keyframes that draw an element as one piece while they run, and of those that change its z-index. The boxes in `still` are not lifted by them. */
 animated, work, budget, 
 /** Counts what is kept for as long as the answer is used. */
 hold, 
@@ -538,10 +560,10 @@ known) {
     const read = readerFor(budget);
     /** Reads a text, which costs as much as it is long. */
     const reading = (text) => { work.left -= toRead(text); budget.spend(2 * toRead(text)); return text; };
-    const lookOf = (sheets, style, above) => {
+    const lookOf = (sheets, above) => {
         const set = new Map();
         const each = (wanted, take) => {
-            for (const { list, specificity } of [...sheets, { list: style, specificity: Number.POSITIVE_INFINITY }]) {
+            for (const { list, specificity } of sheets) {
                 budget.spend(list.length / 10);
                 for (const d of list)
                     if (wanted(d.prop))
@@ -580,7 +602,7 @@ known) {
         const key = `${id} ${on.join()} ${around?.id}`;
         let look = known.get(key);
         if (!look) {
-            look = lookOf(on.map((n) => ruleOf(n)), style, around?.vars ?? NO_VARIABLES);
+            look = lookOf([...on.map((n) => ruleOf(n)), ...style], around?.vars ?? NO_VARIABLES);
             budget.keep(toKeep(key) + LOOK_KEPT + look.set.size * KEPT.inMap);
             known.set(key, look);
         }
@@ -632,7 +654,7 @@ known) {
     const positioned = (e) => /^(?:absolute|relative|sticky|fixed)$/.test(position(e));
     const out = (e) => /^(?:absolute|fixed)$/.test(position(e));
     const moved = (e) => (lookAt(e).moved ??= MOVES.some((p) => isSet(e, p)));
-    const shaped = (e) => (lookAt(e).shaped ??= SHAPES.some((p) => isSet(e, p)));
+    const shaped = (e) => (lookAt(e).shaped ??= SHAPES.some((p) => isSet(e, p) && !movesNothing(p, get(e, p))));
     /** The nearest one, itself first, that has another shape or place than its sides say; -1 for none. */
     const shapedAt = once((e) => (shaped(e) ? e : boxes[e].parent < 0 ? -1 : shapedAt(boxes[e].parent)));
     const opacity = (e) => number(e, "opacity") ?? 1;
@@ -642,7 +664,7 @@ known) {
     const zIndex = (e) => !(positioned(e) || laidOut(e, /(?:flex|grid)$/)) ? undefined : plays(e, animated.stacking) ? (around.has(e) ? -Infinity : Infinity) : (number(e, "z-index") ?? undefined);
     /** Whether it is painted as one piece with everything in it. */
     const ownLayer = onceAlike((e) => !boxless(e) && (zIndex(e) !== undefined || moved(e) || opacity(e) !== 1 || word(e, "isolation") === "isolate" || /^(?:sticky|fixed)$/.test(position(e)) || word(e, "transform-style") === "preserve-3d" ||
-        ["mix-blend-mode", "will-change", "clip-path", "mask"].some((p) => isSet(e, p)) || plays(e, animated.lifting)));
+        ["mix-blend-mode", "will-change", "clip-path", "mask"].some((p) => isSet(e, p)) || (!animated.still.has(e) && plays(e, animated.lifting))));
     /** The layers around it, itself last, and the last one in those that is only positioned. */
     const lifted = once((e) => {
         const { parent } = boxes[e];
@@ -696,7 +718,9 @@ known) {
         }
         return seen === undefined || seen === "visible";
     });
-    const solid = (e) => MEDIA.has(boxes[e].tag) || (lookAt(e).solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && read.text("solid", reading(text), isSolid, 40); }));
+    const solid = (e) => 
+    // One that takes over the background of what it is in.
+    (boxes[e].parent > 0 && /^inherit$/i.test(get(e, "background-color") ?? get(e, "background") ?? "") && solid(boxes[e].parent)) || MEDIA.has(boxes[e].tag) || (lookAt(e).solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && read.text("solid", reading(text), isSolid, 40); }) || plays(e, animated.painting));
     /** Whether the words under it cannot be read any more, by its colour or its backdrop-filter. */
     const hides = (e, under) => {
         if (solid(e))
@@ -742,7 +766,9 @@ known) {
         const look = lookAt(e);
         return (look.fills ??= takesAll(e));
     });
-    const takesAll = (e) => BOXES.every((box) => [["width", "left", "right"], ["height", "top", "bottom"]].every(([size, start, end]) => {
+    const takesAll = (e) => 
+    // What the site draws is no higher or wider than it has to be, so there a large size is all of it.
+    (boxes[holder(e)].part ? BOXES.slice(0, 1) : BOXES).every((box) => [["width", "left", "right"], ["height", "top", "bottom"]].every(([size, start, end]) => {
         const whole = box[size];
         const px = (prop) => { const text = get(e, prop); return text === undefined ? null : read.measure(reading(text), { font: 16, width: box.width, height: 800, whole }); };
         const [from, to] = [px(start), px(end)];

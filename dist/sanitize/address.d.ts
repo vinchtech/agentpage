@@ -1,4 +1,4 @@
-import type { MediaAssetRule, MediaValidationResult } from "../spec/index.js";
+import type { MediaAssetRule, MediaUse, MediaValidationResult } from "../spec/index.js";
 /** A site that cannot exist: an address that still leads here has not left the page's own site. */
 export declare const OWN_SITE = "https://this-site.invalid";
 export interface Address {
@@ -18,5 +18,5 @@ export declare const isUnsafeScheme: (url: URL) => boolean;
  */
 export declare function addressForRule(written: string): string;
 /** Ask the site's rule for a kind of file about one address. */
-export declare function judgeMedia<TContext>(rule: Pick<MediaAssetRule<TContext>, "validateSrc">, written: string, ctx: TContext): MediaValidationResult;
+export declare function judgeMedia<TContext>(rule: Pick<MediaAssetRule<TContext>, "validateSrc">, written: string, ctx: TContext, use: MediaUse): MediaValidationResult;
 //# sourceMappingURL=address.d.ts.map

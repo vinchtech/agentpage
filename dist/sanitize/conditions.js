@@ -65,6 +65,8 @@ export function countQuestions(c) {
         counts.set(c, (count = partsOf(c).reduce((sum, x) => sum + countQuestions(x), 0)));
     return count;
 }
+/** What a visitor does to a protected part, as a question. */
+export const VISITOR = "what the visitor does";
 /** Conditions as text, to see that two of them are the same. A question is the same when it is one object. */
 const ids = new WeakMap();
 let count = 0;
@@ -215,9 +217,9 @@ export class Conditions {
     not(c) {
         return typeof c === "boolean" ? !c : this.once(`!${this.numberOf(c)}`, 0, 1, () => not(c));
     }
-    /** What is left of a condition while nobody does anything to the page. */
+    /** What is left of a condition while nobody does anything to the page but go to a protected part. */
     atRest(c) {
-        return typeof c === "boolean" ? c : this.once(`.${this.numberOf(c)}`, sizeOf(c) / 2, sizeOf(c) / 2, () => given(c, (q) => q.now));
+        return typeof c === "boolean" ? c : this.once(`.${this.numberOf(c)}`, sizeOf(c) / 2, sizeOf(c) / 2, () => given(c, (q) => (q.about === VISITOR ? undefined : q.now)));
     }
     /** The questions of a condition asked of a box instead of the screen. */
     askedOf(box, c) {
@@ -241,7 +243,7 @@ const SETTINGS = {
 /** What people really have, so a rule for a screen of 19,000 pixels is one for nobody. */
 const REAL = { width: [280, 5120], height: [280, 2880], "aspect-ratio": [0.3, 4], resolution: [0.5, 6] };
 /** A box in a page can be smaller than a screen. */
-const SMALLEST_BOX = 40;
+const SMALLEST_BOX = 1;
 const listChildren = (node) => (Array.isArray(node?.children) ? node.children : []);
 /** px, dppx or a ratio; null for a value that this does not read. */
 function amount(n) {
@@ -333,11 +335,14 @@ export function containerCondition(prelude) {
 }
 /** Whether the browser is one that takes the values which some browsers still drop. */
 export const RECENT = maybe("a recent browser");
+/** Of what is not known to be in every browser each has a question of its own: one can be there without the other. */
+const taking = (text) => maybe(`${RECENT.about} with ${text.toLowerCase().replace(/\s+/g, " ").slice(0, 200)}`);
+export const ofBrowser = (about) => about.startsWith(RECENT.about);
 export function supportsCondition(prelude) {
     const asked = listChildren(prelude).find((p) => p.type === "Condition");
     return asked ? combined(asked, (n) => {
         const { property, value } = (n.declaration ?? {});
-        return value && isKnown(String(property).toLowerCase(), valueText(value)) === true ? true : RECENT;
-    }) : RECENT;
+        return value && isKnown(String(property).toLowerCase(), valueText(value)) === true ? true : taking(value ? `${String(property)}:${valueText(value)}` : valueText(n));
+    }) : taking(prelude ? valueText(prelude) : "");
 }
 //# sourceMappingURL=conditions.js.map

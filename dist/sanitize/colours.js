@@ -62,7 +62,8 @@ export function lightDark(text, dark) {
     let [to, depth] = [from + 11, 1];
     for (; to < text.length && depth > 0; to++)
         depth += text[to] === "(" ? 1 : text[to] === ")" ? -1 : 0;
-    return depth ? text : lightDark(text.slice(0, from) + (listed(text.slice(from + 11, to - 1))[dark ? 1 : 0] ?? "") + text.slice(to), dark);
+    const both = depth ? [] : listed(text.slice(from + 11, to - 1));
+    return both.length !== 2 ? text : lightDark(text.slice(0, from) + both[dark ? 1 : 0] + text.slice(to), dark);
 }
 function mixed(text, inside) {
     const parts = listed(text);
@@ -115,6 +116,8 @@ export function parseColour(text, inside = 0) {
     const args = inner.match(NUMBER) ?? [];
     if (args.length < 3 || args.length > 4 || inner.replace(NUMBER, "").replace(/[\s,/]/g, ""))
         return null;
+    if (!wellWritten(name, inner, args))
+        return null;
     const [x, y, z] = args;
     const a = args[3] === undefined ? 1 : clamp(amount(args[3], 1));
     if (name.startsWith("rgb"))
@@ -127,6 +130,22 @@ export function parseColour(text, inside = 0) {
                 : [clamp(amount(x, light) / light) * light, Math.max(0, amount(y, light === 1 ? 0.4 : 150)), degrees(z)];
     const [r, g, b] = toSrgb(name === "hsla" ? "hsl" : name, v);
     return { r, g, b, a };
+}
+/**
+ * How the numbers in a colour are written: with commas between all of them, which only the older functions have, or with
+ * spaces and a slash. Browsers drop any mix of the two, and shares next to plain numbers between commas.
+ */
+function wellWritten(name, inner, args) {
+    const n = String.raw `(?:none|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|deg|turn|rad|grad)?)`;
+    const share = (at) => args[at]?.endsWith("%") === true;
+    if (args.some((arg, i) => /[a-z]$/.test(arg) && arg !== "none" && !(i === (name.endsWith("lch") ? 2 : name.startsWith("hsl") || name === "hwb" ? 0 : -1))))
+        return false;
+    if (inner.includes(",")) {
+        if (!/^(?:rgb|hsl)a?$/.test(name) || args.includes("none") || !new RegExp(`^\\s*${n}\\s*,\\s*${n}\\s*,\\s*${n}\\s*(?:,\\s*${n}\\s*)?$`).test(inner))
+            return false;
+        return name.startsWith("hsl") ? !share(0) && share(1) && share(2) : share(0) === share(1) && share(1) === share(2);
+    }
+    return !(share(0) && (name.startsWith("hsl") || name === "hwb")) && !(name.endsWith("lch") && share(2)) && new RegExp(`^\\s*${n}\\s*${n}\\s*${n}\\s*(?:/\\s*${n}\\s*)?$`).test(inner);
 }
 /** `top` drawn over an opaque `under`. */
 export function over(top, under) {

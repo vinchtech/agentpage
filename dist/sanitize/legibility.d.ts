@@ -1,6 +1,6 @@
 import type { IssueParams } from "../i18n/index.js";
 import type { PageSpec } from "../spec/index.js";
-import { type OutlineElement, type StyleOutline, type StyleValue } from "./hidden.js";
+import { type OutlineElement, type ReadStyle, type StyleOutline, type StyleValue } from "./hidden.js";
 import { Work } from "./work.js";
 /** Read as written, because their numbers and words alone do not say enough. */
 export declare const TEXT_PROPERTIES: ReadonlySet<string>;
@@ -20,12 +20,12 @@ type Theme = "light" | "dark";
  * own styles alone is the host's to change. `drawn` is the outline with everything in the slots, and `hidden` says which
  * elements nobody sees.
  */
-export declare function findHardToReadInSlots<TContext>(drawn: readonly OutlineElement[], host: StyleOutline, css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string) => Map<string, StyleValue>, options: {
+export declare function findHardToReadInSlots<TContext>(drawn: readonly OutlineElement[], host: StyleOutline, css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, options: {
     theme?: Theme | undefined;
     hidden: ReadonlySet<number>;
     work?: Work;
 }): ReadingFinding[];
-export declare function findHardToRead<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: (style: string) => Map<string, StyleValue>, options?: {
+export declare function findHardToRead<TContext>(outline: readonly OutlineElement[], css: StyleOutline, spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, options?: {
     theme?: Theme | undefined;
     hidden?: ReadonlySet<number>;
     work?: Work;

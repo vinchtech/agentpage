@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { type BehaviourBundle, type BehaviourContract, type BehaviourValueKind } from "../behaviours/manifest.js";
+import { type BehaviourOptions } from "../behaviours/options.js";
 export type IsolationMode = "shadow-dom" | "scoped-css";
 export type Cardinality = {
     min?: number;
@@ -67,6 +68,13 @@ export type LinkResolution = {
 } | {
     refuse: string;
 } | undefined;
+/** What `links.resolve` gets to know about a link besides its address. */
+export interface LinkDetails {
+    /** The other attributes of the `<a>`, checked and as they will be on the page, by name: `attrs["data-b-message"]`. Empty for the address that a behaviour uses. */
+    readonly attrs: Readonly<Record<string, string>>;
+    /** The behaviour attribute that the address is in, without its prefix, such as `share-url`. Left out for the `href` of an `<a>`. */
+    readonly behaviour?: string;
+}
 export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
     policy: "https-and-anchors" | "allowlist";
     /**
@@ -76,8 +84,10 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
      * checked or drawn: keep a count in the context of that one time. `href` is what the author wrote, or the full address
      * when a browser reads something else in it (`https:/x.nl`, `/\x.nl`). Unsafe schemes never get here, and the answer is
      * checked too. A link resolved to a required anchor's address counts as that anchor. Say what the rule is in `description`.
+     * `link` has the link's other attributes, so that a label of your own behaviour can go into what you write:
+     * `(href, ctx, { attrs }) => href === "#contact" ? { href: "/contact", attrs: { "data-text": attrs["data-b-message"] ?? "" } } : undefined`.
      */
-    resolve?: (href: string, ctx: TContext) => LinkResolution;
+    resolve?: (href: string, ctx: TContext, link: LinkDetails) => LinkResolution;
     /** Your own link rules in plain words, for the design guide: what `resolve` refuses or changes. */
     description?: string;
     /** Maximum distinct external links allowed (default 10 for https-and-anchors/allowlist). */
@@ -109,9 +119,26 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
      */
     rewriteExternal?: (href: string, ctx: TContext) => string;
 }
+/** What the page uses a file for, so that one address can become a file of the right size for each. */
+export interface MediaUse {
+    /**
+     * - `img`: the `src` of an `<img>`.
+     * - `source`: a `<source>`, in a `<picture>` or in a player.
+     * - `player`: the `src` of an `<audio>` or `<video>`.
+     * - `poster`: the picture on a video or a 3D scene before it starts.
+     * - `css`: a `url()` or `image-set()` in the CSS, a `style` attribute or an SVG.
+     * - `behaviour`: an address in the attribute of a behaviour, such as the other image of `hover-swap`.
+     * - `scene`: a file that a 3D scene loads.
+     * - `head`: the image for shared links.
+     */
+    readonly use: "img" | "source" | "player" | "poster" | "css" | "behaviour" | "scene" | "head";
+    /** With `behaviour`: the attribute that the address is in, without its prefix, such as `hover-swap`. */
+    readonly behaviour?: string;
+}
 export type MediaValidationResult = {
     ok: true;
     resolvedSrc: string;
+    /** Other sizes of an image, for `use: "img"` and `"source"`. On a `<source>` it takes the place of an address that the agent wrote on its own; with a list of sizes, the agent's own list stays. */
     srcset?: string;
 } | {
     ok: false;
@@ -119,7 +146,8 @@ export type MediaValidationResult = {
 };
 export interface MediaAssetRule<TContext = Record<string, unknown>> {
     max?: number;
-    validateSrc: (src: string, ctx: TContext) => MediaValidationResult;
+    /** Says yes or no to one address, and which address to write. `use` says what the page uses it for. */
+    validateSrc: (src: string, ctx: TContext, use: MediaUse) => MediaValidationResult;
 }
 export interface VideoEmbedRule<TContext = Record<string, unknown>> {
     youtube?: boolean;
@@ -140,7 +168,13 @@ export interface MediaConfig<TContext = Record<string, unknown>> {
     audio?: MediaAssetRule<TContext>;
     video?: {
         maxUploaded?: number;
-        validateSrc?: (src: string, ctx: TContext) => MediaValidationResult;
+        validateSrc?: (src: string, ctx: TContext, use: MediaUse) => MediaValidationResult;
+        /**
+         * With `"silent-loop"` every `<video>` gets `muted loop playsinline`, whatever the agent wrote, for a site that plays
+         * its clips itself while they are in view. The guide says so. Without it the attributes are the agent's, and a video
+         * without `controls` that no behaviour plays gets a warning.
+         */
+        attributes?: "silent-loop";
         embeds?: VideoEmbedRule<TContext>;
     };
 }
@@ -182,6 +216,8 @@ export interface CustomBehaviourDef extends BehaviourContract {
     name: string;
     childAttrs?: readonly string[];
     labelAttrs?: readonly string[];
+    /** The most characters that a value of `labelAttrs` may have. A longer one is refused. Without it a label has room for 120, and what is longer is cut with a warning. */
+    maxLabel?: number;
     description?: string;
     /** Optional pattern the attribute value must match (e.g. a lens tag); otherwise the attribute is refused. */
     valuePattern?: RegExp;
@@ -193,6 +229,13 @@ export interface CssConfig<TContext = Record<string, unknown>> {
      * attribute selector is `[open]`. Use it for host-rendered templates whose classes are a documented API.
      */
     hooks?: (ctx: TContext) => readonly string[] | null | undefined;
+    /**
+     * Keep `!important` in the page's CSS (default false: it is taken out, with a warning). Only with `isolation: "shadow-dom"`,
+     * where it cannot reach the site around the page. It is still taken out where it could keep a rule of yours or the
+     * visitor's from working: in `:host` rules, `@keyframes` and layers named `ap-…`, with `revert-layer`, and on animations,
+     * transitions and scroll-behavior. The checks on protected slots, hidden text and contrast follow it as browsers do.
+     */
+    allowImportant?: boolean;
     /** Allow `:has()` (default false). */
     allowHas?: boolean;
     /** Attribute names a selector may test (default: data-<behaviourPrefix>-*, the enabled behaviours' own state attributes such as data-revealed, aria-*, open, hidden, disabled, role, lang, dir). */
@@ -280,6 +323,8 @@ export interface ResolvedPageSpec<TContext = Record<string, unknown>> {
     readonly customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
     readonly allowedChildAttrs: ReadonlySet<string>;
     readonly allowedLabelAttrs: ReadonlySet<string>;
+    /** The label attributes for which a behaviour says how long they may be (`maxLabel`). */
+    readonly labelLimits: ReadonlyMap<string, number>;
     /** The child attributes that hold words or an address (`holds` of the enabled behaviours). */
     readonly childValues: ReadonlyMap<string, BehaviourValueKind>;
     /** The child attributes on parts that an enabled behaviour fills itself (`replaces`). */
@@ -312,11 +357,13 @@ export declare function slotNeedsItem<TContext>(slot: SlotDef<TContext>, ctx: TC
 /** What a behaviour holds and replaces, whether it is built in or the site's own. */
 export declare function behaviourContract(spec: {
     customBehaviours: ReadonlyMap<string, CustomBehaviourDef>;
-}, name: string): BehaviourContract;
+}, name: string): BehaviourContract & BehaviourOptions;
 /** Whether the site takes files of this kind at all. */
 export declare function takesKind<TContext>({ audio, video }: MediaConfig<TContext>, kind: BehaviourValueKind): boolean;
 /** Check whether a font family is allowed by the spec's font configuration. */
 export declare function isFontAllowed<TContext>(spec: PageSpec<TContext>, rawFamily: string): boolean;
+/** What `media.video.attributes: "silent-loop"` writes on every `<video>`. */
+export declare const SILENT_LOOP: readonly ["muted", "loop", "playsinline"];
 /** Build a normalized, immutable `PageSpec` shared by sanitization, rendering, behaviours, and MCP guides. */
 export declare function definePageSpec<TContext = Record<string, unknown>>(input: PageSpecInput<TContext>): PageSpec<TContext>;
 //# sourceMappingURL=index.d.ts.map

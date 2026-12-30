@@ -99,6 +99,8 @@ export interface SanitizeHtmlResult {
         column: number;
     }[];
 }
+/** Characters of a label, unless its behaviour says how many (`maxLabel`), and of what a scene shows. */
+export declare const MAX_LABEL = 120;
 export declare const ALLOWED_HTML_ELEMENTS: readonly string[];
 export declare const ALLOWED_SVG_ELEMENTS: readonly string[];
 export declare const GLOBAL_ATTRS: Set<string>;

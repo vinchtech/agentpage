@@ -1,43 +1,62 @@
 import { parseColour } from "./colours.js";
-import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, widthsWith } from "./conditions.js";
-import { aimsAtPart, endingIn, filtersAway, pageElements } from "./hidden.js";
+import { answered, answersTo, countAnswered, holds, idOf, maybe, ofBrowser, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, VISITOR, widthsWith } from "./conditions.js";
+import { besides, lowered, lowPlaces } from "./flow.js";
+import { aimsAtPart, endingIn, filtersAway, IMPORTANT_INLINE, INLINE, isImportant, pageElements } from "./hidden.js";
 import { seen, seenFrom, shareLeft, times, transformed, UNMOVED } from "./shapes.js";
 import { selectorStates, SITE } from "./states.js";
 import { filledIn, inBrackets, isTooMuchToRead, listed, measure, pieces, readerFor } from "./values.js";
+import { ANIMATION, framesAt, LAST, playsOf } from "./plays.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
 const SIDES = ["top", "right", "bottom", "left"];
-const ANIMATION = ["animation", "animation-name", "animation-duration", "animation-delay", "animation-direction", "animation-iteration-count", "animation-fill-mode", "animation-play-state", "animation-timeline"];
 const boxOf = (name) => [name, ...["top", "right", "bottom", "left", "inline", "inline-start", "inline-end", "block", "block-start", "block-end"].map((side) => `${name}-${side}`)];
 /** What this check reads. */
 export const SHOWING_PROPERTIES = new Set([
-    "display", "visibility", "opacity", "font", "font-size", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-align", "writing-mode", "pointer-events",
+    "display", "visibility", "opacity", "font", "font-size", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-align", "text-align-last", "writing-mode", "pointer-events",
     "position", "top", "right", "bottom", "left", ...boxOf("inset"), ...boxOf("margin"), ...boxOf("padding"), ...boxOf("border").flatMap((name) => [name, `${name}-width`]), "float",
     ...["", "min-", "max-"].flatMap((m) => ["width", "height", "inline-size", "block-size"].map((s) => m + s)), "aspect-ratio", "box-sizing",
     "container", "container-name", "container-type", "overflow", "overflow-x", "overflow-y",
     "flex", "flex-grow", "flex-shrink", "flex-basis", "flex-direction", "flex-flow",
-    "grid", "grid-template", "grid-template-rows", "grid-template-columns", "grid-auto-rows", "grid-area", "grid-row", "grid-row-start", "grid-column", "grid-column-start",
+    "grid", "grid-template", "grid-template-rows", "grid-template-columns", "grid-auto-rows", "grid-area", "grid-row", "grid-row-start", "grid-column", "grid-column-start", "gap", "row-gap", "grid-gap", "grid-row-gap",
+    "border-radius", "corner-shape",
     "transform", "translate", "rotate", "scale", "transform-origin", "transform-style", "perspective", "backface-visibility",
+    "vertical-align", "justify-content", "justify-items", "justify-self", "align-items", "align-self", "place-content", "place-items", "place-self", "order",
     "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", ...ANIMATION, "transition", "transition-duration", "transition-delay",
 ]);
+/** So far to the side, and up or down, a part has to go to be away from the pointer that was on it. */
+const DODGE = [90, 30];
 /** What turns, moves or sizes an element where it stands. */
 const MOVING = ["transform", "translate", "rotate", "scale"];
 /** What an element takes from the one around it when nothing sets it, with what the browser starts from. */
 const INHERITED = {
-    visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "word-spacing": "normal", "text-indent": "0", "text-align": "start", "pointer-events": "auto", "writing-mode": "horizontal-tb",
+    visibility: "visible", "font-size": "16px", "line-height": "normal", "letter-spacing": "normal", "word-spacing": "normal", "text-indent": "0", "text-align": "start", "text-align-last": "auto", "pointer-events": "auto", "writing-mode": "horizontal-tb",
 };
 const TEXT_SIZES = { "xx-small": 9, "x-small": 10, small: 13, medium: 16, large: 18, "x-large": 24, "xx-large": 32, "xxx-large": 48 };
 /** How wide and high a part is at least: a short button. */
 const [WIDE, HIGH] = [120, 40];
+/** How wide a letter is at most, on average, and what is as wide as it likes. */
+const LETTER = 12;
+const WIDE_ONES = new Set(["img", "svg", "video", "picture", "iframe", "canvas", "table", "object", "input", "textarea", "select", "pre", "hr", "audio"]);
 /** What of it has to stay in view. */
 const [SOME_WIDTH, SOME_HEIGHT] = [24, 14];
 /** With letters or words that are pushed into each other further than this, in em, nobody can read it. */
+/** Letters of a part that are larger than this, in px, or made this many times as large, do not fit on a phone. */
+const [MOST_FONT, MOST_LARGER] = [300, 4];
 const TIGHT = { "letter-spacing": -0.3, "word-spacing": -0.6 };
 /** Further than this up or down, a part is gone whatever stands before it. */
 const [FAR_UP, FAR_DOWN] = [-900, 4_500];
+/** On a page that something made lower than this, a part that comes after other things may not fit. */
+const LOW = 400;
+/** So high at least is a line of text with the space around it, and an image or a video. */
+const [LINE_HIGH, IMAGE_HIGH] = [24, 100];
+/** A declaration that makes something at least 200px high, or as high as a share of the screen. */
+const HAS_HEIGHT = /(?:height|block-size|aspect-ratio|padding[a-z-]*|margin[a-z-]*|grid[a-z-]*)\s*:[^;]*?(?:[2-9]\d\d+|\d{4,}|(?:1[2-9]|[2-9]\d)r?em|\d[sld]?v(?:h|b|min|max)|\d\s*\/\s*\d|var\()/i;
+/** So many letters fit on the widest line. */
+const WIDEST_LINE = 150;
+const LIFTING = ["margin", "margin-top", "margin-bottom", "margin-block", "margin-block-start", "margin-block-end"];
 /** With less of its opacity than this, an element is too faint. */
 const FAINT = 0.5;
-/** The longest an animation may keep a part out of sight, in ms. */
-const LAST = 10_000;
+/** The same while a visitor points at it. */
+const PALE = 0.2;
 /** So many variables that use each other one after another are followed. */
 const MOST_LINKS = 500;
 /** The steps that one element takes on one screen, on top of its declarations. */
@@ -48,11 +67,13 @@ const [FRAME_KEPT, EMPTY_KEPT, CUT_KEPT] = [160, 100, 40];
 const [MOST_SITUATIONS, MOST_WORK] = [10_000, 1_500_000];
 /** How many situations of one part to try on the others, before all of them are put together. */
 const MOST_TRIES = 20;
+/** Elements that stand on lines of their own. */
+const BLOCKS = new Set("address article aside blockquote center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol p pre search section summary table tbody td tfoot th thead tr ul".split(" "));
 const EMPTY_CUT = { left: [0, 0], top: [0, 0], height: null, rolls: [false, true] };
 /** The page itself, on whatever screen. */
 const EMPTY_PAGE = {
     keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-    align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null,
+    down: { n: 0, by: null, tail: 0, whole: false, short: null }, pull: 0, pushed: 0, ended: false, pads: 0, align: 0, snug: false, shrunk: false, lead: null, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
 };
 /** A declaration as the longer ones that it sets. */
 export function longhands(prop, text, upright) {
@@ -76,6 +97,8 @@ export function longhands(prop, text, upright) {
         const one = wide ?? (p.some((t) => /^(?:none|hidden)$/i.test(t)) ? "0" : (p.find((t) => /^[\d.+]|^(?:calc|min|max|clamp)\(/i.test(t)) ?? "3px"));
         return sides.map((side, i) => [`border-${side}-width`, border[4] ? (p[i] ?? p[i - 2] ?? p[0] ?? "") : one]);
     }
+    if (/^(?:grid-)?(?:row-)?gap$/.test(prop))
+        return [["row-gap", p[0] ?? ""]];
     const size = /^(min-|max-|)(inline|block)-size$/.exec(prop);
     if (size)
         return [[`${size[1]}${(size[2] === "inline") === upright ? "height" : "width"}`, text]];
@@ -233,7 +256,7 @@ export function variables(around, own, work) {
 /** Whether the site has a container around the page. The page does not tell. */
 const AROUND = maybe("a container around the page");
 /** The page's rules as they work on the elements around its protected parts (`needed`). */
-function page(outline, css, spec, scopeClass, inline, needed, work) {
+function page(outline, css, spec, scopeClass, inline, needed, work, around = needed) {
     const { elements, named } = pageElements(outline, scopeClass, spec.isolation, work);
     const read = readerFor(work);
     const names = new Map();
@@ -246,19 +269,21 @@ function page(outline, css, spec, scopeClass, inline, needed, work) {
         const whole = `${tag}.${classes.join(".")}`;
         return (boxNames[e] = names.get(whole) ?? names.set(whole, `box ${names.size}`).get(whole));
     };
-    const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, needed, spec.isolation, work);
+    const { when: states, conditions } = selectorStates(elements, spec.behaviourPrefix, around, spec.isolation, work);
+    /** What each style attribute sets, with the weight that it has. */
     const styles = new Map();
     for (const e of needed) {
         const { style } = elements[e];
-        if (style && !styles.has(style))
-            styles.set(style, { known: inline(style), recent: inline(style, true) });
+        if (!style || styles.has(style))
+            continue;
+        styles.set(style, [false, true].flatMap((important) => [false, true].map((recent) => ({ declarations: inline(style, recent, important), when: recent ? RECENT : true, weight: important ? IMPORTANT_INLINE : INLINE }))).filter((s) => s.declarations.size > 0));
     }
     // Only rules that end in one of these elements say something here.
     const at = [...needed].sort((a, b) => a - b);
     const ending = endingIn(at.map((e) => elements[e]));
     const [placed, nearby] = [new Map(at.map((e, i) => [e, i])), css.rules.map((rule) => (rule.print || rule.when === false || rule.pseudo === "before" || rule.pseudo === "after" ? [] : rule.host ? [0] : ending(rule.parts.at(-1))))];
     work.spend(css.rules.length / 5);
-    const sets = [...css.rules.filter((_, n) => nearby[n].length > 0).map((r) => r.declarations), ...[...styles.values()].flatMap((s) => [s.known, s.recent]), ...[...css.frames.values()].flatMap((frames) => frames.flatMap(({ declarations, unsure }) => (unsure ? [declarations, unsure] : [declarations])))];
+    const sets = [...css.rules.filter((_, n) => nearby[n].length > 0).map((r) => r.declarations), ...[...styles.values()].flatMap((list) => list.map((s) => s.declarations)), ...[...css.frames.values()].flatMap((frames) => frames.flatMap(({ declarations, unsure }) => (unsure ? [declarations, unsure] : [declarations])))];
     const used = variablesFor(SHOWING_PROPERTIES, sets, work);
     // Only with units such as vh and cqw does the size of what they are counted from say more than which rules hold. How wide
     // the screen is always does.
@@ -401,12 +426,8 @@ function page(outline, css, spec, scopeClass, inline, needed, work) {
         const out = { always: [], starts: [] };
         for (const { rule, n, when } of can)
             out[rule.starting ? "starts" : "always"].push({ n, rule, declarations: rule.declarations, when, weight: rule.specificity });
-        const style = styles.get(elements[e].style ?? "");
-        // Only the site's own `!important` is stronger.
-        if (style?.known.size)
-            out.always.push({ n: -1, rule: null, declarations: style.known, when: true, weight: 1e13 });
-        if (style?.recent.size)
-            out.always.push({ n: -1, rule: null, declarations: style.recent, when: RECENT, weight: 1e13 });
+        for (const style of styles.get(elements[e].style ?? "") ?? [])
+            out.always.push({ n: -1, rule: null, ...style });
         out.always.sort((a, b) => a.weight - b.weight);
         return { ...out, always: telling(out.always, out.starts.length > 0, elements[e].byHost === true) };
     };
@@ -464,17 +485,9 @@ function page(outline, css, spec, scopeClass, inline, needed, work) {
             return [{ ...sheet, declarations: said }];
         });
     };
-    /** What a text about animations or transitions says: which @keyframes it names, how long it takes in ms, and whether it goes on or leaves the element as its last frame has it. */
+    /** How long the times in a text about transitions are together, in ms. */
     const says = {};
-    const played = (text) => read.text(says, text, (t) => {
-        const words = pieces(t);
-        return {
-            names: [...new Set(words.map((word) => word.replace(/^["']|["']$/g, "")))].filter((name) => css.frames.has(name)),
-            time: words.reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0),
-            goesOn: words.some((word) => /^(?:infinite|reverse|alternate|alternate-reverse|paused)$/i.test(word)),
-            stays: words.some((word) => /^(?:forwards|both|infinite)$/i.test(word)),
-        };
-    }, 15);
+    const timeIn = (text) => read.text(says, text, (t) => pieces(t).reduce((sum, word) => sum + (/m?s$|\)$/i.test(word) ? Math.max(0, measure(word, { font: 16, width: 1280, height: 800, whole: null }) ?? 0) : 0), 0), 15);
     const inside = elements.map(() => []);
     /** Per element its place among the ones next to it, from 0. */
     const seats = [];
@@ -507,10 +520,44 @@ function page(outline, css, spec, scopeClass, inline, needed, work) {
         }
         return out;
     };
-    return { elements, boxName, sheets, textOf, seats, frames: css.frames, played, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map() };
+    let floaters;
+    /** Whether any element can float at some moment, also one that is not around a part. */
+    const floating = (e) => {
+        floaters ??= css.rules.filter((rule) => rule.declarations.has("float"));
+        work.spend(0.2 + floaters.length / 2);
+        return /float/i.test(elements[e].style ?? "") || floaters.some((rule) => states(rule)(e) !== false);
+    };
+    let layers;
+    /** Whether this always takes whole lines, so that what comes after it starts on a new one. */
+    const blockly = (e) => {
+        if (!BLOCKS.has(elements[e].tag) || /display|position/i.test(elements[e].style ?? "") || floating(e))
+            return false;
+        layers ??= css.rules.filter((rule) => rule.declarations.has("display") || rule.declarations.has("position"));
+        work.spend(0.2 + layers.length / 2);
+        return !layers.some((rule) => states(rule)(e) !== false);
+    };
+    let lifters;
+    /** What moves this element up and all that comes after it along with it, and how far; only that of the page itself. */
+    const lifts = (e) => {
+        lifters ??= css.rules.filter((rule) => rule.origin !== "host" && !rule.pseudo && !/absolute|fixed/i.test(rule.declarations.get("position")?.text ?? "")).flatMap((rule) => LIFTING.filter((by) => rule.declarations.has(by)).map((by) => ({ rule, by })));
+        work.spend(0.2 + lifters.length / 2);
+        let out = null;
+        for (const { rule, by } of lifters) {
+            const value = rule.declarations.get(by);
+            const sides = split(by, value.text ?? "", false).filter(([name]) => name === "margin-top" || name === "margin-bottom");
+            const n = -Math.min(0, ...sides.map(([, text]) => measure(text, { font: 16, width: 1280, height: 800, whole: 380 }) ?? 0));
+            if (n >= HIGH && (!out || n > out.n) && states(rule)(e) !== false)
+                out = { n, blame: { prop: by, value, rule } };
+        }
+        return out;
+    };
+    let tall;
+    /** Whether the page gives something a height of its own, so that its text does not say how high it is. */
+    const isTall = () => (tall ??= [...css.rules.filter((rule) => rule.origin !== "host").map((rule) => rule.declarations), ...elements.map((el) => el.style)].some((own) => own && (typeof own === "string" ? HAS_HEIGHT.test(own) : [...own].some(([prop, { text }]) => HAS_HEIGHT.test(`${prop}:${text}`)))));
+    return { elements, boxName, floating, blockly, tall: isTall, lifts, sheets, textOf, seats, frames: css.frames, siteFrames: css.siteFrames ?? new Map(), timeIn, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map(), low: new Map() };
 }
 /** Whether a declaration says something here. What `font` sets besides is worked out with the frame. */
-const counted = (prop, text, rule) => text !== undefined && (prop.startsWith("--") || (SHOWING_PROPERTIES.has(prop) && text !== "calc()" && !(rule?.pseudo && !/^(?:font|line|letter)/.test(prop))));
+const counted = (prop, text, rule) => text !== undefined && (prop.startsWith("--") || (SHOWING_PROPERTIES.has(prop) && text !== "calc()" && !(rule?.pseudo && !/^(?:font|line|letter|word|margin|padding)/.test(prop))));
 /** Works out the frames of a page's elements, with only the declarations that `counts` lets through. An element with less opacity than `faintest` is gone. */
 function framer(p, counts, faintest = FAINT) {
     const { elements, seats, read, budget } = p;
@@ -562,6 +609,71 @@ function framer(p, counts, faintest = FAINT) {
         })));
         return (grids[e] = (seat) => (all ? `${seat}` : [...rounds].map((n) => seat % n).join(",")));
     };
+    /**
+     * How wide what is in each element can be at most, as long as it stands on one line: null with an image or the like in
+     * it. A part alone is as short as a button can be.
+     */
+    const lengths = [];
+    const lengthOf = (e) => {
+        if (lengths.length === 0) {
+            budget.spend(elements.length / 5);
+            const [words, others, parts] = [elements.map(() => 0), elements.map(() => false), elements.map(() => false)];
+            for (let i = elements.length - 1; i >= 0; i--) {
+                const el = elements[i];
+                const mine = el.part !== undefined || el.slot !== undefined || parts[i];
+                if (el.part || el.slot !== undefined)
+                    parts[i] = true;
+                else if (el.text || el.filled)
+                    words[i] = words[i] + (el.textLength ?? 40);
+                if (WIDE_ONES.has(el.tag) && !mine)
+                    others[i] = true;
+                lengths[i] = others[i] ? null : words[i] * LETTER + (parts[i] || words[i] === 0 ? WIDE : 0);
+                if (el.parent >= 0) {
+                    words[el.parent] = words[el.parent] + words[i];
+                    others[el.parent] ||= others[i];
+                    parts[el.parent] ||= parts[i];
+                }
+            }
+        }
+        return lengths[e];
+    };
+    let children;
+    const childrenOf = (e) => {
+        if (!children) {
+            children = elements.map(() => 0);
+            for (const { parent } of elements)
+                if (parent >= 0)
+                    children[parent]++;
+        }
+        return children[e];
+    };
+    const nexts = new Set(elements.map((el) => el.previous).filter((e) => e >= 0));
+    /** Whether it is the only thing in what is around it. */
+    const only = (e) => {
+        const { previous, parent } = elements[e];
+        return previous < 0 && !nexts.has(e) && !(parent >= 0 && (elements[parent].text || elements[parent].filled));
+    };
+    /** Whether nothing else is in the boxes around it, up to the one that floats. */
+    const bare = (e) => {
+        for (let i = e; i >= 0; i = elements[i].parent) {
+            if (p.floating(i))
+                return true;
+            if (!only(i))
+                return false;
+        }
+        return false;
+    };
+    /** Whether this floats with nothing beside it that floats too, so that it stands at the end of the line itself. */
+    const alone = (e) => {
+        if (!sheetsOf(e).some((s) => s.declarations.has("float")))
+            return false;
+        let steps = 0;
+        for (let i = elements[e].previous; i >= 0; i = elements[i].previous) {
+            if (++steps > 20 || p.floating(i))
+                return false;
+        }
+        return true;
+    };
     /** Elements that are the same themselves have one number, whatever is around them. */
     const kinds = new Map();
     const kind = [];
@@ -572,7 +684,7 @@ function framer(p, counts, faintest = FAINT) {
         const grid = el.parent >= 0 ? gridOf(el.parent) : null;
         const mine = sheetsOf(e);
         const box = mine.some((s) => s.declarations.has("container-type") || s.declarations.has("container")) ? p.boxName(e) : "";
-        const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0, grid?.(seats[e]), box, ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
+        const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0 && `first ${el.parent >= 0 && elements[el.parent].filled ? elements[el.parent].textLength : 0}`, only(e), alone(e), lengthOf(e), mine.some((s) => s.declarations.has("grid-auto-rows") || s.declarations.has("grid-template-rows") || s.declarations.has("grid-template") || s.declarations.has("grid")) ? childrenOf(e) : "", grid?.(seats[e]), box, p.low.has(e) ? `low ${e}` : "", ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
         budget.spend(toRead(key) / 2);
         if (!kinds.has(key)) {
             budget.keep(toKeep(key) + KEPT.inMap);
@@ -598,7 +710,17 @@ function framer(p, counts, faintest = FAINT) {
     const filled = new Map();
     /** As variables(), once for the same ones around it and the same ones of its own. */
     const variablesIn = (around, on) => {
-        const own = new Map(on.flatMap((s) => [...s.declarations].flatMap(([prop, v]) => (prop.startsWith("--") ? [[prop, p.textOf(v)]] : []))));
+        const own = new Map();
+        const strong = new Set();
+        for (const s of on) {
+            for (const [prop, v] of s.declarations) {
+                if (!prop.startsWith("--") || (s.passing && strong.has(prop)))
+                    continue;
+                own.set(prop, p.textOf(v));
+                if (isImportant(s.weight))
+                    strong.add(prop);
+            }
+        }
         // One that says what it was already changes nothing.
         for (const [prop, text] of own)
             if (around.get(prop) === text && !/var\(/i.test(text))
@@ -622,11 +744,11 @@ function framer(p, counts, faintest = FAINT) {
      */
     const settled = (f) => {
         budget.spend(1 + f.cuts.length / 3);
-        const cuts = (list) => list.map(({ left, top, width, height, rolls }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]}`).join();
+        const cuts = (list) => list.map(({ left, top, width, height, rolls, page }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]} ${page === undefined ? "" : blamed(page)}`).join();
         const key = [
             blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
-            f.align, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
-            p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved),
+            f.down.n, blamed(f.down.by), f.down.tail, f.down.whole, blamed(f.down.short), f.pull, f.pushed, f.ended, f.pads, f.align, f.snug, f.shrunk, f.lead?.n, blamed(f.lead?.by ?? null), f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
+            p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved), f.page, f.adrift, blamed(f.unsure),
             ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
             ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
         ].join("|");
@@ -654,14 +776,16 @@ function framer(p, counts, faintest = FAINT) {
         return frame;
     };
     /** `still`: as one moment of an animation, which is in `on`. */
-    const inside = (around, e, on, s, screen, still = false) => {
+    const inside = (around, e, on, s, screen, room, still = false) => {
         p.work.done += 40;
         budget.spend(FRAME + around.cuts.length / 4);
         const el = elements[e];
         const vars = variablesIn(around.vars, on);
         const set = new Map();
         let upright = around.upright;
-        const put = (declarations, rule) => {
+        /** What has `!important`. */
+        const strong = new Set();
+        const put = ({ declarations, rule, weight, passing }) => {
             budget.spend(declarations.size);
             for (const [prop, value] of declarations) {
                 if (prop.startsWith("--") || !counted(prop, value.text, rule))
@@ -669,16 +793,23 @@ function framer(p, counts, faintest = FAINT) {
                 const text = filledIn(prop, value.text, (name) => vars.get(name) ?? null, budget) ?? "unset";
                 if (/^revert-layer$/i.test(text))
                     continue;
+                if (passing && strong.has(prop))
+                    continue;
                 if (prop === "writing-mode")
                     upright = /^(?:vertical|sideways)/i.test(text) || (around.upright && !/^horizontal/i.test(text));
                 for (const [name, t] of p.split(prop, text, upright)) {
+                    if (passing && strong.has(name))
+                        continue;
+                    if (isImportant(weight))
+                        strong.add(name);
                     set.delete(name);
                     set.set(name, { prop, value, rule, text: /^initial$/i.test(t) ? (INHERITED[name] ?? "initial") : t });
                 }
             }
         };
         for (const s of on)
-            put(s.declarations, s.rule);
+            if (!s.rule?.pseudo)
+                put(s);
         const get = (prop) => {
             const text = set.get(prop)?.text;
             return text === undefined || /^(?:initial|unset|revert)$/i.test(text) ? undefined : /^inherit$/i.test(text) ? (prop in INHERITED ? undefined : around.get(prop)) : text;
@@ -690,38 +821,74 @@ function framer(p, counts, faintest = FAINT) {
         let gone = around.gone;
         const lost = (why) => { if (!gone || (why && faint(gone) && !faint(why)))
             gone = why ?? { what: "its styles" }; };
+        let halfway = null;
         // Animations: a part may come in out of nowhere, but not go away again or take long.
         if (!still && !around.gone) {
-            const moving = ANIMATION.map((prop) => p.played(get(prop) ?? ""));
-            const time = (...props) => props.reduce((sum, prop) => sum + p.played(get(prop) ?? "").time, 0);
-            const goesOn = moving.some((said) => said.goesOn) || !/^(?:|auto)$/.test(word("animation-timeline"));
-            const at = (declarations) => inside(around, e, [...on, { n: -1, rule: null, declarations, when: true, weight: 0 }], s, screen, true);
-            const hides = (declarations) => ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations)) !== null;
-            const names = [...new Set(moving.flatMap((said) => said.names))];
-            budget.spend(names.length);
-            const long = names.length > 0 && time("animation", "animation-duration", "animation-delay") > LAST;
-            const stays = names.length > 0 && moving.some((said) => said.stays);
-            for (const name of names) {
+            const time = (...props) => props.reduce((sum, prop) => sum + p.timeIn(get(prop) ?? ""), 0);
+            const moment = (declarations, weight = 0) => ({ n: -1, rule: null, declarations, when: true, weight, ...(isImportant(weight) ? {} : { passing: true }) });
+            const at = (declarations, weight) => inside(around, e, [...on, moment(declarations, weight)], s, screen, room, true);
+            const hides = (declarations, weight) => ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations, weight)) !== null;
+            for (const { name, end, stays, goesOn, adrift } of get("animation") === undefined && get("animation-name") === undefined ? [] : playsOf(get, read)) {
                 const frames = p.frames.get(name);
+                budget.spend(1);
+                if (!frames)
+                    continue;
+                const { exact, beside } = stays ? framesAt(frames, end) : { exact: [], beside: [] };
+                const left = new Set([...exact.flat(), ...beside]);
                 const hiding = frames.filter((f) => hides(f.declarations) || (f.unsure && hides(f.unsure)));
-                if (hiding.length && (goesOn || long || hiding.some((f) => f.last)))
+                if (hiding.length && (goesOn || hiding.some((f) => left.has(f))))
                     lost({ what: `the animation ${name}` });
-                else if (!long && stays)
-                    for (const f of frames)
-                        if (f.last)
-                            put(f.declarations, null);
+                else {
+                    if (!goesOn && exact.length === 1)
+                        for (const f of exact[0])
+                            put(moment(f.declarations));
+                    // While it goes on, nobody can press the part in the moments that a frame says so.
+                    const dead = goesOn ? frames.flatMap((f) => [f.unsure, f.declarations]).map((d) => d?.get("pointer-events")).find((v) => v?.text?.trim().toLowerCase() === "none") : undefined;
+                    if (dead)
+                        put(moment(new Map([["pointer-events", dead]])));
+                    if (adrift && frames.some((f) => [...f.declarations.keys()].some((prop) => SHOWING_PROPERTIES.has(prop))))
+                        halfway = { what: `the animation ${name}`, why: "which can stop where none of its frames says what it looks like" };
+                }
             }
-            if (time("transition", "transition-duration", "transition-delay") > LAST && p.sheets(e).starts.some((s) => hides(s.declarations)))
+            if (time("transition", "transition-duration", "transition-delay") > LAST && p.sheets(e).starts.some((s) => hides(s.declarations, s.weight)))
                 lost({ what: "a slow transition from @starting-style" });
         }
         // Text.
         const textSize = word("font-size");
         const font = textSize === "" ? around.font : textSize === "smaller" ? around.font / 1.2 : textSize === "larger" ? around.font * 1.2 : (TEXT_SIZES[textSize] ?? measure(textSize, { font: around.font, ...screen, box: around.asked, whole: around.font }) ?? 16);
         const scale = (whole) => ({ font, ...screen, box: around.asked, whole });
-        const tightOf = (prop) => (word(prop) === "" ? around.tight[prop] : (measure(word(prop), scale(font)) ?? 0) < TIGHT[prop] * font ? by(prop) : null);
+        /** The same for its first line or its first letter, which go before what the element itself is set to. */
+        const ofPiece = (props, bad) => {
+            const last = new Map();
+            for (const { declarations, rule } of on) {
+                if (!rule?.pseudo)
+                    continue;
+                for (const [prop, value] of declarations) {
+                    if (prop.startsWith("--") || !counted(prop, value.text, rule))
+                        continue;
+                    const text = filledIn(prop, value.text, (name) => vars.get(name) ?? null, budget);
+                    for (const [name, t] of text === null ? [] : p.split(prop, text, upright))
+                        if (props.includes(name))
+                            last.set(rule.pseudo, { prop, value, rule, text: t });
+                }
+            }
+            return [...last.values()].find(({ text }) => !/^(?:inherit|initial|unset|revert|revert-layer|normal)$/i.test(text) && bad(read.lower(text))) ?? null;
+        };
+        const pieces = on.some((s) => s.rule?.pseudo);
+        const isTight = (prop, text) => (measure(text, scale(font)) ?? 0) < TIGHT[prop] * font;
+        const tightOf = (prop) => (pieces ? ofPiece([prop], (text) => isTight(prop, text)) : null) ?? (word(prop) === "" ? around.tight[prop] : isTight(prop, word(prop)) ? by(prop) : null);
+        const tinyPiece = pieces ? ofPiece(["font-size"], (text) => (measure(text, { ...scale(font), whole: font }) ?? 16) <= 5) : null;
+        if (pieces) {
+            // The first letter takes the rest of its line along.
+            const pushed = ofPiece(["margin-left", "margin-right", "padding-left", "padding-right"], (text) => { const n = measure(text, { ...scale(font), whole: around.width }) ?? 0; return n < -3 * font || n > Math.max(300, around.width / 2); });
+            const huge = ofPiece(["font-size"], (text) => { const n = measure(text, { ...scale(font), whole: font }) ?? 0; return around.cuts.some(({ height, rolls }) => height !== null && !rolls[1] && height < 0.6 * n); });
+            if (pushed ?? huge)
+                lost(pushed ?? huge);
+        }
         const rtl = el.attributes?.has("dir") ? el.attributes.get("dir").toLowerCase() === "rtl" : around.rtl;
-        const side = word("text-align");
-        const align = side === "" ? (rtl === around.rtl ? around.align : rtl ? 1 : 0) : side === "center" || side === "-webkit-center" ? 0.5 : side === "right" || side === (rtl ? "start" : "end") || (rtl && side === "justify") ? 1 : 0;
+        // The last line is the one that a part on a single line stands on.
+        const side = (/^(?:|auto)$/.test(word("text-align-last")) ? word("text-align") : word("text-align-last"));
+        const align = side === "" ? (rtl === around.rtl ? around.align : rtl ? 1 : 0) : side === "center" || side === "-webkit-center" ? 0.5 : side === "right" || side === "-webkit-right" || side === (rtl ? "start" : "end") || (rtl && side === "justify") ? 1 : 0;
         const display = word("display");
         if (/^(?:none|table-column|table-column-group)$/.test(display))
             lost(by("display"));
@@ -789,17 +956,91 @@ function framer(p, counts, faintest = FAINT) {
         const width = extent("width", roomX, Math.max(0, across - (left && right && out ? left[0] + right[0] : 0) - ml - mr), pl + pr);
         const stretched = track("grid-template-rows", (n) => Math.floor(place / n)) ?? (flex === "column" && !out && clips && (length("flex-shrink", 1) ?? 1) > 0 ? around.height : null);
         const between2 = out && top && bottom && roomY !== null && length("height", roomY) === null ? Math.max(0, roomY - top[0] - bottom[0] - mt - mb) : null;
-        const height = extent("height", roomY, between2 ?? stretched, pt + pb);
+        const grown = extent("height", roomY, between2 ?? stretched, pt + pb);
+        /** What the rows of a grid leave of it, when that is next to nothing whatever is in them. */
+        const rows = (() => {
+            if (!/grid/.test(display) || get("height") !== undefined || get("min-height") !== undefined)
+                return null;
+            if (["gap", "row-gap", "grid-gap", "grid-row-gap"].some((prop) => get(prop) !== undefined && (length(prop, null) ?? 1) > 0))
+                return null;
+            const [set, more] = ["grid-template-rows", "grid-auto-rows"].map((prop) => sizesOf(p.tracks(get(prop)), scale(null), read, budget));
+            const rest = Math.max(0, childrenOf(e) - set.length);
+            if (set.length + more.length === 0 || set.includes(null) || (rest > 0 && (more.length === 0 || more.includes(null))))
+                return null;
+            const all = set.reduce((sum, n) => sum + n, 0) + rest * Math.max(0, ...more);
+            return all < SOME_HEIGHT ? all + pt + pb : null;
+        })();
+        const height = rows ?? grown;
+        /** How high its lines are, in its first line when that says so. */
+        const highOf = (text) => (/^[\d.]+$/.test(text) ? Number(text) * font : measure(text, scale(font)));
+        const led = pieces ? ofPiece(["line-height"], () => true) : null;
+        const said = word("line-height");
+        const lead = led ? { n: highOf(read.lower(led.text)), by: led } : said === "" ? around.lead : said === "normal" ? null : { n: highOf(said), by: by("line-height") };
+        /** Its words stand in the middle or at the end of it, however high their line is. */
+        const centred = /flex|grid/.test(display) && ["align-items", "place-items", ...(/column/.test(word("flex-direction")) ? ["justify-content"] : [])].some((prop) => /center|end/.test(word(prop)));
+        if (el.part?.text && !upright && !centred) {
+            // The words stand halfway in a line, so a high one takes them out of a low box.
+            const cut = /^(?:hidden|clip)$/.test(clipY) && height !== null ? height : null;
+            const down = Math.max(0, pt) + Math.max(0, ((lead?.n ?? 1.2 * font) - font) / 2) + 0.5 * font;
+            if (cut !== null && down >= cut)
+                lost(lead && lead.n > 1.2 * font ? lead.by : by("font-size", "height", "max-height"));
+            const large = cut !== null && pieces ? ofPiece(["font-size"], (text) => 0.6 * (measure(text, { ...scale(font), whole: font }) ?? 0) + Math.max(0, pt) > cut) : null;
+            if (large)
+                lost(large);
+        }
         // Where it stands. In a row, a grid or a line of text, what is before it can push it to the end.
         const least = Math.min(width, WIDE);
         const loose = around.layout !== "" || /^inline/.test(display) || /^(?:right|inline-end)$/.test(word("float")) || around.upright;
-        const spare = Math.max(0, across - least);
-        const autoLeft = word("margin-left") === "auto";
+        const spare = Math.max(0, across - least - (out ? 0 : around.pushed));
         const first = elements[e].previous < 0;
+        const line = around.layout === "" && !around.upright && !out;
+        /** How far along its line it can stand: where the line starts, with at most what comes before it. Null when anything can push it. */
+        const start = (() => {
+            if (around.upright || (around.layout === "" && /^(?:right|inline-end)$/.test(word("float"))) || word("order") !== "" || placed)
+                return null;
+            const said = (...props) => props.map((prop) => (prop.endsWith("-self") ? word(prop) : around.get(prop) === undefined ? "" : read.lower(around.get(prop)))).find((text) => text !== "" && text !== "auto") ?? "";
+            const at = line ? "" : around.layout === "row" ? said("justify-content", "place-content") : around.layout === "column" ? said("align-self", "place-self", "align-items", "place-items") : `${said("justify-self", "place-self", "justify-items", "place-items")} ${said("justify-content", "place-content")}`;
+            if (!line && (around.rtl || /reverse/.test(around.get("flex-direction") ?? "")))
+                return null;
+            const share = line ? around.align : /^(?:|normal|start|flex-start|left|stretch|baseline|\s)+$/.test(at) ? 0 : /^\s*center\s*$/.test(at) ? 0.5 : null;
+            const parent = elements[el.parent];
+            const before = !first ? (around.layout === "column" || (line && !parent?.text && !parent?.filled && p.blockly(el.previous)) ? 0 : Number.POSITIVE_INFINITY) : parent?.text || parent?.filled ? (parent.textLength ?? Number.POSITIVE_INFINITY) * around.font : 0;
+            return share === null ? null : Math.min(spare, share * spare + Math.min(before, screen.width));
+        })();
+        /**
+         * How far along it stands at least: at the end of its line, or in the middle, less the half of its own width. When it
+         * can be as wide as the line, that is nothing.
+         */
+        const ends = (() => {
+            if (around.snug || around.upright || out || !loose || placed)
+                return 0;
+            const said = (...props) => props.map((prop) => (prop.endsWith("-self") ? word(prop) : around.get(prop) === undefined ? "" : read.lower(around.get(prop)))).find((text) => !/^(?:|auto|normal)$/.test(text)) ?? "";
+            const floats = /^(?:right|inline-end)$/.test(word("float")) && around.layout === "";
+            const reverse = /reverse/.test(around.get("flex-direction") ?? "") && around.layout === "row";
+            const at = around.layout === "row" ? said("justify-content", "place-content") : around.layout === "column" ? said("align-self", "align-items", "place-items") : `${said("justify-self", "place-self", "justify-items", "place-items")} ${said("justify-content", "place-content")}`;
+            const share = floats ? (alone(e) ? 1 : 0)
+                : around.layout === "" ? (get("width") === undefined && side !== "" ? Math.min(around.align, align) : around.align)
+                    : around.rtl || (around.layout !== "column" && !only(e)) ? 0
+                        : word("margin-left") === "auto" ? (word("margin-right") === "auto" ? 0.5 : 1)
+                            : /\bcenter\b|space-(?:around|evenly)/.test(at) ? 0.5
+                                : /\bright\b|(?:^|\s|-)end\b/.test(at) ? (reverse && !/right/.test(at) ? 0 : 1)
+                                    : reverse && !/left/.test(at) ? 1 : 0;
+            if (share === 0 || (around.layout === "row" && (length("flex-grow", 1) ?? 0) > 0))
+                return 0;
+            const most = get("width") !== undefined ? width : lengthOf(e);
+            return most === null ? 0 : share * Math.max(0, across - Math.min(width, most) - Math.max(0, pl + pr) - ml - mr);
+        })();
+        const inline = /^inline/.test(display) || (display === "" && !BLOCKS.has(el.tag));
+        /** A line starts further on, or back, by its indent; what is a box of its own in it starts there. */
+        const dent = line && first && /^inline-/.test(display) ? around.indent.n : 0;
+        /** Lower than the line it stands on. Higher only makes the line higher. */
+        const sunk = around.layout === "" && !out && inline && word("vertical-align") !== "" ? Math.max(0, -(measure(word("vertical-align"), scale(font * 1.2)) ?? 0)) : 0;
+        const autoLeft = word("margin-left") === "auto";
+        const atEnd = !around.shrunk && around.layout === "" && !around.upright && !out && /^(?:right|inline-end)$/.test(word("float"));
         let x;
         let y;
         if (out) {
-            x = left ? [left[0] + ml, left[1] + ml] : right ? [roomX - right[1] - mr - width, roomX - right[0] - mr - least] : [0, spare];
+            x = left ? [left[0] + ml, left[1] + ml] : right ? [roomX - right[1] - mr - width, roomX - right[0] - mr - least] : [ml, ml + (around.layout === "" && /^(?:|block|flow-root|flex|grid|table)$/.test(display) && BLOCKS.has(el.tag) ? 0 : spare)];
             const low = Math.min(height ?? HIGH, HIGH);
             const under = (h) => h - length("bottom", h) - mb;
             y = top ? [top[0] + mt, top[1] + mt] : bottom ? [Number.NEGATIVE_INFINITY, (roomY === null ? Math.max(under(100), under(3_000)) : under(roomY)) - low] : [0, Number.POSITIVE_INFINITY];
@@ -807,16 +1048,29 @@ function framer(p, counts, faintest = FAINT) {
         else {
             const from = autoLeft ? (roomX - width - mr) / (word("margin-right") === "auto" ? 2 : 1) : rtl ? across - mr - width : ml;
             const by = left ? left : right ? [-right[1], -right[0]] : [0, 0];
-            x = [from + by[0], from + by[1] + (loose ? spare : 0)];
+            x = [from * (autoLeft && ends > 0 ? 0 : 1) + by[0] + dent + ends, from + by[1] + dent + (loose ? Math.max(ends, start ?? spare) : 0)];
+            // At the right end its margin there pushes it back, and a negative one pushes it on.
+            // With nothing else in there, that takes away from how wide the box around it is.
+            const less = around.ended && mr < 0 && bare(e) ? Math.max(0, WIDE - Math.max(0, Math.max(WIDE, lengthOf(e) ?? 1e9) + mr)) : 0;
+            if (around.ended)
+                x = [Math.min(x[0], x[1] - mr - pr) + less, x[1] - Math.max(0, mr) - pr - (get("width") === undefined ? 0 : Math.max(0, width - WIDE))];
+            if (atEnd) {
+                // A container that asks for its own width is as narrow as can be when that depends on what is in it.
+                const empty = get("width") === undefined && /inline-size|^size/.test(word("container-type"));
+                const last = across - mr - (get("width") !== undefined ? width : empty ? pl + pr : WIDE + pl + pr);
+                x = [Math.min(last, alone(e) && empty ? last : alone(e) ? Math.max(ends, ml) - Math.min(0, mr) : ml) + by[0], last + by[1]];
+            }
             const down = top ? top : bottom ? [-bottom[1], -bottom[0]] : [0, 0];
             const room = around.layout === "" && !around.upright ? 0 : around.height === null ? Number.POSITIVE_INFINITY : Math.max(0, around.height - HIGH);
-            y = [mt + down[0], first ? mt + down[1] + room : Number.POSITIVE_INFINITY];
+            y = [mt + down[0] + sunk, first ? mt + down[1] + sunk + room : Number.POSITIVE_INFINITY];
         }
+        // In something that lies apart from the page, a line that gets higher makes the page no longer.
+        let lower = out ? 0 : (around.adrift ? sunk : 0) + Math.max(0, -mb) + Math.max(0, (top ? top[0] : bottom ? -bottom[1] : 0));
         let size = around.size;
         let turned = null;
         const turning = by(...MOVING);
         /** What moves it, and how far. */
-        const moves = [...[top, right, bottom, left].map((n, i) => [by(SIDES[i]), n ? Math.abs(n[0]) : 0]), ...[mt, mr, mb, ml].map((n, i) => [by(`margin-${SIDES[i]}`), Math.abs(n)])];
+        const moves = [...[top, right, bottom, left].map((n, i) => [by(SIDES[i]), n ? Math.abs(n[0]) : 0]), ...[mt, mr, mb, ml].map((n, i) => [by(`margin-${SIDES[i]}`), Math.abs(n)]), [by("vertical-align"), sunk], [around.indent.by, Math.abs(dent)]];
         if (turning || around.turned || around.eye) {
             // `none` leaves it where it is, but counts as something that moves for what is placed in it.
             const still = MOVING.every((prop) => /^(?:|none)$/.test(word(prop)));
@@ -832,6 +1086,7 @@ function framer(p, counts, faintest = FAINT) {
             x = [x[0] + Math.min(...ends.map((s) => s.x)), x[1] + Math.max(...ends.map((s) => s.x))];
             y = [y[0] + Math.min(...ends.map((s) => s.y)), y[1] + Math.max(...ends.map((s) => s.y))];
             size *= Math.max(...ends.map((s) => s.size));
+            lower += Math.max(0, Math.min(...ends.map((s) => s.y)));
             moves.push([turning ?? around.moved, Math.max(...ends.map((s) => Math.hypot(s.x, s.y)))]);
             if (size < 0.25 || (ends[0].back && word("backface-visibility") === "hidden"))
                 lost(turning ?? around.moved);
@@ -855,6 +1110,39 @@ function framer(p, counts, faintest = FAINT) {
             return cuts.map((cut) => ({ ...cut, left: [cut.left[0] + x0, cut.left[1] + x1], top: [cut.top[0] + y0, cut.top[1] + y1] }));
         };
         let edge = from(base, x, y);
+        let unsure = around.unsure ?? halfway;
+        // So far apart or so large that a screen shows a few of its letters at most.
+        const apart = (prop, most) => { const far = (text) => (measure(text, scale(font)) ?? 0) > most; return far(word(prop)) ? by(prop) : pieces ? ofPiece([prop], far) : null; };
+        unsure ??= apart("letter-spacing", 4 * font) ?? apart("word-spacing", 15 * font) ?? (font > MOST_FONT ? by("font-size") : null) ?? (size > MOST_LARGER && size > around.size ? turning : null);
+        // The page is as high as what is in its flow, and cuts off the rest.
+        if (room && !around.adrift) {
+            const low = out ? 0 : get("height") !== undefined || get("max-height") !== undefined || word("container-type") === "size" || rows !== null ? height : null;
+            const why = out ? by("position") : low === null ? by("margin-bottom") : by("height", "max-height", "container-type", "grid-template-rows", "grid-auto-rows");
+            const beside = out && (top || bottom) ? room.all : room.after;
+            if (beside === null) {
+                if (out && holder.page && !bottom && !room.enough)
+                    unsure ??= why;
+            }
+            else if (low !== null || mb <= FAR_UP) {
+                const high = low === null ? 0 : low + Math.min(0, mb) + beside - (out && top ? Math.max(0, top[0]) : 0);
+                if (high < SOME_HEIGHT)
+                    lost(why);
+                else {
+                    ownCuts++;
+                    edge = [...edge, { left: [0, Number.POSITIVE_INFINITY], top: [0, 0], width: Number.POSITIVE_INFINITY, height: high, rolls: [true, false], page: why }];
+                }
+            }
+            else if (mb + beside <= -SOME_HEIGHT)
+                unsure ??= why;
+        }
+        // Corners that go inwards take away what stands in them, in browsers that have them.
+        if (/notch|scoop|superellipse\(\s*-|var\(/.test(word("corner-shape")) && get("border-radius") !== undefined) {
+            const least = Math.min(...read.pieces(word("border-radius")).filter((t) => t !== "/").map((t) => (/%$/.test(t) ? Number.parseFloat(t) / 100 : (measure(t, scale(null)) ?? 0) / Math.max(1, Math.min(width, height ?? HIGH)))));
+            if (least > 0.2 && clips)
+                lost(by("corner-shape"));
+            else if (least > 0.2)
+                unsure ??= { ...by("corner-shape"), why: "which takes away its corners in some browsers" };
+        }
         if (clips) {
             // It cuts off at the inner side of its borders.
             const within = { width: width - bl - br, height: height === null ? null : height - bt - bb };
@@ -865,7 +1153,7 @@ function framer(p, counts, faintest = FAINT) {
             if (width < SOME_WIDTH)
                 lost(by("width", "max-width", "flex-basis", "left", "right") ?? around.by("grid-template-columns") ?? by("overflow-x"));
             if (height !== null && height < SOME_HEIGHT)
-                lost(by("height", "max-height", "flex-basis", "aspect-ratio", "container-type", "top", "bottom") ?? around.by("grid-template-rows", "grid-auto-rows", "height") ?? by("overflow-y"));
+                lost(by("height", "max-height", "flex-basis", "aspect-ratio", "container-type", "top", "bottom") ?? around.by("grid-template-rows", "grid-auto-rows", "height") ?? by("grid-template-rows", "grid-auto-rows") ?? by("overflow-y"));
             const rolls = (w) => /^(?:auto|scroll)$/.test(w);
             ownCuts++;
             edge = [...edge, { left: [-bl, -bl], top: [-bt, -bt], ...within, rolls: [rolls(clipX), rolls(clipY)] }];
@@ -877,17 +1165,32 @@ function framer(p, counts, faintest = FAINT) {
         const answer = (axis, other) => Number(s.get(`${p.boxName(e)} ${axis}`) ?? other);
         const inner = { width: Math.max(0, width - pl - pr), height: height === null ? null : Math.max(0, height - pt - pb) };
         const cuts = from(edge, [pl, pl], [pt, pt]);
+        const roomless = out ? (holder.page && !top && !bottom && !p.tall() ? by("position") : null) : height !== null && height + Math.max(0, mb) < SOME_HEIGHT ? by("height", "max-height", "grid-template-rows", "grid-auto-rows") : null;
+        const fromTop = out && holder.page && top !== null && !p.tall();
+        /** Whether it is only as wide as what is in it. */
+        const shrinks = get("width") === undefined && get("min-width") === undefined && !around.upright && ((line && /^inline-/.test(display)) || out || /^(?:left|right|inline-start|inline-end)$/.test(word("float")));
         const frame = {
             id: frames++, keeps: FRAME_KEPT + set.size * (KEPT.inMap + KEPT.object) + edge.length * KEPT.item + ownCuts * CUT_KEPT, gone,
             unseen: shows === "" ? around.unseen : shows === "hidden" || shows === "collapse" ? by("visibility") : null,
             dead: events === "" ? around.dead : events === "none" ? by("pointer-events") : null,
-            get, by, vars, font, tiny: font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
-            tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, indent, align, rtl, upright, opacity, size,
+            get, by, vars, font, tiny: tinyPiece ? tinyPiece : font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
+            tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, indent,
+            // As wide as what is in it, and where it stands on its line was counted already.
+            align: line && start !== null && /^inline-/.test(display) && get("width") === undefined && side === "" ? 0 : align,
+            pull: align * Math.max(0, (shrinks && lengthOf(e) !== null ? Math.min(inner.width, lengthOf(e)) : inner.width) - WIDE),
+            pushed: out || get("width") !== undefined ? 0 : around.pushed + (shrinks && loose ? Math.max(ends, start ?? spare) : 0),
+            pads: Math.min(WIDE / 2, Math.max(0, pl + pr)),
+            ended: get("width") === undefined && layout === "" && !out && (atEnd || around.ended),
+            shrunk: get("width") === undefined && (out ? !(left && right) : shrinks || around.shrunk),
+            lead, snug: around.snug || (ends > 0 && get("width") === undefined),
+            rtl, upright, opacity, size,
             turned: word("transform-style") === "preserve-3d" ? turned : null,
             eye: length("perspective", null), layout,
             ...inner, box: { width, height },
             asked: /size/.test(contains) ? { width: answer("width", inner.width), height: contains === "size" ? answer("height", inner.height ?? around.asked.height) : around.asked.height } : around.asked,
             cuts, edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
+            down: { n: fromTop ? Math.max(0, top[0] + mt) : (out ? 0 : around.down.n) + lower, short: roomless ?? (get("height") === undefined && !out ? around.down.short : null), whole: fromTop || (!out && around.down.whole), by: fromTop ? by("top") : !out && -mb >= Math.max(SOME_HEIGHT, lower / 2) ? by("margin-bottom") : lower >= SOME_HEIGHT ? (shift ?? by("top", "bottom")) : out ? null : around.down.by, tail: around.down.tail + (e === 0 ? 0 : Math.max(0, mb)) + (roomless ? 0 : pb + Math.max(length("min-height", 800) ?? 0, get("height") === undefined ? 0 : (height ?? 0))) },
+            page: e === 0, adrift: around.adrift || out, unsure,
         };
         frame.holder = holds ? frame : (around.holder ?? around);
         return frame;
@@ -908,6 +1211,10 @@ function framer(p, counts, faintest = FAINT) {
             const left = [];
             for (const x of [...on].reverse()) {
                 budget.spend(x.declarations.size / 5);
+                if (x.rule?.pseudo) {
+                    left.unshift(x);
+                    continue;
+                }
                 const names = [...x.declarations.keys()].map((prop) => setsOf(prop, upright));
                 if (names.every((list) => list.every((name) => set.has(name))))
                     continue;
@@ -939,14 +1246,15 @@ function framer(p, counts, faintest = FAINT) {
         if (out !== undefined)
             return out;
         const last = new Map();
-        for (const { declarations, rule } of on) {
+        for (const { declarations, rule, weight } of on) {
+            const strong = isImportant(weight);
             budget.spend(declarations.size / 2);
             for (const [prop, value] of declarations) {
                 if (prop.startsWith("--"))
-                    last.set(prop, { value, rule: null });
+                    last.set(prop, { value, rule: null, strong });
                 else if (counted(prop, value.text, rule))
                     for (const name of setsOf(prop, around.upright))
-                        last.set(name, { value, rule });
+                        last.set(rule?.pseudo ? `${rule.pseudo} ${name}` : name, { value, rule, strong });
             }
         }
         if (last.has("writing-mode") || on.some((x) => x.declarations.has("writing-mode")))
@@ -959,6 +1267,9 @@ function framer(p, counts, faintest = FAINT) {
             const says = (name) => {
                 const t = text(name);
                 if (p.inherited.includes(name))
+                    return true;
+                // An animation cannot change this one.
+                if (plays && last.get(name).strong)
                     return true;
                 if (name === "opacity")
                     return t !== "1";
@@ -991,11 +1302,13 @@ function framer(p, counts, faintest = FAINT) {
         const on = sheets.filter((x) => x.when === true || holds(x.when, s));
         const box = p.sized.box && on.some((x) => x.declarations.has("container-type") || x.declarations.has("container")) ? ["width", "height"].map((axis) => s.get(`${p.boxName(e)} ${axis}`)).join() : "";
         const { on: left, key } = lasting(kindOf(e), on, on.map((x) => x.at).join(), around.upright);
-        const place = `${around.id} ${kindOf(e)} ${comesTo(kindOf(e), left, key, around)} ${box}`;
+        const low = p.low.get(e);
+        const room = low && !around.adrift ? { ...low.room(s, (sheet, el) => counts(sheet, el)), enough: low.enough } : undefined;
+        const place = `${around.id} ${kindOf(e)} ${comesTo(kindOf(e), left, key, around)} ${box}${room ? ` ${room.after} ${room.all}` : ""}`;
         let next = memo.get(place);
         if (!next) {
             budget.keep(toKeep(place) + KEPT.inMap);
-            memo.set(place, (next = settled(inside(around, e, left, s, screenOf(s)))));
+            memo.set(place, (next = settled(inside(around, e, left, s, screenOf(s), room))));
         }
         return next;
     };
@@ -1006,15 +1319,16 @@ function outOfSight(f) {
     const lost = f.gone ?? f.unseen ?? f.tiny ?? f.tight["letter-spacing"] ?? f.tight["word-spacing"];
     if (lost)
         return lost;
-    const on = f.align * Math.max(0, f.width - WIDE);
-    for (const { left, top, width, height, rolls } of f.cuts) {
+    for (const { left, top, width, height, rolls, page } of f.cuts) {
+        // At the end of its line already, it only goes on past that by what is wider than all of it.
+        const on = f.snug ? Math.max(0, f.pull - width) : f.pull;
         const [x0, x1] = [left[0] + on, left[1] + on];
-        const beside = (i) => x1 + i <= SOME_WIDTH - WIDE || (!rolls[0] && x0 + i >= width - SOME_WIDTH);
+        const beside = (i) => x1 + i <= SOME_WIDTH - WIDE + f.pads || (!rolls[0] && x0 + i >= width - SOME_WIDTH);
         if (beside(0))
             return f.moved ?? { what: "a box that cuts it off" };
         if (beside(f.indent.n))
             return f.indent.by;
-        if (top[1] <= SOME_HEIGHT - HIGH || (!rolls[1] && height !== null && top[0] >= height - SOME_HEIGHT))
+        if ((page === undefined && top[1] <= SOME_HEIGHT - HIGH) || (!rolls[1] && height !== null && top[0] >= height - SOME_HEIGHT))
             return f.moved ?? { what: "a box that cuts it off" };
     }
     return null;
@@ -1035,23 +1349,128 @@ export function findUnseen(outline, css, spec, scopeClass, inline, work = new Wo
     });
     if (slots.size === 0)
         return [];
-    const p = page(outline, css, spec, scopeClass, inline, needed, work);
+    let p = page(outline, css, spec, scopeClass, inline, needed, work);
     const { elements } = p;
+    const low = lowered(needed, p);
+    if (low.length > 0) {
+        const next = besides(low, elements, work);
+        p = page(outline, css, spec, scopeClass, inline, new Set([...needed, ...next.seen]), work, needed);
+        p.low = lowPlaces(next, p, work);
+    }
     const both = framer(p, () => true);
     // A site may fade its own button while it does not work. That excuses as much from the page, and no more.
-    const site = framer(p, (s, el) => (s.rule ? s.rule.origin === "host" : el.byHost === true), 0.05);
-    const lostAs = (part, drawn, own) => {
+    const site = framer({ ...p, frames: p.siteFrames }, (s, el) => (s.rule ? s.rule.origin === "host" : el.byHost === true), 0.05);
+    /** The parts of which it is not known whether the page is high enough for them. */
+    const doubts = new Map();
+    /** The parts of which it is not known whether enough stands before them for how far up they are moved. */
+    const raised = new Set();
+    /** How high what comes before each element is at least, as far as its HTML says. */
+    let before;
+    let total = 0;
+    const heightBefore = (part) => {
+        if (!before) {
+            let sum = 0;
+            work.spend(elements.length / 10);
+            before = elements.map((el) => {
+                const now = sum;
+                if (!el.absent && !el.hidden)
+                    sum += /^(?:img|svg|video|iframe|picture|canvas|table)$/.test(el.tag) ? IMAGE_HIGH : el.text || el.filled || el.part ? LINE_HIGH * Math.ceil(Math.max(1, el.textLength ?? 0) / WIDEST_LINE) : 0;
+                return now;
+            });
+            total = sum;
+        }
+        return before[part];
+    };
+    const heightAfter = (part) => {
+        const last = elements.length - 1;
+        heightBefore(part);
+        let next = part + 1;
+        const inPart = (e) => { for (let i = e; i >= part; i = elements[i].parent)
+            if (i === part)
+                return true; return false; };
+        while (next <= last && inPart(next))
+            next++;
+        return next > last ? 0 : total - before[next];
+    };
+    const pulls = new Map();
+    /** How far what stands before a part, or before something around it, pulls it up along with itself. */
+    const pullOf = (part) => {
+        let out = pulls.get(part);
+        if (out === undefined) {
+            let [n, blame] = [0, null];
+            let steps = 0;
+            for (let e = part; e >= 0; e = elements[e].parent)
+                for (let i = elements[e].previous; i >= 0 && ++steps < 100; i = elements[i].previous) {
+                    const lift = p.lifts(i);
+                    if (lift)
+                        [n, blame] = [n + lift.n, blame ?? lift.blame];
+                }
+            pulls.set(part, (out = blame && { n, blame }));
+        }
+        return out;
+    };
+    /** The parts that go somewhere else while a visitor points at them or presses them. */
+    const dodging = new Map();
+    const dodges = (part, drawn, own, s) => {
+        if (dodging.has(part) || (s.get(VISITOR) ?? "no") === "no")
+            return;
+        const rest = new Map([...s, [VISITOR, "no"]]);
+        let [still, mine] = [both.start(rest), site.start(rest)];
+        for (const e of pathTo(part)) {
+            work.spend(1);
+            [still, mine] = [both.step(still, e, rest), site.step(mine, e, rest)];
+        }
+        if (still.gone || mine.gone)
+            return;
+        /** How far it goes away, as far as that is known. */
+        const gap = (a, b) => ["left", "top"].map((side) => { const [x, y] = [a, b].map((f) => f.cuts[0]?.[side][0] ?? 0); return Number.isFinite(x - y) ? Math.abs(x - y) : 0; });
+        const [[x, y], [ownX, ownY]] = [gap(drawn, still), gap(own, mine)];
+        if ((x > DODGE[0] && x > 2 * ownX) || (y > DODGE[1] && y > 2 * ownY))
+            dodging.set(part, drawn.moved ?? { what: "its styles" });
+    };
+    const lostAs = (part, drawn, own, s) => {
         const by = outOfSight(drawn);
+        // Some sites fade what a visitor points at. It stays where it is.
+        if (by && faint(by) && drawn.opacity >= PALE && (s.get(VISITOR) ?? "no") !== "no")
+            return null;
         if (by && !(faint(by) && drawn.opacity >= FAINT * own.opacity))
             return outOfSight(own) ? undefined : { code: "protected-slot-hidden", by };
+        if (!by)
+            dodges(part, drawn, own, s);
+        if (!by && !own.unsure && !doubts.has(part)) {
+            const doubt = drawn.unsure ?? drawn.cuts.find(({ page, height, top }) => page !== undefined && height <= LOW && top[1] >= height - SOME_HEIGHT)?.page;
+            if (doubt)
+                doubts.set(part, doubt);
+            else {
+                // Where it stands when nothing comes before it: above the top of the page nobody can scroll to it.
+                const [up, site] = [drawn, own].map((f) => f.cuts[0]?.top[0] ?? 0);
+                if (drawn.moved && !drawn.adrift && Number.isFinite(up) && up < site && HIGH + up + heightBefore(part) <= SOME_HEIGHT) {
+                    doubts.set(part, drawn.moved);
+                    raised.add(part);
+                }
+                else if (HIGH + Math.min(0, Number.isFinite(up) ? up : 0) - (pullOf(part)?.n ?? 0) + heightBefore(part) <= SOME_HEIGHT && pullOf(part)) {
+                    doubts.set(part, pullOf(part).blame);
+                    raised.add(part);
+                }
+                // And lower than the last of what is in the page it is cut off, because this does not make the page higher.
+                else if (drawn.down.short && !own.down.short && heightAfter(part) + drawn.down.tail - own.down.tail <= LINE_HIGH + SOME_HEIGHT)
+                    doubts.set(part, drawn.down.short);
+                else if (drawn.down.by && drawn.down.n > own.down.n + (drawn.down.whole ? 2 * heightBefore(part) : HIGH - SOME_HEIGHT) + (drawn.down.whole ? 2 : 1) * heightAfter(part) + drawn.down.tail)
+                    doubts.set(part, { ...drawn.down.by, why: "prop" in drawn.down.by && drawn.down.by.prop.startsWith("margin") ? "which pulls the end of the page up over it" : drawn.down.whole ? "which puts it lower than the page may be high" : "which moves it down further than what comes after it may be high" });
+            }
+        }
         return (elements[part].part?.control ?? true) && drawn.dead && !own.dead ? { code: "protected-slot-disabled", by: drawn.dead } : null;
     };
     const pathTo = (part) => { const path = []; for (let e = part; e >= 0; e = elements[e].parent)
         path.unshift(both.alike(e)); return path; };
     const asks = new Map();
+    const withs = new Map();
+    /** What has a say in how high the page is around an element is asked for with its own. */
+    const sheetsWith = (e, besides) => withs.get(e) ?? withs.set(e, [...both.sheetsOf(e), ...besides.map((s) => ({ ...s, id: idOf(s.when), at: -1 }))]).get(e);
     /** What the rules for an element ask about, and what the page's own ones do. Elements that share their sheets share this. */
     const asksBy = (e) => {
-        const sheets = both.sheetsOf(e);
+        const besides = p.low.get(e)?.sheets;
+        const sheets = besides ? sheetsWith(e, besides) : both.sheetsOf(e);
         let out = asks.get(sheets);
         if (!out) {
             work.spend(sheets.reduce((sum, { when }) => sum + sizeOf(when), 0) / 5);
@@ -1071,7 +1490,7 @@ export function findUnseen(outline, css, spec, scopeClass, inline, work = new Wo
     const asksOf = (e) => asksBy(e).all;
     const answersFor = (parts) => {
         const conditions = new Map();
-        for (const sheets of new Set(parts.flatMap(pathTo).map(both.sheetsOf))) {
+        for (const sheets of new Set(parts.flatMap(pathTo).map((e) => (p.low.has(e) ? sheetsWith(e, p.low.get(e).sheets) : both.sheetsOf(e))))) {
             work.spend(sheets.length / 10);
             for (const { id, when } of sheets)
                 conditions.set(id, when);
@@ -1199,7 +1618,7 @@ export function findUnseen(outline, css, spec, scopeClass, inline, work = new Wo
         work.spend(states.length * (1 + places.size / 5));
         states.sort((a, b) => compare(a.s, b.s));
         for (const { s, both, site } of states)
-            out.push({ s, lost: lostAs(part, both, site) });
+            out.push({ s, lost: lostAs(part, both, site, s) });
         work.drop(before + hidden);
         return theirs.size && out.every(({ lost }) => lost === undefined) ? lookAtPart(part, answers, apart, true) : out;
     };
@@ -1220,7 +1639,7 @@ export function findUnseen(outline, css, spec, scopeClass, inline, work = new Wo
                     if (own.gone)
                         return true;
                 }
-                return lostAs(part, drawn, own) !== null;
+                return lostAs(part, drawn, own, whole) !== null;
             });
         });
     };
@@ -1310,6 +1729,7 @@ export function findUnseen(outline, css, spec, scopeClass, inline, work = new Wo
             findings.push({ code: "protected-slot-conditions", slot, reason: "", line, column });
             continue;
         }
+        const before = findings.length;
         looks.forEach(({ list, also }, i) => {
             // One that never shows is wrong too when another does.
             const { part, fates } = list.find(({ fates }) => fates.some(({ lost }) => lost) && !fates.some(({ lost }) => lost === null)) ?? missing?.[i] ?? { part: 0, fates: [] };
@@ -1324,6 +1744,16 @@ export function findUnseen(outline, css, spec, scopeClass, inline, work = new Wo
             for (const { line, column } of spots.values())
                 findings.push({ code, slot, reason, line, column, ...own });
         });
+        const dodge = findings.length === before ? [...places.values()].flat().find((e) => dodging.has(both.alike(e)) || dodging.has(e)) : undefined;
+        if (dodge !== undefined) {
+            const by = dodging.get(dodge) ?? dodging.get(both.alike(dodge));
+            findings.push({ code: "protected-slot-hover", slot, reason: `${told(by)}, which moves it away`, line: elements[dodge].line, column: elements[dodge].column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
+        }
+        const part = findings.length === before ? [...places.values()].flat().find((e) => doubts.has(both.alike(e)) || doubts.has(e)) : undefined;
+        const by = part === undefined ? undefined : (doubts.get(part) ?? doubts.get(both.alike(part)));
+        const up = part !== undefined && (raised.has(part) || raised.has(both.alike(part)));
+        if (by)
+            findings.push({ code: "protected-slot-unsure", slot, reason: `${told(by)}, ${by.why ?? `which ${up ? "moves it up further than what comes before it may be high" : "leaves the page only as high as what else is in it"}`}`, line: elements[part].line, column: elements[part].column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
     }
     return findings;
 }
@@ -1333,8 +1763,10 @@ function where(s, others) {
         return "";
     const differs = (other) => [...s].filter(([about, answer]) => other.get(about) !== answer).map(([about]) => about);
     const about = others.map(differs).reduce((a, b) => (b.length < a.length ? b : a));
-    if (about.some((name) => name === RECENT.about))
+    if (about.some(ofBrowser))
         return ", in some browsers";
+    if (about.includes(VISITOR))
+        return ", while a visitor points at it, presses it or goes to it with the keyboard";
     if (about.some((name) => name.startsWith(SITE)))
         return ", when its selector finds what the site has around the page; start it with a class of the page";
     return about.every(ofScreen) ? ", on some screens" : ", in some states";
@@ -1349,7 +1781,7 @@ export function findPartRules(css, spec, scopeClass, work = new Work()) {
     const found = new Map();
     const always = new Map();
     const empty = page([el], css, spec, scopeClass, () => new Map(), new Set([0, 1]), work);
-    const sheet = (rule) => ({ n: 0, rule, declarations: rule.declarations, when: true, weight: 0 });
+    const sheet = (rule) => ({ n: 0, rule, declarations: rule.declarations, when: true, weight: isImportant(rule.specificity) ? rule.specificity : 0 });
     // Every part is lifted, which gives it a position.
     const lift = css.rules.filter((r) => r.origin === "host").map(sheet);
     /** Rules in the same @media ask the same. */
@@ -1363,7 +1795,7 @@ export function findPartRules(css, spec, scopeClass, work = new Work()) {
         return widths.get(id);
     };
     const look = (sheets, only) => {
-        const p = { ...empty, sheets: (e) => ({ always: e === 0 ? [] : [...lift, ...sheets], starts: [] }) };
+        const p = { ...empty, sheets: (e) => ({ always: e === 0 ? [] : [...lift, ...sheets.slice().sort((a, b) => a.weight - b.weight)], starts: [] }) };
         // Only as wide as this rule is for. In a container, that is how wide the box is that the part stands in.
         for (const width of widthsFor(only ? (only.boxes?.at(-1)?.when ?? only.when) : true)) {
             const s = new Map([["width", width]]);

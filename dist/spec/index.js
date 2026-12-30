@@ -1,4 +1,5 @@
 import { BEHAVIOUR_CATALOG, DEFAULT_BEHAVIOUR_PREFIX, behavioursInBundles, } from "../behaviours/manifest.js";
+import { BUILT_IN_OPTIONS } from "../behaviours/options.js";
 /** Resolve a slot's cardinality for the given render/validation context. */
 export function resolveSlotCardinality(slot, ctx) {
     if (!slot.cardinality)
@@ -17,7 +18,7 @@ export function slotNeedsItem(slot, ctx) {
 const CATALOG = BEHAVIOUR_CATALOG;
 /** What a behaviour holds and replaces, whether it is built in or the site's own. */
 export function behaviourContract(spec, name) {
-    return spec.customBehaviours.get(name) ?? CATALOG[name] ?? {};
+    return spec.customBehaviours.get(name) ?? { ...CATALOG[name], ...(Object.hasOwn(BUILT_IN_OPTIONS, name) ? BUILT_IN_OPTIONS[name] : {}) };
 }
 /** Whether the site takes files of this kind at all. */
 export function takesKind({ audio, video }, kind) {
@@ -40,6 +41,8 @@ export function isFontAllowed(spec, rawFamily) {
     }
     return true;
 }
+/** What `media.video.attributes: "silent-loop"` writes on every `<video>`. */
+export const SILENT_LOOP = ["muted", "loop", "playsinline"];
 /** Build a normalized, immutable `PageSpec` shared by sanitization, rendering, behaviours, and MCP guides. */
 export function definePageSpec(input) {
     // The types require these, but untyped callers (plain JS, `as any`) would otherwise crash later in the sanitizer.
@@ -59,10 +62,14 @@ export function definePageSpec(input) {
     // What parts may carry is known once the enabled behaviours are (filled in below).
     const allowedChildAttrs = new Set();
     const allowedLabelAttrs = new Set();
+    const labelLimits = new Map();
     const childValues = new Map();
     const replacedParts = new Set();
     for (const cb of input.customBehaviours ?? []) {
         const key = cb.name.toLowerCase();
+        if (cb.maxLabel !== undefined && !(Number.isInteger(cb.maxLabel) && cb.maxLabel > 0)) {
+            throw new TypeError(`definePageSpec("${input.name}"): maxLabel of the behaviour "${cb.name}" has to be a whole number above 0.`);
+        }
         // One that takes the place of a built-in behaviour keeps that one's contract, unless it brings its own.
         customBehaviours.set(key, { holds: CATALOG[key]?.holds, replaces: CATALOG[key]?.replaces, ...cb, name: key });
         enabledBehaviours.add(key);
@@ -80,6 +87,11 @@ export function definePageSpec(input) {
             for (const a of def?.labelAttrs ?? [])
                 allowedLabelAttrs.add(a.toLowerCase());
         }
+        const { labelAttrs = [], maxLabel } = customBehaviours.get(name) ?? {};
+        // Two behaviours can have the same label: the one with the most room decides.
+        if (maxLabel)
+            for (const a of labelAttrs)
+                labelLimits.set(a.toLowerCase(), Math.max(maxLabel, labelLimits.get(a.toLowerCase()) ?? 0));
         for (const [part, kind] of Object.entries(holds))
             if (part && !part.endsWith(":"))
                 childValues.set(part.toLowerCase(), kind);
@@ -95,6 +107,9 @@ export function definePageSpec(input) {
         allowedChildAttrs.add("scene-send");
         // What a button sends, a scene can draw.
         childValues.set("scene-send", "text");
+    }
+    if (input.css?.allowImportant && input.isolation !== "shadow-dom") {
+        throw new TypeError(`definePageSpec("${input.name}"): css.allowImportant needs isolation: "shadow-dom". In "scoped-css" an !important could go before the rules of your own site.`);
     }
     const slots = input.slots ?? {};
     const slotTagToName = new Map();
@@ -128,6 +143,7 @@ export function definePageSpec(input) {
         customBehaviours,
         allowedChildAttrs,
         allowedLabelAttrs,
+        labelLimits,
         childValues,
         replacedParts,
         head: input.head ?? false,

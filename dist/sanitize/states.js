@@ -1,9 +1,13 @@
-import { Conditions, countQuestions, idOf, maybe } from "./conditions.js";
+import { Conditions, countQuestions, idOf, maybe, VISITOR } from "./conditions.js";
 import { endingIn, keyOf, outside, partMatches, toCompare } from "./hidden.js";
 import { readerFor } from "./values.js";
 import { KEPT, toKeep, toRead, Work } from "./work.js";
-/** States that last only while the visitor does something. Browsers let :visited change colours only. */
+/** States that last only while the visitor does something, with what that is. Browsers let :visited change colours only. */
 const PASSING = /^(?:hover|active|focus|focus-visible|focus-within|visited)$/;
+const DOES = { hover: ["hover", "press"], active: ["press"], focus: ["press", "keys"], "focus-within": ["press", "keys"], "focus-visible": ["keys"] };
+/** Whether the visitor was at the page of a link before. */
+export const VISITED = "was there before";
+const FOCUSABLE = /^(?:a|button|input|select|textarea|summary)$/;
 const CONTROL = /^(?:button|input|select|textarea|fieldset|option|optgroup)$/;
 /** Attributes that say how something is now, and not what it is, such as the mark on a protected part. */
 const CHANGING = /^(?:disabled|open|hidden|checked|aria-.+|data-(?!ap-part$).+)$/;
@@ -61,9 +65,10 @@ function reads({ attribute, matcher, value }, written, read) {
 }
 /**
  * For a page's elements (its root first): when a selector matches one of them. `prefix` is that of the site's
- * behaviours, `around` are the elements around the parts to look at. What the page's own selectors ask counts in `work`.
+ * behaviours, `around` are the elements around the parts to look at. With `visited` it is a question whether a link was
+ * followed before. What the page's own selectors ask counts in `work`.
  */
-export function selectorStates(elements, prefix, around, isolation, work = new Work()) {
+export function selectorStates(elements, prefix, around, isolation, work = new Work(), visited = false) {
     const shadow = isolation === "shadow-dom";
     const scripted = elements.some((el) => el.behaviour);
     /** A script of the page can change its attributes. */
@@ -195,6 +200,12 @@ export function selectorStates(elements, prefix, around, isolation, work = new W
     const state = (name, e) => {
         const { tag, attributes } = elements[e];
         // Inside an :is(), `:scope` is not the page but the document around it.
+        if (name === "visited" && visited && tag === "a")
+            return so(VISITED, "no");
+        if (PASSING.test(name) && DOES[name] && around.has(e) && (!/^focus(?:-visible)?$/.test(name) || (elements[e].byHost && (FOCUSABLE.test(tag) || attributes?.has("tabindex"))))) {
+            const does = DOES[name];
+            return question(`${VISITOR} ${name}`, () => ({ about: VISITOR, answers: ["no", "hover", "press", "keys"], yes: (a) => does.includes(String(a)), now: "no" }));
+        }
         if (PASSING.test(name) || name === "scope")
             return false;
         if (name === "enabled")

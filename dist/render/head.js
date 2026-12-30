@@ -29,7 +29,7 @@ export function cleanHead(input, spec, ctx, { checking, transformText }) {
             head[field] = text;
     }
     if (typeof input?.image === "string" && input.image.trim()) {
-        const res = judgeMedia(spec.media.images, input.image.trim(), ctx);
+        const res = judgeMedia(spec.media.images, input.image.trim(), ctx, { use: "head" });
         if (res.ok)
             head.image = res.resolvedSrc;
         else

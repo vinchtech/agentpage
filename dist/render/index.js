@@ -7,7 +7,7 @@ import { findDrawn, pageOutline } from "../sanitize/drawn.js";
 import { isOnePiece, onePiece, ownPiece, readPage } from "../sanitize/parsed.js";
 import { findPartRules } from "../sanitize/shown.js";
 import { findFaded } from "../sanitize/faded.js";
-import { findHidden, mergeOutlines, PART } from "../sanitize/hidden.js";
+import { findHidden, mergeOutlines, PART, shiftingLayers } from "../sanitize/hidden.js";
 import { findHardToRead, findHardToReadInSlots } from "../sanitize/legibility.js";
 import { longestFor, TooLong } from "../sanitize/values.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "../sanitize/work.js";
@@ -236,10 +236,10 @@ export async function renderPage(spec, input, options = {}) {
     const checkWhole = (work) => {
         // A page can have the same style attribute on many elements, and every check reads it.
         const styles = new Map();
-        const inline = (style, recent = false) => {
-            const key = `${recent} ${style}`;
+        const inline = (style, recent = false, important = false) => {
+            const key = `${recent} ${important} ${style}`;
             if (!styles.has(key))
-                styles.set(key, inlineOutline(style, recent));
+                styles.set(key, inlineOutline(style, recent, important));
             return styles.get(key);
         };
         const common = { ...shared.outline, rules: shared.outline.rules.map((r) => ({ ...r, origin: "shared" })) };
@@ -248,7 +248,7 @@ export async function renderPage(spec, input, options = {}) {
         const long = longValues([common, c.outline]);
         for (const { property, line } of long)
             c.errors.push(...tooLong(property, line, 1));
-        const longStyles = h.outline.flatMap(({ style, line, column }) => (style ? [inline(style), inline(style, true)].flatMap((set) => longIn(set).map(({ property }) => tooLong(property, line, column))) : []));
+        const longStyles = h.outline.flatMap(({ style, line, column }) => (style ? [inline(style), inline(style, true), inline(style, false, true), inline(style, true, true)].flatMap((set) => longIn(set).map(({ property }) => tooLong(property, line, column))) : []));
         h.errors.push(...longStyles.slice(0, MAX_LONG).flat());
         if (long.length + longStyles.length > 0)
             return;
@@ -295,6 +295,12 @@ export async function renderPage(spec, input, options = {}) {
         // The parts as the host draws them, or their placeholders when it does not draw them here.
         const drawn = outlineWith("parts");
         const all = mergeOutlines(host, common, c.outline);
+        const shifting = spec.protectedSlotNames.size > 0 ? shiftingLayers(all, drawn, (el) => el.part !== undefined || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)), work) : null;
+        if (shifting) {
+            const { line, matters, ...params } = shifting;
+            const code = matters ? "css-layer-order" : "css-layer-order-varies";
+            (matters ? c.errors : c.warnings).push(...formatIssues([createIssue(code, line, 1, enMessage(code, params), params)], options.formatter));
+        }
         // With layers, each of these lists and one for the parts has its own copy of a rule.
         work.keepForAll((common.rules.length + c.outline.rules.length) * (RULE_KEPT + (all.layers.length > 0 ? 3 * COPY_KEPT : 0)));
         for (const { code = "protected-slot-covered", layer, when, line, column } of work.apart(() => findCovered(drawn, all, spec, scopeClass, inline, work))) {
@@ -318,7 +324,7 @@ export async function renderPage(spec, input, options = {}) {
         const gone = known.map(({ line, column }) => ({ line, column }));
         for (const { code, reason, line, column, cssLine } of work.apart(() => findDrawn(drawn, host, [common, c.outline], spec, scopeClass, inline, work))) {
             if (code !== "protected-slot-hidden" || !known.some((k) => (k.line === line && k.column === column) || (cssLine !== undefined && k.cssLine === cssLine)))
-                refuse(h.errors, code, line, column, reason);
+                refuse(code === "protected-slot-unsure" || code === "protected-slot-hover" ? h.warnings : h.errors, code, line, column, reason);
             if (code === "protected-slot-hidden")
                 gone.push({ line, column });
         }

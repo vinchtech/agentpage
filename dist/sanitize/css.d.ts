@@ -24,13 +24,13 @@ export declare const isOverBytes: (text: string, max: number) => boolean;
 /** CSS for inside a `<style>` element: what could end the element there is escaped. */
 export declare const escStyleText: (css: string) => string;
 /**
- * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
- * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
+ * The host's own styles, as written, for the checks on what it draws. An `!important` counts, also from the page's CSS.
+ * Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
  * they stand in front of can be in it. In a shadow root there is no `html`, `body` or `:root` to match.
  */
 export declare function hostOutline(css: string, isolation: PageSpec["isolation"]): StyleOutline;
-/** What a checked `style` attribute sets, for the same checks; with `recent` the values that only some browsers take. */
-export declare function inlineOutline(style: string, recent?: boolean): Map<string, StyleValue>;
+/** What a checked `style` attribute sets, for the same checks (`ReadStyle`). */
+export declare function inlineOutline(style: string, recent?: boolean, important?: boolean): Map<string, StyleValue>;
 /** The fixed rules above, for the design guide: what it documents is what is checked. */
 export declare const CSS_RULES: {
     readonly limits: {

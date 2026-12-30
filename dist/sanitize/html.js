@@ -12,10 +12,11 @@
 // - Interactivity comes solely from allowlisted behaviour attributes (`data-b-*`, or the
 //   spec's own prefix). Dynamic platform data and live forms come solely from allowlisted slots.
 import { detectUsedBundles, resolveBehaviourName, suggestBehaviour, } from "../behaviours/manifest.js";
+import { suggestOption, unknownOptions } from "../behaviours/options.js";
 import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues } from "../i18n/index.js";
 import { checkScene } from "../scene/check.js";
-import { behaviourContract, resolveSlotCardinality, slotNeedsItem, takesKind } from "../spec/index.js";
+import { behaviourContract, resolveSlotCardinality, SILENT_LOOP, slotNeedsItem, takesKind } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
 import { addressForRule, isUnsafeScheme, isWeb, judgeMedia, readAddress } from "./address.js";
 import { isOverBytes, sanitizeInlineStyle, sanitizeSvgValue } from "./css.js";
@@ -33,6 +34,9 @@ const WIDTH_FROM_ATTR = new Set(["img", "video", "iframe", "svg"]);
 const MAX_ICONS_DEFAULT = 300;
 const MAX_EXTERNAL_LINKS_DEFAULT = 10;
 const MAX_TRACK_LEN = 16_000;
+/** Characters of a label, unless its behaviour says how many (`maxLabel`), and of what a scene shows. */
+export const MAX_LABEL = 120;
+const MAX_SCENE_LABEL = 200;
 const words = (s) => new Set(s.trim().split(/\s+/));
 export const ALLOWED_HTML_ELEMENTS = [
     ...words(`
@@ -269,7 +273,8 @@ function isResolvable(href) {
 function checkSrcset(raw, validate) {
     const written = [];
     const sources = [];
-    for (const candidate of raw.split(",")) {
+    const candidates = raw.split(",");
+    for (const candidate of candidates) {
         const m = /^(\S+)(?:\s+(\d{1,5}w|\d{1,2}(?:\.\d{1,3})?x))?$/.exec(candidate.trim());
         if (!m)
             return { reason: "invalid srcset" };
@@ -280,6 +285,9 @@ function checkSrcset(raw, validate) {
         if (/[\s,]/.test(res.resolvedSrc))
             return { reason: "invalid srcset" };
         sources.push(res.resolvedSrc);
+        // Of one address the site knows the other sizes. Who wrote a list chose them.
+        if (res.srcset && candidates.length === 1)
+            return { srcset: res.srcset, sources };
         written.push(m[2] ? `${res.resolvedSrc} ${m[2]}` : res.resolvedSrc);
     }
     return { srcset: written.join(", "), sources };
@@ -492,6 +500,13 @@ export function sanitizeHtml(input, spec, options = {}) {
             openGroups.add(group);
         return first;
     };
+    /** The behaviours that can play a video in them. What one of the site's own does is not known here. */
+    const players = [...(spec.enabledBehaviours.has("hover-swap") ? ["hover-swap"] : []), ...spec.customBehaviours.keys()].map((name) => `data-${spec.behaviourPrefix}-${name}`);
+    /** Whether a behaviour on a video with these attributes, or around it, can play it. */
+    const isPlayed = (attrs) => {
+        const played = (names) => [...names].some((name) => players.includes(name));
+        return played(asWritten(attrs).keys()) || stack.some(({ el }) => el !== undefined && played(outline[el]?.attributes?.keys() ?? [])) || (openTemplate !== null && players.some((name) => openTemplate.use.behaviours?.includes(` ${name}`)));
+    };
     /** How the elements open right now hide what is written next, or null when it shows. */
     const hiddenBy = () => {
         for (let i = 0; i < stack.length; i++) {
@@ -604,16 +619,16 @@ export function sanitizeHtml(input, spec, options = {}) {
     const fileRules = {
         image: spec.media.images,
         audio: spec.media.audio,
-        video: videoRule?.validateSrc ? { validateSrc: (src) => videoRule.validateSrc(src, ctx), max: videoRule.maxUploaded } : undefined,
+        video: videoRule?.validateSrc ? { validateSrc: (src, _ctx, use) => videoRule.validateSrc(src, ctx, use), max: videoRule.maxUploaded } : undefined,
         "scene file": spec.scenes?.files,
     };
     const fileCounts = { image: 0, audio: 0, video: 0, "scene file": 0 };
     /** A file the page loads, checked by the site's rule for its kind and counted once against that rule's maximum. */
-    const checkFile = (kind, written) => {
+    const checkFile = (kind, written, use) => {
         const rule = fileRules[kind];
         if (!rule)
             return { reason: `this site takes no ${kind} files` };
-        const res = judgeMedia(rule, written, ctx);
+        const res = judgeMedia(rule, written, ctx, use);
         if (!res.ok)
             return { reason: res.reason };
         if (rule.max !== undefined && !mediaSet.has(res.resolvedSrc) && ++fileCounts[kind] > rule.max)
@@ -622,8 +637,8 @@ export function sanitizeHtml(input, spec, options = {}) {
         return res;
     };
     /** The same, reported when it is refused. */
-    const takeFile = (kind, written, tag, pos) => {
-        const file = checkFile(kind, written);
+    const takeFile = (kind, written, use, tag, pos) => {
+        const file = checkFile(kind, written, use);
         if ("ok" in file)
             return file;
         if ("max" in file)
@@ -650,8 +665,19 @@ export function sanitizeHtml(input, spec, options = {}) {
             pushWarn(pos, "video-settings", { settings: settings.join(", ") });
         return video;
     };
+    /** A label, whole or cut with a warning. Null when it is longer than its behaviour allows (and reported). */
+    const labelText = (attr, value, pos, max = MAX_LABEL, limit) => {
+        if (limit !== undefined && value.length > limit) {
+            pushErr(pos, "label-too-long", { attr, length: value.length, max: limit });
+            return null;
+        }
+        if (limit !== undefined || value.length <= max)
+            return value;
+        pushWarn(pos, "label-cut", { attr, length: value.length, max });
+        return value.slice(0, max);
+    };
     /** An address that the page sends visitors to, judged as their browser reads it. Null when it is refused (and reported). */
-    const takeLink = (written, pos) => {
+    const takeLink = (written, pos, details) => {
         const href = written.trim();
         const refuse = (reason) => {
             pushErr(pos, "link-invalid", { href: href.slice(0, 200), reason });
@@ -668,7 +694,7 @@ export function sanitizeHtml(input, spec, options = {}) {
             return refuse(`it opens ${url.hostname}, not the name before the @`);
         if (web && !address.full)
             return refuse(`it opens ${url.hostname}; write the whole address, starting with https://`);
-        const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(addressForRule(href), ctx) : undefined;
+        const answer = spec.links.resolve && isResolvable(href) ? spec.links.resolve(addressForRule(href), ctx, details) : undefined;
         if (answer) {
             if ("refuse" in answer)
                 return refuse(answer.refuse);
@@ -724,18 +750,18 @@ export function sanitizeHtml(input, spec, options = {}) {
         return { href: url.href, host: url.hostname, external: true, rel: spec.links.stampExternalRel?.(ctx) ?? DEFAULT_EXTERNAL_REL, newTab: true };
     };
     /** A behaviour's value, checked as the thing it is. Null when it is refused (and reported). */
-    const behaviourValue = (kind, value, tag, pos) => {
+    const behaviourValue = (kind, value, tag, pos, behaviour) => {
         if (kind === "text" || kind === "phrases")
             return pageText(value, pos, kind);
         if (kind === "link")
-            return takeLink(value, pos)?.href ?? null;
+            return takeLink(value, pos, { attrs: {}, behaviour })?.href ?? null;
         if (kind !== "video")
-            return takeFile(kind, value, tag, pos)?.resolvedSrc ?? null;
+            return takeFile(kind, value, { use: "behaviour", behaviour }, tag, pos)?.resolvedSrc ?? null;
         const video = parseEmbed(value);
         if (video)
             return takeEmbed(video, value, pos) && !embeds?.asLinks?.(ctx) ? video.embed : null;
         if (fileRules.video)
-            return takeFile("video", value, tag, pos)?.resolvedSrc ?? null;
+            return takeFile("video", value, { use: "behaviour", behaviour }, tag, pos)?.resolvedSrc ?? null;
         const players = [embeds?.youtube && "YouTube", embeds?.vimeo && "Vimeo"].filter(Boolean).join(" or ");
         pushErr(pos, "attr-media-invalid", { tag, reason: players ? `write the address of a ${players} video` : "this site takes no videos" });
         return null;
@@ -748,6 +774,22 @@ export function sanitizeHtml(input, spec, options = {}) {
         return null;
     };
     const behaviourAttrStart = `data-${spec.behaviourPrefix}-`;
+    /** An option that a behaviour does nothing with, once per page. */
+    const warnOption = (attr, option, { options = {}, holds = {} }, pos) => {
+        const key = `${attr} ${option}`;
+        if (optionsWarned.has(key))
+            return;
+        optionsWarned.add(key);
+        const name = option.slice(0, 40);
+        if (holds[""])
+            return pushWarn(pos, "behaviour-option-typed", { attr, option: name });
+        const names = Object.keys(options).filter(Boolean);
+        if (!names.length)
+            return pushWarn(pos, "behaviour-no-options", { attr, option: name });
+        const nearest = suggestOption(option, names);
+        pushWarn(pos, nearest ? "behaviour-option-nearest" : "behaviour-option-unknown", { attr, option: name, ...(nearest ? { nearest } : {}), options: names.join(", ") });
+    };
+    const optionsWarned = new Set();
     /**
      * One `data-*` attribute of the author's: the checked attribute to write, or null when it is dropped (and reported).
      * What it takes the place of goes in `replaced`.
@@ -771,7 +813,8 @@ export function sanitizeHtml(input, spec, options = {}) {
             if (spec.replacedParts.has(rest))
                 replaced.push({ attr, paragraph: false });
             const kind = spec.childValues.get(rest);
-            const val = spec.allowedLabelAttrs.has(rest) ? pageText(rawVal.slice(0, 120), pos) : kind && rawVal.trim() ? behaviourValue(kind, rawVal, tag, pos) : plainValue(attr, rawVal, pos);
+            const label = spec.allowedLabelAttrs.has(rest) ? labelText(attr, rawVal, pos, MAX_LABEL, spec.labelLimits.get(rest)) : undefined;
+            const val = label !== undefined ? label && pageText(label, pos) : kind && rawVal.trim() ? behaviourValue(kind, rawVal, tag, pos, rest) : plainValue(attr, rawVal, pos);
             return val === null ? null : `${attr}="${escAttr(val)}"`;
         }
         const canonical = spec.customBehaviours.has(rest) ? rest : resolveBehaviourName(rest);
@@ -793,10 +836,13 @@ export function sanitizeHtml(input, spec, options = {}) {
             pushErr(pos, "behaviour-value-invalid", { attr });
             return null;
         }
-        const { holds = {}, replaces = [] } = behaviourContract(spec, canonical);
+        const contract = behaviourContract(spec, canonical);
+        const { holds = {}, replaces = [] } = contract;
+        for (const option of unknownOptions(contract, rawVal))
+            warnOption(attr, option, contract, pos);
         let val = rawVal;
         if (holds[""] && rawVal.trim())
-            val = behaviourValue(holds[""], rawVal.trim(), tag, pos);
+            val = behaviourValue(holds[""], rawVal.trim(), tag, pos, canonical);
         else if (Object.keys(holds).some((k) => k.endsWith(":"))) {
             // Read as the runtime does: settings between semicolons, a name up to the first colon.
             val = rawVal
@@ -806,7 +852,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                 const kind = holds[setting.slice(0, colon).trim().toLowerCase()];
                 if (!kind || !setting.slice(colon).trim())
                     return plainValue(attr, setting, pos) ?? "";
-                const checked = behaviourValue(kind, setting.slice(colon).trim(), tag, pos);
+                const checked = behaviourValue(kind, setting.slice(colon).trim(), tag, pos, canonical);
                 return checked === null ? "" : `${setting.slice(0, colon)} ${checked}`;
             })
                 .join(";");
@@ -901,7 +947,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         for (const [kind] of kinds.sort((a, b) => Number(b[1].test(written)) - Number(a[1].test(written)))) {
             if (!fileRules[kind])
                 continue;
-            const file = checkFile(kind, written);
+            const file = checkFile(kind, written, { use: "scene" });
             if ("ok" in file)
                 return { url: file.resolvedSrc };
             if ("max" in file)
@@ -932,7 +978,7 @@ export function sanitizeHtml(input, spec, options = {}) {
         let cls = "";
         for (const [attr, value] of tok.attrs) {
             if (attr === "label")
-                label = transformText(value.trim().slice(0, 200));
+                label = transformText(labelText(attr, value.trim(), tok.pos, MAX_SCENE_LABEL) ?? "");
             else if (attr === "class")
                 cls = cleanClasses(value, (bad) => pushWarn(tok.pos, "attr-class-invalid", { value: bad }));
             else if (attr === "id" || attr === "track") {
@@ -944,7 +990,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                     track = value;
             }
             else if (attr === "poster") {
-                poster = takeFile("image", value, tag, tok.pos)?.resolvedSrc ?? "";
+                poster = takeFile("image", value, { use: "poster" }, tag, tok.pos)?.resolvedSrc ?? "";
             }
             else if (/^on[a-z]+$/.test(attr))
                 pushErr(tok.pos, "attr-event-handler", { attr, tag });
@@ -1134,7 +1180,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                     }
                     const size = rawSize && ICON_SIZE_RE.test(rawSize) ? rawSize : undefined;
                     const rawLabel = attrMap.get("label");
-                    const label = rawLabel ? transformText(rawLabel.slice(0, 120)) : undefined;
+                    const label = rawLabel ? transformText(labelText("label", rawLabel, tok.pos) ?? "") : undefined;
                     const classes = attrMap.get("class") ? cleanClasses(attrMap.get("class")) : undefined;
                     if (label)
                         textChunks.push(label);
@@ -1358,6 +1404,15 @@ export function sanitizeHtml(input, spec, options = {}) {
         let hasValidSrc = false;
         let idForHeading;
         let link = null;
+        let hrefToResolve;
+        const pageLink = (href, attrs) => {
+            const taken = takeLink(href, tok.pos, { attrs });
+            if (taken && !taken.answered)
+                unanswered.add(tok.pos);
+            for (const anchor of taken?.anchors ?? [])
+                anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
+            return taken;
+        };
         const replaced = [];
         let dropElement = false;
         let hasAlt = false;
@@ -1389,7 +1444,7 @@ export function sanitizeHtml(input, spec, options = {}) {
                 cleaned.media.forEach((m) => mediaSet.add(m));
                 continue;
             }
-            const maxLen = attr === "d" ? spec.html.maxPathLength : attr.endsWith("-track") ? MAX_TRACK_LEN : spec.html.maxAttributeLength;
+            const maxLen = attr === "d" ? spec.html.maxPathLength : attr.endsWith("-track") ? MAX_TRACK_LEN : Math.max(spec.html.maxAttributeLength, attr.startsWith(behaviourAttrStart) ? (spec.labelLimits.get(attr.slice(behaviourAttrStart.length)) ?? 0) : 0);
             if (rawVal.length > maxLen) {
                 pushErr(tok.pos, "attr-too-long", { attr, tag, max: maxLen });
                 continue;
@@ -1473,15 +1528,15 @@ export function sanitizeHtml(input, spec, options = {}) {
                             pushErr(tok.pos, href === ITEM_HREF ? "link-needs-item" : "link-item-whole", {});
                         continue;
                     }
-                    link = takeLink(href, tok.pos);
-                    if (link && !link.answered)
-                        unanswered.add(tok.pos);
-                    for (const anchor of link?.anchors ?? [])
-                        anchorCounts.set(anchor, (anchorCounts.get(anchor) ?? 0) + 1);
+                    // The site's own rule also gets the other attributes, once they are checked.
+                    if (spec.links.resolve)
+                        hrefToResolve = href;
+                    else
+                        link = pageLink(href, {});
                     continue;
                 }
                 if (tag === "img" && attr === "src") {
-                    const res = takeFile("image", rawVal, tag, tok.pos);
+                    const res = takeFile("image", rawVal, { use: "img" }, tag, tok.pos);
                     if (!res)
                         continue;
                     hasValidSrc = true;
@@ -1501,29 +1556,31 @@ export function sanitizeHtml(input, spec, options = {}) {
                     continue;
                 }
                 if ((tag === "audio" || tag === "video") && attr === "src") {
-                    const res = takeFile(tag, rawVal, tag, tok.pos);
+                    const res = takeFile(tag, rawVal, { use: "player" }, tag, tok.pos);
                     if (res)
                         outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
                     continue;
                 }
                 // A poster and a <source> belong to a picture or player that is counted already.
                 if ((tag === "video" && attr === "poster") || (tag === "source" && attr === "src")) {
-                    let res;
-                    for (const kind of tag === "video" ? ["image"] : ["image", "video", "audio"]) {
-                        const rule = fileRules[kind];
-                        if (rule && !res?.ok)
-                            res = judgeMedia(rule, rawVal, ctx);
-                    }
-                    if (!res?.ok) {
-                        pushErr(tok.pos, "attr-media-invalid", { tag, reason: (tag === "video" && res?.reason) || "invalid source URL" });
+                    // The rule for what it is in decides. A browser does nothing with a <source> anywhere else.
+                    const holder = tag === "source" ? stack.filter((e) => /^(?:picture|video|audio)$/.test(e.tag)).at(-1)?.tag : undefined;
+                    const kind = holder === "video" || holder === "audio" ? holder : "image";
+                    const rule = fileRules[kind];
+                    const res = rule ? judgeMedia(rule, rawVal, ctx, { use: tag === "video" ? "poster" : "source" }) : { ok: false, reason: `this site takes no ${kind} files` };
+                    if (!res.ok) {
+                        pushErr(tok.pos, "attr-media-invalid", { tag, reason: res.reason || "invalid source URL" });
                         continue;
                     }
                     mediaSet.add(res.resolvedSrc);
                     outAttrs.push(`${attr}="${escAttr(res.resolvedSrc)}"`);
+                    // In a <picture> a browser only looks at srcset.
+                    if (res.srcset && stack.at(-1)?.tag === "picture" && !tok.attrs.some(([k]) => k === "srcset"))
+                        outAttrs.push(`srcset="${escAttr(res.srcset)}"`);
                     continue;
                 }
                 if (tag === "source" && attr === "srcset") {
-                    const candidates = checkSrcset(rawVal, (src) => judgeMedia(spec.media.images, src, ctx));
+                    const candidates = checkSrcset(rawVal, (src) => judgeMedia(spec.media.images, src, ctx, { use: "source" }));
                     if ("reason" in candidates) {
                         pushErr(tok.pos, "attr-media-invalid", { tag, reason: candidates.reason });
                         continue;
@@ -1561,6 +1618,8 @@ export function sanitizeHtml(input, spec, options = {}) {
             }
             pushErr(tok.pos, "attr-not-allowed", { attr, tag });
         }
+        if (hrefToResolve !== undefined)
+            link = pageLink(hrefToResolve, Object.fromEntries(asWritten(outAttrs)));
         if (link) {
             const { rewriteExternal } = spec.links;
             outAttrs.unshift(`href="${escAttr(link.external && rewriteExternal ? rewriteExternal(link.href, ctx) : link.href)}"`);
@@ -1586,6 +1645,12 @@ export function sanitizeHtml(input, spec, options = {}) {
             if (!tok.selfClosing && !VOID_ELEMENTS.has(tag))
                 skipStack.push(tag);
             continue;
+        }
+        if (tag === "video") {
+            if (videoRule?.attributes === "silent-loop")
+                outAttrs.push(...SILENT_LOOP.filter((name) => !outAttrs.includes(name)));
+            else if (!outAttrs.includes("controls") && !isPlayed(outAttrs))
+                pushWarn(tok.pos, "video-no-controls", { example: spec.enabledBehaviours.has("hover-swap") ? ` (data-${spec.behaviourPrefix}-hover-swap)` : "" });
         }
         if (tag === "img" && !hasAlt)
             pushWarn(tok.pos, "image-alt");

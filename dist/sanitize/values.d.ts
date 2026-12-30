@@ -80,5 +80,7 @@ export declare class Reader {
 export declare const readerFor: (work: Work) => Reader;
 /** The text with its variables filled in; null when one of them has no value, and then the declaration does not count. */
 export declare function filledIn(property: string, text: string, valueOf: (name: string) => string | null, work: Work): string | null;
+/** Whether `transform`, `translate`, `scale`, `rotate`, `clip-path` or `mask` with this value leaves everything where it is. */
+export declare function movesNothing(property: string, text: string): boolean;
 export {};
 //# sourceMappingURL=values.d.ts.map

@@ -1,6 +1,6 @@
 # pagebyagent and the Agent Page Standard 0.1
 
-Checked on 29 December 2026 with pagebyagent 0.15.1. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
+Checked on 30 December 2026 with pagebyagent 0.16.0. `test/standard.test.ts` runs the [test cases](tests/cases.json) with Shadow DOM and with scoped CSS.
 
 **All 62 cases pass in both modes.** That covers what a library can check. A site that uses pagebyagent follows the standard only when it also does its own part, below.
 
@@ -19,27 +19,49 @@ Checked on 29 December 2026 with pagebyagent 0.15.1. `test/standard.test.ts` run
 | H22, H23, H24 | Reporting, who may edit, and private previews |
 | H26 | Give people a way to take a page down themselves. For going back, keep earlier versions and add `listVersions` and `getVersion` |
 | H27 | Give the adapter a `beforePublish` that has a model or a person read the page. pagebyagent can't judge what a page says. Without one it logs a warning, and pages go live unread |
+| H28 | Optional: when your site offers ephemeral pages (for a deal, pot or event), send `noindex`, keep them out of the sitemap, return `410 Gone` after expiry, and never reuse their address |
 
 ## Limits of the check on hidden content
 
 Hidden text (H20) gives a warning, and a hidden protected part (H16) an error. There are two checks, and each sees what the other can't:
 
-- **The HTML and CSS,** on every preview and publish. This is exact about what a rule does: hidden, see-through, unreadable, tiny, moved away, turned off, or under a layer that fills the same box. It does not know how large things are or where they end up.
+- **The HTML and CSS,** on every preview and publish. This follows what the rules do: hidden, see-through, unreadable, tiny, moved away, turned off, or under a layer that fills the same box. It does not know how large things are or where they end up.
 - **A real browser,** only on publish, for a page with a protected part, when the site gives the adapter a `lookAtPage`. This is exact about what visitors see and can press of a part at four widths, whatever is in the way. It does not know what happens later or in another state, or whether the words are readable.
 
 What the site draws in a protected slot also stands above what is around it (`z-index: 1`). `renderPage()` takes care of that, and a site that joins the parts of a page itself does it with `markPart()` and `liftCss()`. Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
 
-`scripts/compare-with-browser.mjs` measures how well this works. Of 4,500 random pages whose blocks are moved, stretched and painted over each other, the first check alone lets 331 through on which visitors cannot see and press at least half of the button. With the browser that is 14. Two pages are refused although the button is fine.
+`scripts/compare-with-browser.mjs` measures how well this works, with random pages in Chromium and Firefox:
+
+| Random pages | Pages | Passed without a warning, though the button is lost | The same, with a warning | Refused, though the button is fine |
+| --- | --- | --- | --- | --- |
+| Blocks that are moved, stretched and painted over each other | 4,500 | 191 | 130 | 11 |
+| The same with the browser as well, in Chromium | 4,500 | 14 | 4 | 13 |
+| Rules that disagree about colours, on some screens, in dark mode, in layers and through variables | 4,500 | 0 | 3 | 575 |
+| The same with `!important`, in Chromium | 3,000 | 0 | 6 | 439 |
+| Rules of every kind at once: sizes, places, colours, layers, animations and values that a browser drops | 4,500 | 20 | 110 | 545 |
+
+Lost means that visitors cannot see and press at least half of it, or cannot read its words. "Fine" is about the moments that were measured, while the check also counts other states, screens and browsers that the CSS asks about.
+
+So a page that passes without a warning can still have a part that cannot be seen or read. For colours that is rare but not never. A second program that makes other random pages found 6 in 2,490: on one the words were gone, and on five their contrast was below 2. Two of those five had the warning `contrast-low`.
 
 ### What the check on the HTML and CSS can't see
 
-It reads the HTML as a browser nests it. A protected part has to show in every state, on every screen and in every browser that the CSS asks about, and for text one of them is enough. What the site has around the page is not known, so the part also has to show with and without a rule that finds the page through it, such as `nav ~ div`. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
+It reads the HTML as a browser nests it. A protected part has to show in every state, on every screen and in every browser that the CSS asks about, and for text one of them is enough. A part also has to show while a visitor points at it, presses it or gets to it with the keyboard. When only its colours are lost at that moment, that is a warning (`protected-slot-hover`). What the site has around the page is not known, so the part also has to show with and without a rule that finds the page through it, such as `nav ~ div`. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
 
 - text under another element;
-- a protected part under something of which the size or the place depends on the layout, such as a wide picture or a block that is pulled up. A layer is only refused when it certainly lies over the part: it fills the box or the grid cell that they share. The same goes for a layer that grows by an animation, for shadows and outlines, and for what the site draws in its other slots;
-- a protected part that falls outside a box that cuts it off, or past the end of the page, when that depends on the content: text before it that fills a fixed height, a low `line-height`, a negative margin;
+- a protected part under something of which the size or the place depends on the layout, such as a wide picture or a block that is pulled up. A layer is only refused when it certainly lies over the part: it fills the box or the grid cell that they share. The same goes for a layer that grows by an animation, for shadows and outlines, for a layer that is only a picture and lets clicks through, for an element that a page puts behind a part with a negative `z-index`, and for what the site draws in its other slots;
+- a protected part that falls outside a box that cuts it off, or past the end of the page, when that depends on the content: text or something large before it that fills a fixed height or pushes it out of a line or a row, a low `line-height`, a negative margin, a box that is as wide as what is in it, a place counted from the height of what is around it (`top: 100%`), vertical writing in a narrow box, or several moves that add up;
+- how much of its words is left in a protected part that is made too narrow for them, such as with `text-overflow: ellipsis`. A part whose letters are made very large or put very far apart gets the warning `protected-slot-unsure`;
 - a protected part in something that a visitor opens, such as a tab, a drawer or the next scene of a tour. That counts as shown;
-- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so;
+- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, or whose colours are worked out from another colour (`rgb(from …)`), and one with an image right behind its text. See-through text, and text in the colour of a known background, are refused on every screen and in every state that the CSS asks about, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so. When the page itself changed the colours and the result is not known, it gives the warning `protected-slot-unsure`;
+- how high the text and images around a protected part are. A part that is moved up near the top of the page, or that takes itself out of a page with little else on it, gets the same warning when it may be cut off;
+- a protected part that is out of sight or without colour for less than ten seconds, in an animation or a transition;
+- text that your site draws in a part with `::before` or `::after`, and animations on those;
+- the colours of text while a visitor selects it (`::selection`);
+- text that is hard to read but not gone, such as pale grey on white. Text is refused when it has almost the colour of its background. More contrast than that, but too little, gives at most the warning `contrast-low`;
+- whether a browser really draws a `backdrop-filter`. Text that can only be read because of one counts as readable;
+- what pointing at something else does. A menu that opens over a part while a visitor points at the menu is normal;
+- colours that the visitor's system puts in place of those of the page (`forced-colors`), other than what the page's own rules for it say, and anything that only Safari does: the check is compared with Chromium and Firefox;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
 - text whose size, place or opacity comes from `var()`, and text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
 

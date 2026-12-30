@@ -7,6 +7,8 @@
 //   can never break out of a `<style>` element. A `<` on its own stays: `@media (width < 48rem)` needs it.
 // - Shadow DOM mode: `:host` is allowed only on its own and may set custom properties (`--*`) only
 //   (protecting outer host `contain: paint; isolation: isolate` from `:host { contain: none !important }`).
+// - `!important` is taken out, unless the spec has `css.allowImportant`. Then `keepsImportant` says where it can stay, and
+//   the checks on the whole page weigh it as browsers do (`IMPORTANT` in hidden.ts).
 //   `html`, `body`, and `:root` rewrite cleanly to `.${rootClass}`. In `body a` the root keeps the weight of an
 //   element, so the rule does not suddenly outweigh `.button`.
 // - Scoped-CSS mode: every selector is prefixed with `.${rootClass}` (`:scope`, `:host`, `html`,
@@ -26,11 +28,12 @@ import { isFontAllowed } from "../spec/index.js";
 import { isUnsafeScheme, judgeMedia, readAddress } from "./address.js";
 import { all, containerCondition, maybe, mediaCondition, supportsCondition } from "./conditions.js";
 import { COVERING_PROPERTIES } from "./covered.js";
-import { HIDING_PROPERTIES, THEME_STATE } from "./hidden.js";
+import { addFrames, HIDING_PROPERTIES, IMPORTANT, newSet, THEME_STATE } from "./hidden.js";
 import { READING_PROPERTIES } from "./legibility.js";
+import { PAINTING_PROPERTIES } from "./moments.js";
 import { SHOWING_PROPERTIES } from "./shown.js";
 import { ABSOLUTE_UNITS, declarations, valueText } from "./values.js";
-const noOutline = () => ({ rules: [], keyframes: new Map(), frames: new Map(), layers: [] });
+const noOutline = () => ({ rules: [], keyframes: new Map(), frames: new Map(), layers: [], naming: [] });
 const DEFAULTS = {
     selectorsPerRule: 20,
     compoundsPerSelector: 5,
@@ -299,6 +302,7 @@ function makeCtx(spec, context, scopeClass) {
         importantCount: 0,
         tooManyErrors: false,
         tooManyWarnings: false,
+        inOwnLayer: false,
         hooks: (() => {
             const list = spec.css.hooks?.(context);
             return list ? new Set(list.map((c) => c.replace(/^\./, ""))) : null;
@@ -350,7 +354,7 @@ function validateUrl(urlStr, node, s) {
         s.err(node, "url-not-allowed", { url: trimmed.slice(0, 40), reason: "unsafe scheme" });
         return null;
     }
-    const res = judgeMedia(s.spec.media.images, trimmed, s.ctx);
+    const res = judgeMedia(s.spec.media.images, trimmed, s.ctx, { use: "css" });
     if (!res.ok) {
         s.err(node, "url-not-allowed", { url: trimmed.slice(0, 80), reason: res.reason ?? "not an allowed media URL" });
         return null;
@@ -606,6 +610,18 @@ function checkValueNodes(decl, prop, nodes, opts, s) {
     }
     return true;
 }
+/** Those that move something. The site turns them off for visitors who asked for less motion, and that has to win. */
+const MOTION_RE = /^(?:-webkit-)?(?:animation|transition)(?:-|$)|^scroll-behavior$/;
+/**
+ * Whether `!important` can stay on this declaration. A `:host` rule would undo the site's containment with it, browsers
+ * drop a declaration in @keyframes that has it, and the first layer, where it wins from everything, is the package's own.
+ * `revert-layer` goes back past the other rules then, to a layer that the checks do not follow.
+ */
+function keepsImportant(prop, value, opts, s) {
+    if (opts.hostOnly || opts.inFrame || s.inOwnLayer || MOTION_RE.test(prop))
+        return false;
+    return !/revert-layer|\\/i.test(value ? valueText(value) : "");
+}
 function cleanDeclaration(decl, opts, s) {
     if (decl.type !== "Declaration") {
         s.err(decl, "css-parse-error");
@@ -650,10 +666,17 @@ function cleanDeclaration(decl, opts, s) {
         s.err(decl, "root-property", { prop });
         return false;
     }
-    if (decl.important === true) {
-        decl.important = false;
+    if (decl.important) {
+        // Browsers read `!IMPORTANT` and `!\69mportant` too. They drop a declaration with another word there.
+        if (decl.important !== true && ident.decode(String(decl.important)).toLowerCase() !== "important") {
+            s.err(decl, "css-invalid-value", { prop });
+            return false;
+        }
         s.importantCount++;
-        s.warn(decl, "css-important-stripped", { prop });
+        const allowed = s.spec.css.allowImportant === true;
+        decl.important = allowed && keepsImportant(prop, decl.value, opts, s);
+        if (!decl.important)
+            s.warn(decl, allowed ? "css-important-not-here" : "css-important-stripped", { prop });
     }
     const valueNode = decl.value;
     if (!valueNode || valueNode.type !== "Value") {
@@ -970,7 +993,7 @@ function checkAndRewriteSelector(sel, s) {
         s.err(sel, "selector-not-scoped");
         return { ok: false, hostOnly: false, targetsProtectedSlot: false };
     }
-    if (compounds.length > DEFAULTS.compoundsPerSelector) {
+    if (compounds.length > DEFAULTS.compoundsPerSelector || specificityOf(sel).some((n) => n >= COLUMN)) {
         s.err(sel, "selector-too-complex", { compounds: DEFAULTS.compoundsPerSelector, simples: DEFAULTS.simpleSelectorsPerSelector });
         return { ok: false, hostOnly: false, targetsProtectedSlot: false };
     }
@@ -1078,7 +1101,9 @@ function cleanRule(rule, s) {
     const block = rule.block;
     if (!block || !Array.isArray(block.children))
         return null;
-    const keptDecls = cleanBlock(block, { hostOnly, rootOnly, targetsProtectedSlot }, s);
+    // What the page draws itself in `::before` or `::after` can come and go. What it does to the text on it is looked at later.
+    const draws = targetsProtectedSlot && listChildren(block).some((d) => String(d.property ?? "").toLowerCase() === "content") && kept.every((sel) => { const last = listChildren(sel).at(-1); return last?.type === "PseudoElementSelector" && /^(?:before|after)$/i.test(String(last.name)); });
+    const keptDecls = cleanBlock(block, { hostOnly, rootOnly, targetsProtectedSlot: targetsProtectedSlot && !draws }, s);
     return keptDecls.length > 0 ? rule : null;
 }
 function checkMediaCondition(cond, allowedFeatures, allowedRangeFeatures) {
@@ -1168,7 +1193,7 @@ function checkSupportsPrelude(prelude, s) {
                 const d = c.declaration;
                 const prop = String(d?.property ?? "").toLowerCase();
                 const val = d?.value;
-                if (!d || d.type !== "Declaration" || d.important === true || !/^-?[a-z][a-z0-9-]*$/.test(prop) || val?.type !== "Value") {
+                if (!d || d.type !== "Declaration" || d.important || !/^-?[a-z][a-z0-9-]*$/.test(prop) || val?.type !== "Value") {
                     return false;
                 }
                 if (!checkValueNodes(d, prop, listChildren(val), { allowUrl: false, allowString: false, allowVar: true, targetsProtectedSlot: false }, s)) {
@@ -1228,7 +1253,7 @@ function cleanKeyframes(node, s) {
         const frameBlock = frame.block;
         if (!frameBlock || !Array.isArray(frameBlock.children))
             continue;
-        const decls = cleanBlock(frameBlock, { hostOnly: false, targetsProtectedSlot: false }, s);
+        const decls = cleanBlock(frameBlock, { hostOnly: false, inFrame: true, targetsProtectedSlot: false }, s);
         if (decls.length > 0)
             kept.push(frame);
     }
@@ -1238,6 +1263,8 @@ function cleanKeyframes(node, s) {
     return node;
 }
 const LAYER_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}(?:\.[a-zA-Z][a-zA-Z0-9_-]{0,47}){0,3}$/;
+/** Names of the package's own layers, such as the one that lifts protected parts. */
+const OWN_LAYER_RE = /^ap-/i;
 /** `@layer a, b;`, `@layer a { … }` and `@layer { … }`. */
 function cleanLayer(node, depth, s) {
     const names = listChildren(node.prelude).flatMap((list) => listChildren(list));
@@ -1252,7 +1279,10 @@ function cleanLayer(node, depth, s) {
             n.name = `${s.scopeClass}-${String(n.name)}`;
     if (!block)
         return node;
+    const around = s.inOwnLayer;
+    s.inOwnLayer ||= names.some((n) => OWN_LAYER_RE.test(String(n.name)));
     const kept = cleanNodeList(listChildren(block), depth + 1, s);
+    s.inOwnLayer = around;
     // An empty named layer still sets the order.
     if (kept.length === 0 && names.length === 0)
         return null;
@@ -1325,7 +1355,7 @@ function cleanNodeList(nodes, depth, s) {
     return out;
 }
 /** What `findHidden`, `findUnseen`, `findCovered` and `findHardToRead` look at. */
-const OUTLINE_PROPERTIES = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...SHOWING_PROPERTIES, ...READING_PROPERTIES]);
+const OUTLINE_PROPERTIES = new Set([...HIDING_PROPERTIES, ...COVERING_PROPERTIES, ...SHOWING_PROPERTIES, ...READING_PROPERTIES, ...PAINTING_PROPERTIES]);
 /** Pseudo-classes that follow from the HTML alone. */
 const STRUCTURAL_RE = /^(?:not|is|where|empty|(?:first|last|only)-(?:child|of-type)|nth-.+)$/;
 /** Whether this tests the theme on the page's root, itself or in a `:not()`. */
@@ -1365,6 +1395,35 @@ function asksOf(n) {
 }
 /** `:host` is the element around the root: what the root itself has always wins from it, whatever the weights. */
 const AROUND_ROOT = 1e-20;
+/** What one column of a specificity can hold. A page's selector with more in one is refused, so no column runs over into the next. */
+const COLUMN = 100;
+const HOLDS_SELECTORS = /^(?:is|not|has|matches|-webkit-any|-moz-any|host|host-context|nth-child|nth-last-child)$/;
+/** Ids; classes, attributes and states; names of elements. Of the selectors in one such as `:is()` the strongest counts, wherever it stands. */
+function specificityOf(sel) {
+    const sum = [0, 0, 0];
+    for (const n of listChildren(sel)) {
+        const name = ident.decode(String(n.name ?? "")).toLowerCase();
+        if (n.type === "IdSelector")
+            sum[0]++;
+        else if (n.type === "ClassSelector" || n.type === "AttributeSelector")
+            sum[1]++;
+        else if (n.type === "TypeSelector")
+            sum[2] += name === "*" ? 0 : 1;
+        else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name)))
+            sum[2]++;
+        else if (n.type === "PseudoClassSelector" && name !== "where") {
+            if (!/^(?:is|not|has|matches|-webkit-any|-moz-any)$/.test(name))
+                sum[1]++;
+            if (!HOLDS_SELECTORS.test(name))
+                continue;
+            const within = (arg) => (arg.type === "Selector" ? [arg] : arg.type === "SelectorList" ? listChildren(arg) : arg.type === "Nth" && arg.selector ? within(arg.selector) : []);
+            const most = listChildren(n).flatMap(within).map(specificityOf).reduce((a, b) => (weigh(b) > weigh(a) ? b : a), [0, 0, 0]);
+            most.forEach((x, i) => { sum[i] += x; });
+        }
+    }
+    return sum;
+}
+const weigh = (columns) => columns.reduce((sum, n) => sum * COLUMN + Math.min(n, COLUMN - 1), 0);
 function selectorOutline(sel) {
     const parts = [{ combinator: " ", ids: [], classes: [] }];
     let state = false;
@@ -1373,8 +1432,8 @@ function selectorOutline(sel) {
     const states = [];
     const themes = [];
     let pseudo;
-    let specificity = 0;
     let theme;
+    let link = false;
     for (const n of listChildren(sel)) {
         const part = parts[parts.length - 1];
         const name = ident.decode(String(n.name ?? ""));
@@ -1389,18 +1448,14 @@ function selectorOutline(sel) {
             pseudo = which;
         }
         else if (n.type === "TypeSelector") {
-            if (name !== "*") {
+            if (name !== "*")
                 part.tag = name.toLowerCase();
-                specificity += 1;
-            }
         }
         else if (n.type === "IdSelector") {
             part.ids.push(name);
-            specificity += 10_000;
         }
         else if (n.type === "ClassSelector") {
             part.classes.push(name);
-            specificity += 100;
         }
         else if ((theme = themeTest(n))) {
             themes.push({ part: parts.length - 1, ...theme });
@@ -1408,11 +1463,10 @@ function selectorOutline(sel) {
             state = true;
             states.push(THEME_STATE);
             dynamic ||= !theme.not;
-            specificity += 100;
         }
         else if (test?.plain) {
             (part.tests ??= []).push({ not: test.not, any: test.any });
-            specificity += test.specificity;
+            link ||= name.toLowerCase() === "link";
         }
         else {
             // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
@@ -1435,20 +1489,17 @@ function selectorOutline(sel) {
                     state = dynamic = true;
                 }
             }
-            specificity += test?.specificity ?? 100;
         }
     }
-    return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
+    return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), ...(link ? { link } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity: weigh(specificityOf(sel)) };
 }
-/** Above every other weight. Only the host's own styles have it: it is taken out of a page's CSS. */
-const IMPORTANT = 1e15;
 /** More alternatives than this in one :is() or :not(), or parts in one of them, are a question of their own for the checks that only read names. */
 const MAX_ALTERNATIVES = 20;
 /** `:is()`, `:where()`, `:not()` and `:link`; `plain` with only names inside. Null when one of them is for another place. */
 function selectorTest(n) {
     const name = String(n.name ?? "").toLowerCase();
     if (name === "link")
-        return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], plain: true, specificity: 100 };
+        return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], plain: true };
     if (name !== "is" && name !== "where" && name !== "not")
         return null;
     const inner = listChildren(n).flatMap((arg) => (arg.type === "SelectorList" ? listChildren(arg) : [arg])).map(selectorOutline);
@@ -1456,7 +1507,6 @@ function selectorTest(n) {
         return null;
     return {
         not: name === "not", any: inner.map((s) => s.parts), plain: inner.length <= MAX_ALTERNATIVES && inner.every((s) => !s.state && s.parts.length <= MAX_ALTERNATIVES),
-        specificity: name === "where" ? 0 : Math.max(...inner.map((s) => s.specificity)),
     };
 }
 /** A selector as it was written, before it was rewritten; the start of a long one. */
@@ -1467,6 +1517,9 @@ function writtenAt(sel, source) {
 }
 /** The checked rules that can hide something, with the place they were written. */
 function styleOutline(nodes, source, out = noOutline(), at = { screen: false, print: false, dark: false, when: true }) {
+    // What never holds for anybody on a screen is not there, and a layer that is only named in it has no place either.
+    if (at.when === false)
+        return out;
     for (const node of nodes) {
         const block = node.block;
         if (node.type === "Rule") {
@@ -1490,16 +1543,22 @@ function styleOutline(nodes, source, out = noOutline(), at = { screen: false, pr
             const name = String(node.name ?? "").toLowerCase();
             if (name === "keyframes") {
                 const name = String(listChildren(node.prelude)[0]?.name ?? "");
+                if (at.print)
+                    continue;
+                const set = newSet();
                 const frames = listChildren(block).map((frame) => {
                     const { known, recent } = declarations(listChildren(frame.block), OUTLINE_PROPERTIES);
                     return {
-                        last: listChildren(frame.prelude).some((sel) => ["to", "100"].includes(String(listChildren(sel)[0]?.name ?? listChildren(sel)[0]?.value ?? "").toLowerCase())),
+                        // Outside 0% to 100% a browser drops it.
+                        at: listChildren(frame.prelude).map((sel) => { const [one] = listChildren(sel); const word = String(one?.name ?? "").toLowerCase(); return word === "from" ? 0 : word === "to" ? 1 : Number.parseFloat(String(one?.value ?? "")) / 100; }).filter((n) => n >= 0 && n <= 1),
+                        set,
+                        sure: at.when === true && !at.layer,
                         declarations: known,
                         ...(recent.size ? { unsure: new Map([...known, ...recent]) } : {}),
                     };
                 });
-                out.keyframes.set(name, new Set(frames.flatMap((f) => [...f.declarations.keys()])));
-                out.frames.set(name, frames);
+                out.keyframes.set(name, new Set([...(out.keyframes.get(name) ?? []), ...frames.flatMap((f) => [...f.declarations.keys()])]));
+                addFrames(out.frames, name, frames);
                 continue;
             }
             if (name === "layer") {
@@ -1508,6 +1567,8 @@ function styleOutline(nodes, source, out = noOutline(), at = { screen: false, pr
                 const paths = (names.length ? names : [`?${out.layers.length}`]).map((n) => (at.layer ? `${at.layer}.${n}` : n));
                 for (const path of paths)
                     path.split(".").forEach((_, i, all) => out.layers.push(all.slice(0, i + 1).join(".")));
+                for (const path of new Set(paths.flatMap((p) => p.split(".").map((_, i, all) => all.slice(0, i + 1).join(".")))))
+                    out.naming.push({ path, when: at.when, line: locOf(node).line });
                 if (block)
                     styleOutline(listChildren(block), source, out, { ...at, layer: paths[0] });
                 continue;
@@ -1520,16 +1581,17 @@ function styleOutline(nodes, source, out = noOutline(), at = { screen: false, pr
             const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(prelude))) : "";
             const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
             const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
-            const when = all(at.when, name === "media" ? mediaCondition(prelude) : name === "supports" ? supportsCondition(prelude) : true);
+            const asked = name === "media" ? mediaCondition(prelude) : name === "supports" ? supportsCondition(prelude) : true;
+            const when = all(at.when, asked);
             const boxes = name === "container" ? { boxes: [...(at.boxes ?? []), containerCondition(prelude)] } : {};
-            styleOutline(listChildren(block), source, out, { ...at, ...boxes, when, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
+            styleOutline(listChildren(block), source, out, { ...at, ...boxes, when, screen: at.screen || name === "media" || name === "container" || asked !== true, print: at.print || print, dark: (at.dark || !at.screen) && dark });
         }
     }
     return out;
 }
 /**
- * The host's own styles, as written, for the checks on what it draws. An `!important` counts, because the page's CSS
- * cannot have one. Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
+ * The host's own styles, as written, for the checks on what it draws. An `!important` counts, also from the page's CSS.
+ * Without a shadow root the site's rules for `html` and `body` say what lies behind the page, and what
  * they stand in front of can be in it. In a shadow root there is no `html`, `body` or `:root` to match.
  */
 export function hostOutline(css, isolation) {
@@ -1558,11 +1620,12 @@ export function hostOutline(css, isolation) {
             return [{ ...r, ...known, host: true, specificity: r.specificity * AROUND_ROOT - (head.tag === "body" ? 0 : 1) }];
         return place({ ...r, ...known, parts: r.parts.slice(1), ...(r.themes ? { themes: r.themes.map((t) => ({ ...t, part: Math.max(-1, t.part - 1) })) } : {}) });
     };
-    return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" })) };
+    return { ...out, siteFrames: out.frames, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" })), naming: out.naming.map((n) => ({ ...n, origin: "host" })) };
 }
-/** What a checked `style` attribute sets, for the same checks; with `recent` the values that only some browsers take. */
-export function inlineOutline(style, recent = false) {
-    const set = declarations(listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" }))), OUTLINE_PROPERTIES);
+/** What a checked `style` attribute sets, for the same checks (`ReadStyle`). */
+export function inlineOutline(style, recent = false, important = false) {
+    const written = listChildren(convertor.toPlainObject(parse(style, { context: "declarationList" })));
+    const set = declarations(written.filter((d) => Boolean(d.important) === important), OUTLINE_PROPERTIES);
     return recent ? set.recent : set.known;
 }
 /** The fixed rules above, for the design guide: what it documents is what is checked. */
@@ -1577,6 +1640,30 @@ export const CSS_RULES = {
     stringProperties: STRING_PROPERTIES,
     textIndent: MIN_TEXT_INDENT,
 };
+/** Whether a rule without a name in it finds every element, also those with the site's and the page's CSS. */
+const findsStyles = ({ parts, pseudo }) => {
+    const { tag, ids, classes } = parts.at(-1);
+    return !pseudo && !tag && ids.length + classes.length === 0;
+};
+/** In a shadow root those elements stand beside the page. An important `display` would win from the rule that keeps them hidden, so it is not for them. */
+function spareStyles(nodes) {
+    for (const node of nodes) {
+        if (node.type !== "Rule") {
+            if (String(node.name ?? "").toLowerCase() !== "keyframes")
+                spareStyles(listChildren(node.block));
+            continue;
+        }
+        const shows = listChildren(node.block).some((d) => d.important && d.property === "display" && valueText(d.value).toLowerCase() !== "none");
+        if (!shows)
+            continue;
+        for (const sel of listChildren(node.prelude)) {
+            const found = selectorOutline(sel);
+            // It adds nothing to the weight of the selector.
+            if (found && findsStyles(found))
+                sel.children = [...listChildren(sel), ...listChildren(convertor.toPlainObject(parse(":where(:not(link,script,style))", { context: "selector" })))];
+        }
+    }
+}
 /** Sanitize a stylesheet according to the given `PageSpec`. */
 export function sanitizeCss(input, spec, options = {}) {
     const raw = input ?? "";
@@ -1629,6 +1716,8 @@ export function sanitizeCss(input, spec, options = {}) {
         s.warn(null, "css-important-many", { count: s.importantCount });
     }
     const outline = ast.type === "StyleSheet" ? styleOutline(listChildren(ast), raw) : noOutline();
+    if (s.spec.css.allowImportant)
+        spareStyles(listChildren(ast));
     let out = "";
     try {
         out = generate(convertor.fromPlainObject(ast));
@@ -1639,10 +1728,7 @@ export function sanitizeCss(input, spec, options = {}) {
     }
     // In a shadow root the elements with the site's and the page's CSS stand beside the page: a rule without a name in it
     // can find them, and would draw their text, or a layer over the page.
-    const showsStyles = spec.isolation === "shadow-dom" && outline.rules.some(({ parts, pseudo, declarations }) => {
-        const { tag, ids, classes } = parts.at(-1);
-        return !pseudo && !tag && ids.length + classes.length === 0 && declarations.has("display") && declarations.get("display").words[0] !== "none";
-    });
+    const showsStyles = spec.isolation === "shadow-dom" && outline.rules.some((rule) => findsStyles(rule) && rule.declarations.has("display") && rule.declarations.get("display").words[0] !== "none");
     return {
         css: escStyleText(out) + (showsStyles ? "link,script,style{display:none!important}" : ""),
         errors: formatIssues(s.errors, options.formatter),

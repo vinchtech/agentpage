@@ -1,5 +1,5 @@
 import type { PageSpec } from "../spec/index.js";
-import type { Condition } from "./conditions.js";
+import { type Condition } from "./conditions.js";
 import { Work } from "./work.js";
 /** One element or slot of the page, in document order. */
 export interface OutlineElement {
@@ -11,6 +11,8 @@ export interface OutlineElement {
     previous: number;
     /** Has text of its own, directly inside it. */
     text: boolean;
+    /** The same, or an image or a control that the host draws, where only the protected parts themselves have `text`. */
+    filled?: boolean;
     hidden: boolean;
     /** Carries a behaviour attribute, so the runtime may show it. */
     behaviour: boolean;
@@ -119,6 +121,8 @@ export interface StyleRule {
     /** The states it asks for: pseudo-class names, `THEME_STATE`, and "[" for any other attribute test. */
     states: readonly string[];
     themes?: readonly ThemeTest[];
+    /** It asks for a :link, which is one that the visitor did not follow before. */
+    link?: true;
     /** Only :host, the element around the page's root. */
     host: boolean;
     /** Only when the visitor asked for dark colours; such a rule also has `screen`. */
@@ -129,7 +133,7 @@ export interface StyleRule {
     layer?: string;
     /** Styles this part of the element instead of the element itself. */
     pseudo?: "before" | "after" | "first-line" | "first-letter";
-    /** Inside @media or @container: holds on some screens. */
+    /** Inside @media, @container or an @supports that some browsers say no to: holds for some visitors. */
     screen: boolean;
     /** Which ones, and which browsers, from the @media and @supports around it. */
     when: Condition;
@@ -152,7 +156,12 @@ export interface StyleRule {
 }
 /** One step of an animation. */
 export interface KeyFrame {
-    last: boolean;
+    /** Where in the animation, from 0 to 1. */
+    at: readonly number[];
+    /** Those of one @keyframes have the same number. Several with one name count while it is not sure which of them wins. */
+    set: number;
+    /** Whether it always replaces an earlier one with its name: it is in no condition and in no layer. */
+    sure: boolean;
     declarations: Map<string, StyleValue>;
     /** The same with the values that some browsers drop, or that are too long to tell. Left out when there are none. */
     unsure?: Map<string, StyleValue>;
@@ -161,15 +170,46 @@ export interface StyleOutline {
     rules: StyleRule[];
     /** Per @keyframes name: the properties it sets. */
     keyframes: Map<string, Set<string>>;
-    /** Per @keyframes name: what each frame sets, and whether it is the last one. */
+    /** Per @keyframes name: what each frame sets, and where it stands. */
     frames: Map<string, KeyFrame[]>;
+    /** The same of the site alone: an animation of its own can have the name that the page gives to another one. */
+    siteFrames?: Map<string, KeyFrame[]>;
     /** Every @layer in the order it was first named. */
     layers: string[];
+    /** Each time that one is named, in order, with when that counts. */
+    naming: {
+        path: string;
+        when: Condition;
+        line: number;
+        origin?: StyleRule["origin"];
+    }[];
 }
 /** What one step between layers adds to the specificity of a rule. */
 export declare const LAYER = 1000000000;
+/** A style attribute is above every rule, `!important` is above that, and one in a style attribute above all. */
+export declare const INLINE: number, IMPORTANT: number, IMPORTANT_INLINE: number;
+/** Whether a declaration of this weight has `!important`: then no animation changes it either. */
+export declare const isImportant: (specificity: number) => boolean;
+/** Reads a style attribute. `recent`: only the values that some browsers drop. `important`: only what has `!important`; without it only the rest. */
+export type ReadStyle = (style: string, recent?: boolean, important?: boolean) => Map<string, StyleValue>;
+/** What a style attribute sets, the strongest last. */
+export declare const inlineLayers: (style: string, inline: ReadStyle) => readonly (readonly [ReadonlyMap<string, StyleValue>, number])[];
+export declare const newSet: () => number;
+/** Puts the frames of one more @keyframes with the ones before it. */
+export declare function addFrames(to: Map<string, KeyFrame[]>, name: string, frames: readonly KeyFrame[]): void;
 /** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
 export declare function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline;
+/**
+ * Two layers of which the order is not the same for every visitor: the first time that one of them is named is in an
+ * @media or @supports that does not always hold. Then nobody can say which styles win. Null when there are none.
+ * `matters` when both have rules that can be for a protected part (in `elements`), or for something that can lie over one.
+ */
+export declare function shiftingLayers({ naming, rules }: StyleOutline, elements: readonly OutlineElement[], isPart: (el: OutlineElement) => boolean, work: Work): {
+    layer: string;
+    other: string;
+    line: number;
+    matters: boolean;
+} | null;
 export declare const HIDING_PROPERTIES: ReadonlySet<string>;
 /** The properties that an animation with one of the names in this value sets. */
 export declare function animatedBy(value: StyleValue | undefined, { keyframes }: StyleOutline, work: Work): ReadonlySet<string>;
@@ -220,5 +260,5 @@ export interface HiddenFinding {
 /** Whether a rule is for a protected part or something in it, by the classes the host named. */
 export declare function aimsAtPart<TContext>(rule: StyleRule, spec: PageSpec<TContext>): boolean;
 /** Text visitors cannot see. */
-export declare function findHidden(outline: readonly OutlineElement[], css: StyleOutline, scopeClass: string, isolation: PageSpec["isolation"], inline: (style: string) => Map<string, StyleValue>, work?: Work): HiddenFinding[];
+export declare function findHidden(outline: readonly OutlineElement[], css: StyleOutline, scopeClass: string, isolation: PageSpec["isolation"], inline: ReadStyle, work?: Work): HiddenFinding[];
 //# sourceMappingURL=hidden.d.ts.map

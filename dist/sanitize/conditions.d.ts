@@ -34,6 +34,8 @@ export declare function questionsIn(c: Condition, into?: Question[]): Question[]
 export declare function sizeOf(c: Condition): number;
 /** How many questionsIn() finds. */
 export declare function countQuestions(c: Condition): number;
+/** What a visitor does to a protected part, as a question. */
+export declare const VISITOR = "what the visitor does";
 export declare function idOf(c: Condition): string;
 /**
  * Every question in these conditions, with the answers that make a difference to them. How wide the screen is comes first.
@@ -71,7 +73,7 @@ export declare class Conditions {
     all(...list: readonly Condition[]): Condition;
     any(...list: readonly Condition[]): Condition;
     not(c: Condition): Condition;
-    /** What is left of a condition while nobody does anything to the page. */
+    /** What is left of a condition while nobody does anything to the page but go to a protected part. */
     atRest(c: Condition): Condition;
     /** The questions of a condition asked of a box instead of the screen. */
     askedOf(box: string, c: Condition): Condition;
@@ -86,6 +88,7 @@ export declare function containerCondition(prelude: PlainNode | undefined): {
 };
 /** Whether the browser is one that takes the values which some browsers still drop. */
 export declare const RECENT: Question;
+export declare const ofBrowser: (about: string) => boolean;
 export declare function supportsCondition(prelude: PlainNode | undefined): Condition;
 export {};
 //# sourceMappingURL=conditions.d.ts.map

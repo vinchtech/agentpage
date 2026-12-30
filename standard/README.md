@@ -132,6 +132,8 @@ What happens after a report, and with pages nobody has claimed yet, is in [Runni
 
 **H26. Always a way back.** The person MUST be able to take the page down without an agent. The host SHOULD keep earlier versions to go back to.
 
+**H28. Ephemeral pages expire cleanly.** A host MAY offer ephemeral pages: live pages made for one event, deal or task that end on their own after a time or after the event finishes. When a host offers them, it MUST state the expiry rule in the guide and on the page, MUST NOT put an ephemeral page in the public directory list (section 7.4), MUST tell search engines not to index it (`noindex`), and MUST answer `410 Gone` once it has expired — never quietly serving the old page or reusing the address for someone else.
+
 ## 5. The agent
 
 **A1. Read first.** The agent MUST read the host's guide before it writes a page.
@@ -309,3 +311,4 @@ The version is `major.minor`. Until 1.0, a minor version may change requirements
 | --- | --- | --- |
 | 0.1 | 23 December 2026 | First draft |
 | 0.1 | 27 December 2026 | Still a draft. New: H27, somebody reads a page before it goes live |
+| 0.1 | 29 December 2026 | Still a draft. New: H28, ephemeral pages expire cleanly |

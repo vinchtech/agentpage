@@ -1,5 +1,5 @@
 import type { PageSpec } from "../spec/index.js";
-import { type OutlineElement, type StyleOutline, type StyleValue } from "./hidden.js";
+import { type OutlineElement, type ReadStyle, type StyleOutline } from "./hidden.js";
 import type { DesignPart } from "./html.js";
 import { Work } from "./work.js";
 export interface DrawnPage {
@@ -33,12 +33,12 @@ export interface DrawnPage {
  */
 export declare function pageOutline<TContext>(page: DrawnPage, spec: PageSpec<TContext>, show: "slots" | "parts" | "all", read?: (html: string) => import("./parsed.js").PageNode[]): OutlineElement[] | null;
 export interface DrawnFinding {
-    code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions";
+    code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions" | "protected-slot-unsure" | "protected-slot-hover";
     reason: string;
     line: number;
     column: number;
     cssLine?: number;
 }
 /** What the page's CSS (`css`) does to the protected parts as the host draws and styles (`host`) them. */
-export declare function findDrawn<TContext>(drawn: readonly OutlineElement[], host: StyleOutline, css: readonly StyleOutline[], spec: PageSpec<TContext>, scopeClass: string, inline: (style: string, recent?: boolean) => Map<string, StyleValue>, work?: Work): DrawnFinding[];
+export declare function findDrawn<TContext>(drawn: readonly OutlineElement[], host: StyleOutline, css: readonly StyleOutline[], spec: PageSpec<TContext>, scopeClass: string, inline: ReadStyle, work?: Work): DrawnFinding[];
 //# sourceMappingURL=drawn.d.ts.map

@@ -22,7 +22,7 @@ export function addressForRule(written) {
     return read?.outside && isWeb(read.url) && !PLAIN.test(written.trim()) ? read.url.href : written;
 }
 /** Ask the site's rule for a kind of file about one address. */
-export function judgeMedia(rule, written, ctx) {
-    return rule.validateSrc(addressForRule(written), ctx);
+export function judgeMedia(rule, written, ctx, use) {
+    return rule.validateSrc(addressForRule(written), ctx, use);
 }
 //# sourceMappingURL=address.js.map

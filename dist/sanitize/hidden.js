@@ -1,3 +1,4 @@
+import { answersTo, countAnswered, eachSituation, holds, toAnswer } from "./conditions.js";
 import { inBrackets, measure, pieces, readerFor } from "./values.js";
 import { KEPT, toKeep, toRead, Work } from "./work.js";
 /** Marks the outermost elements of every protected part, with the name of its slot. An author cannot write it. */
@@ -6,6 +7,27 @@ export const PART = "data-ap-part";
 export const THEME_STATE = "[data-theme]";
 /** What one step between layers adds to the specificity of a rule. */
 export const LAYER = 1e9;
+/** A style attribute is above every rule, `!important` is above that, and one in a style attribute above all. */
+export const [INLINE, IMPORTANT, IMPORTANT_INLINE] = [5e14, 1e15, 2e15];
+/** Whether a declaration of this weight has `!important`: then no animation changes it either. */
+export const isImportant = (specificity) => specificity >= IMPORTANT;
+/** What a style attribute sets, the strongest last. */
+export const inlineLayers = (style, inline) => [[inline(style), INLINE], [inline(style, false, true), IMPORTANT_INLINE]].filter(([set]) => set.size > 0);
+const framesOf = (sheets) => {
+    const out = new Map();
+    for (const { frames } of sheets)
+        for (const [name, list] of frames)
+            addFrames(out, name, list);
+    return out;
+};
+let sets = 0;
+export const newSet = () => ++sets;
+/** Puts the frames of one more @keyframes with the ones before it. */
+export function addFrames(to, name, frames) {
+    const before = to.get(name) ?? [];
+    // In a layer it can also lose from one that stands before it.
+    to.set(name, frames.length > 0 && frames.every((f) => f.sure) && before.every((f) => f.sure) ? [...frames] : [...before, ...frames]);
+}
 /** One outline of several stylesheets, in this order. The specificity of a rule then counts its layer first. */
 export function mergeOutlines(...sheets) {
     const own = (sheet, path) => path.replace(/\?/g, `?${sheet}-`);
@@ -21,12 +43,98 @@ export function mergeOutlines(...sheets) {
         return y.length - x.length;
     });
     const rank = new Map(ranked.map((l, i) => [l, i]));
+    // With `!important` it is the other way around: the first layer wins, and rules in no layer lose from all of them.
+    const step = ({ specificity }, at) => LAYER * (isImportant(specificity) ? layers.length - at : at);
     return {
-        rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => (r.host ? r : { ...r, specificity: r.specificity + LAYER * (r.layer === undefined ? layers.length : rank.get(own(i, r.layer))) })))),
+        rules: sheets.flatMap((s, i) => (layers.length === 0 ? s.rules : s.rules.map((r) => (r.host ? r : { ...r, specificity: r.specificity + step(r, r.layer === undefined ? layers.length : rank.get(own(i, r.layer))) })))),
         keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
-        frames: new Map(sheets.flatMap((s) => [...s.frames])),
+        frames: framesOf(sheets),
+        siteFrames: framesOf(sheets.flatMap((s) => (s.siteFrames ? [{ frames: s.siteFrames }] : []))),
         layers,
+        naming: sheets.flatMap((s, i) => s.naming.map((n) => ({ ...n, path: own(i, n.path) }))),
     };
+}
+/** So many situations are tried to see whether two layers can change places. */
+const MOST_ORDERS = 2_000;
+/** What takes an element from its place, so that it can come to lie over something else. */
+const TAKES = /^(?:position|z-index|inset|top|right|bottom|left|transform|translate|scale|rotate)/;
+/**
+ * Two layers of which the order is not the same for every visitor: the first time that one of them is named is in an
+ * @media or @supports that does not always hold. Then nobody can say which styles win. Null when there are none.
+ * `matters` when both have rules that can be for a protected part (in `elements`), or for something that can lie over one.
+ */
+export function shiftingLayers({ naming, rules }, elements, isPart, work) {
+    if (naming.every(({ when }) => when === true))
+        return null;
+    const named = new Map();
+    naming.forEach((n, at) => { work.spend(0.2); (named.get(n.path) ?? named.set(n.path, []).get(n.path)).push({ ...n, at }); });
+    // Once it always holds, what comes later says nothing more.
+    const lists = [...named.values()].map((list) => { const sure = list.findIndex(({ when }) => when === true); return sure < 0 ? list : list.slice(0, sure + 1); });
+    const around = (path) => path.slice(0, Math.max(0, path.lastIndexOf(".")));
+    let harmless = null;
+    const near = new Set();
+    elements.forEach((el, i) => { if (isPart(el))
+        for (let e = i; e >= 0 && !near.has(e); e = elements[e].parent)
+            near.add(e); });
+    const reaching = new Map();
+    /** Whether a rule in this layer, or in one inside it, can have a say in whether a part is seen. */
+    const reaches = (whole) => {
+        // Rules still have the name that a layer without one has in its own stylesheet.
+        const path = whole.replace(/\?\d+-/g, "?");
+        let out = reaching.get(path);
+        if (out === undefined) {
+            out = rules.some((r) => {
+                work.spend(0.2);
+                if (r.layer === undefined || (r.layer !== path && !r.layer.startsWith(`${path}.`)))
+                    return false;
+                if (r.host || [...r.declarations.keys()].some((prop) => TAKES.test(prop)))
+                    return true;
+                const last = r.parts.at(-1);
+                return near.size === 0 || [...near].some((e) => { work.spend(0.2); return partMatches(last, elements[e]); }) || last.root === true || last.host === true;
+            });
+            reaching.set(path, out);
+        }
+        return out;
+    };
+    for (const mine of lists) {
+        // In one condition alone it is always in the same place, or not there.
+        if (mine[0].when === true || mine.length === 1)
+            continue;
+        for (const other of lists) {
+            if (other === mine || around(other[0].path) !== around(mine[0].path) || other[0].at < mine[0].at || other[0].at > mine.at(-1).at)
+                continue;
+            const both = [...mine, ...other];
+            const own = both.find((n) => n.origin !== "host" && n.when !== true);
+            if (!own || both.every((n) => n.origin === "host"))
+                continue;
+            const told = (path) => path.replace(/\?[\d-]*/g, "(without a name)");
+            const found = { layer: told(mine[0].path), other: told(other[0].path), line: own.line, matters: reaches(mine[0].path) && reaches(other[0].path) };
+            if (!found.matters && harmless)
+                continue;
+            const conditions = both.map(({ when }) => when);
+            work.spend(toAnswer(conditions));
+            const asked = [...answersTo(conditions)];
+            if (countAnswered(new Map(), asked) > MOST_ORDERS) {
+                if (found.matters)
+                    return found;
+                harmless = found;
+                continue;
+            }
+            let shifts = false;
+            let s = new Map();
+            eachSituation(asked, (now) => { s = now; }, () => {
+                work.spend(1 + both.length / 5);
+                const at = (list) => list.find(({ when }) => holds(when, s))?.at;
+                const [a, b] = [at(mine), at(other)];
+                shifts ||= a !== undefined && b !== undefined && b < a;
+            });
+            if (shifts && found.matters)
+                return found;
+            if (shifts)
+                harmless = found;
+        }
+    }
+    return harmless;
 }
 /** The properties that can hide an element, grouped by what else could bring it back. */
 const GROUPS = {
@@ -420,11 +528,16 @@ export function findHidden(outline, css, scopeClass, isolation, inline, work = n
         }
     }
     elements.forEach((el, e) => {
-        if (el.style)
-            for (const [prop, value] of inline(el.style))
-                looks[e].set(prop, { value, line: 0, specificity: Number.POSITIVE_INFINITY });
+        if (!el.style)
+            return;
+        for (const [set, specificity] of inlineLayers(el.style, inline))
+            for (const [prop, value] of set)
+                if (specificity >= (looks[e].get(prop)?.specificity ?? 0))
+                    looks[e].set(prop, { value, line: 0, specificity });
     });
     const valueOf = (e) => (p) => looks[e].get(p)?.value;
+    /** Whether nothing weaker than this can change it, and no animation or script either. */
+    const stays = (e, p, specificity = 0) => { const now = looks[e].get(p); return now !== undefined && isImportant(now.specificity) && specificity < now.specificity; };
     /** Per group the rules that set one of its properties now and then, with the elements that each may be for. */
     const undoing = new Map();
     /** Whether a state, a screen size or an animation can undo this on the element. */
@@ -432,7 +545,7 @@ export function findHidden(outline, css, scopeClass, isolation, inline, work = n
         const props = GROUPS[group];
         for (const from of ["animation", "animation-name"]) {
             const sets = animatedBy(valueOf(e)(from), css, work);
-            if (sets.size > 0 && props.some((p) => sets.has(p)))
+            if (sets.size > 0 && props.some((p) => sets.has(p) && !stays(e, p)))
                 return true;
         }
         if (!undoing.has(group)) {
@@ -445,7 +558,7 @@ export function findHidden(outline, css, scopeClass, isolation, inline, work = n
                 return false;
             if (rule.origin !== "host")
                 work.spend(props.length / 4);
-            return hides(group, (p) => rule.declarations.get(p) ?? valueOf(e)(p), read) === null;
+            return hides(group, (p) => (stays(e, p, rule.specificity) ? undefined : rule.declarations.get(p)) ?? valueOf(e)(p), read) === null;
         });
     };
     /** Why the element itself, as styled, is not visible; null when it is. */
@@ -458,7 +571,7 @@ export function findHidden(outline, css, scopeClass, isolation, inline, work = n
         for (const group of groups) {
             const prop = hides(group, valueOf(e), read);
             // A behaviour can undo what is not displayed or see-through, not text without a size or off the screen.
-            if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e].behaviour))
+            if (!prop || ((group === "display" || group === "visibility" || group === "opacity" || group === "box") && elements[e].behaviour && !stays(e, prop)))
                 continue;
             if (broughtBack(e, group))
                 continue;

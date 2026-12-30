@@ -18,6 +18,12 @@ export interface BehaviourContract {
      * a paragraph in it. A protected slot in such a place would disappear, so it is refused.
      */
     readonly replaces?: readonly string[];
+    /**
+     * What the behaviour's value may say, each with what it does, for the guide: `"loop"` is a word, `"speed:"` a setting
+     * that takes a value, and `""` a value without a name. With `{}` it has no options. Anything else in the value gets a
+     * warning. Leave it out, and the value is not checked for this.
+     */
+    readonly options?: Readonly<Record<string, string>>;
 }
 export interface BehaviourDefinition extends BehaviourContract {
     readonly name: string;

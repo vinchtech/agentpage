@@ -4,13 +4,14 @@
 // icons, limits and the surgical edits workflow. Hosts add their own content rules, notes and examples.
 import { z } from "zod";
 import { BEHAVIOUR_CATALOG, BEHAVIOUR_BUNDLES } from "../behaviours/manifest.js";
+import { BUILT_IN_OPTIONS } from "../behaviours/options.js";
 import { MAX_EDITS_PER_FIELD } from "../edits/index.js";
 import { CSS_RULES } from "../sanitize/css.js";
-import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, SVG_ATTRS } from "../sanitize/html.js";
+import { ALLOWED_HTML_ELEMENTS, ALLOWED_SVG_ELEMENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, MAX_LABEL, SVG_ATTRS } from "../sanitize/html.js";
 import { HEAD_LIMITS } from "../render/head.js";
 import { longestFor } from "../sanitize/values.js";
 import { SCENE_FILES, SCENE_MODULES, THREE_VERSION } from "../scene/modules.js";
-import { behaviourContract, resolveSlotCardinality } from "../spec/index.js";
+import { behaviourContract, resolveSlotCardinality, SILENT_LOOP } from "../spec/index.js";
 import { DISCLOSURE_VALUES } from "../standard/index.js";
 import { resolveToolNames } from "./names.js";
 function slotSyntax(spec, name, def) {
@@ -57,7 +58,7 @@ function buildSlots(spec, ctx) {
             notes.push("How many are required depends on the page; preview reports the exact count.");
         }
         if (def.protected) {
-            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade or disable it, move it off-screen or past the end of the page, or give its text the colour of its background, also not through an element around it, a rule for every link or element, only on some screens, only in some state, or until an animation has run. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. It is drawn above what is around it (position: relative; z-index: 1): leave that as it is, and give a sticky header or an open menu that has to go over it a higher z-index. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll" +
+            notes.push("Protected: visitors must be able to see and use it. CSS may make it quieter, such as a plain link in a calm colour or a place lower on the page, but must not hide, shrink, cover, fade or disable it, move it off-screen or past the end of the page, or give its text the colour of its background, also not through an element around it, a rule for every link or element, only on some screens, only in some state, while a visitor points at it, for links that were visited, or during or after an animation. Checked: display, visibility, opacity, size, position, clip, mask, filter, transform, colour, animation, pointer-events and var() in those. It is drawn above what is around it (position: relative; z-index: 1): leave that as it is, and give a sticky header or an open menu that has to go over it a higher z-index. Keep it out of hidden elements, closed <details> and blocks that fade in with the scroll" +
                 `${replacing.length ? `, and out of elements whose content a behaviour writes itself: ${replacing.join(", ")}` : ""}.`);
         }
         if (def.fallback && def.fallback !== "none") {
@@ -90,13 +91,15 @@ function buildSlots(spec, ctx) {
     }
     return out;
 }
-function behaviourEntry(prefix, name, description, childAttrs = [], stateAttrs = []) {
+function behaviourEntry({ behaviourPrefix: prefix, labelLimits }, { name, description = "Host-provided behaviour.", childAttrs = [], labelAttrs = [], stateAttrs = [], options }) {
     return {
         attribute: `data-${prefix}-${name}`,
         name,
         description: description.replace(/\bdata-b-/g, `data-${prefix}-`),
         // Some states are accepted as child attributes too, but writing them in the HTML does nothing.
         childAttributes: childAttrs.filter((a) => !stateAttrs.includes(a)).map((a) => `data-${prefix}-${a}`),
+        ...(options ? { options } : {}),
+        ...(labelAttrs.length ? { labels: Object.fromEntries(labelAttrs.map((a) => [`data-${prefix}-${a}`, labelLimits.get(a.toLowerCase()) ?? MAX_LABEL])) } : {}),
         ...(stateAttrs.length ? { stateAttributes: stateAttrs.map((a) => `data-${a}`) } : {}),
     };
 }
@@ -108,7 +111,8 @@ function buildBehaviours(spec, styleHooks) {
         for (const def of Object.values(BEHAVIOUR_CATALOG)) {
             if (def.bundle !== bundle || !spec.enabledBehaviours.has(def.name))
                 continue;
-            list.push(behaviourEntry(prefix, def.name, def.description, def.childAttrs, def.stateAttrs));
+            // With code of its own, the site says itself which options there are.
+            list.push(behaviourEntry(spec, spec.customBehaviours.has(def.name) ? def : { ...def, ...BUILT_IN_OPTIONS[def.name] }));
         }
         if (list.length > 0)
             bundles[bundle] = list;
@@ -117,7 +121,7 @@ function buildBehaviours(spec, styleHooks) {
     for (const def of spec.customBehaviours.values()) {
         if (!spec.enabledBehaviours.has(def.name.toLowerCase()))
             continue;
-        custom.push(behaviourEntry(prefix, def.name, def.description ?? "Host-provided behaviour.", def.childAttrs));
+        custom.push(behaviourEntry(spec, def));
     }
     return {
         prefix,
@@ -314,7 +318,9 @@ export function buildDesignGuide(spec, options = {}) {
         `Lengths: at most ${l.px}px, ${l.viewport}vw/vh and ${l.fontRelative}em/rem, also negative. text-indent not below ${CSS_RULES.textIndent}.`,
         `No var() in ${[...CSS_RULES.noVarProperties].join(", ")}.`,
         `Quoted text only in custom properties, ${[...CSS_RULES.stringProperties].join(", ")}${css.contentStrings ? " and content" : ""}, at most ${l.stringLength} characters.`,
-        "!important is taken out, with a warning.",
+        css.allowImportant
+            ? "!important stays, and the checks follow it as browsers do: a page that hides, covers or fades a part of the site with it is refused. In layers it works the other way around: the first layer wins, and a rule outside every layer loses. Name all layers in one line at the top, outside @media and @supports. !important is taken out, with a warning, in :host rules, @keyframes and layers whose name starts with ap-, with revert-layer, and on animations, transitions and scroll-behavior. An important display also shows what is closed or hidden: write .panel:not([hidden]) for something that opens."
+            : "!important is taken out, with a warning.",
         "Vertical text, such as writing-mode: vertical-rl for Japanese: give longer text a height, max-width: 100% and overflow-x: auto, or it grows past the page and is cut off.",
     ];
     const families = options.fontFamilies
@@ -402,6 +408,13 @@ export function buildDesignGuide(spec, options = {}) {
                 youtube: v?.embeds?.youtube === true,
                 vimeo: v?.embeds?.vimeo === true,
                 ...(v?.embeds && (v.embeds.youtube || v.embeds.vimeo) ? { maxEmbeds: v.embeds.max ?? 6 } : {}),
+                ...(v?.validateSrc
+                    ? {
+                        playback: v.attributes === "silent-loop"
+                            ? `The site writes ${SILENT_LOOP.join(", ")} on every <video>, whatever you write. Do not write autoplay.`
+                            : `A <video> never starts by itself: give it controls${spec.enabledBehaviours.has("hover-swap") ? `, or put it in an element with data-${spec.behaviourPrefix}-hover-swap, which plays it silently on hover` : ""}. No autoplay.`,
+                    }
+                    : {}),
                 ...(options.mediaNotes?.video ? { notes: options.mediaNotes.video } : {}),
             },
         },
@@ -436,6 +449,13 @@ export function buildDesignGuide(spec, options = {}) {
         ...(options.extra ?? {}),
     };
     return guide;
+}
+function optionsText(options) {
+    if (!options)
+        return "";
+    const { "": plain, ...named } = options;
+    const list = Object.entries(named).map(([name, does]) => `\`${name.endsWith(":") ? `${name} …` : name}\` (${does})`);
+    return `${plain ? ` Value: ${plain}.` : ""}${list.length ? ` Options: ${list.join(", ")}.` : plain ? "" : " No options."}`;
 }
 function cardText(c) {
     if (c === "depends on the page")
@@ -488,7 +508,8 @@ export function designGuideToMarkdown(guide) {
         for (const b of list) {
             const kids = b.childAttributes.length ? ` Parts: ${b.childAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
             const states = b.stateAttributes?.length ? ` Sets, for your CSS: ${b.stateAttributes.map((c) => `\`${c}\``).join(", ")}.` : "";
-            lines.push(`- \`${b.attribute}\`: ${b.description}${kids}${states}`);
+            const labels = b.labels ? ` Longest text: ${Object.entries(b.labels).map(([a, max]) => `\`${a}\` ${max} characters`).join(", ")}.` : "";
+            lines.push(`- \`${b.attribute}\`: ${b.description}${optionsText(b.options)}${kids}${labels}${states}`);
         }
         lines.push("");
     }
@@ -500,7 +521,7 @@ export function designGuideToMarkdown(guide) {
     lines.push(`- Images${m.images.max !== undefined ? ` (max ${m.images.max})` : ""}${m.images.notes ? `: ${m.images.notes}` : ""}`);
     lines.push(`- Audio: ${m.audio.allowed ? `allowed${m.audio.max !== undefined ? ` (max ${m.audio.max})` : ""}${m.audio.notes ? `. ${m.audio.notes}` : ""}` : "not allowed"}`);
     const embeds = [m.video.youtube ? "YouTube" : "", m.video.vimeo ? "Vimeo" : ""].filter(Boolean).join(" and ");
-    lines.push(`- Video: ${m.video.uploaded ? `uploaded clips${m.video.maxUploaded !== undefined ? ` (max ${m.video.maxUploaded})` : ""}` : "no uploaded clips"}${embeds ? `; ${embeds} embeds via <iframe src="…embed URL…" title="…"> (max ${m.video.maxEmbeds}). The site sets up the player: only the video, its start time (YouTube), title, class, id, width and height are kept, and it never starts by itself` : ""}${m.video.notes ? `. ${m.video.notes}` : ""}`);
+    lines.push(`- Video: ${m.video.uploaded ? `uploaded clips${m.video.maxUploaded !== undefined ? ` (max ${m.video.maxUploaded})` : ""}` : "no uploaded clips"}${embeds ? `; ${embeds} embeds via <iframe src="…embed URL…" title="…"> (max ${m.video.maxEmbeds}). The site sets up the player: only the video, its start time (YouTube), title, class, id, width and height are kept, and it never starts by itself` : ""}${m.video.playback ? `. ${m.video.playback.replace(/\.$/, "")}` : ""}${m.video.notes ? `. ${m.video.notes}` : ""}`);
     lines.push("");
     lines.push("## Fonts", "", `${guide.fonts.notes} Max ${guide.fonts.max} families.`);
     if (guide.fonts.families?.length)

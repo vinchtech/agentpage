@@ -81,6 +81,10 @@ export interface GuideBehaviour {
     name: string;
     description: string;
     childAttributes: string[];
+    /** What its value may say: a word, a setting that takes a value (`"ms:"`), or under `""` a value without a name. Empty: no options. */
+    options?: Readonly<Record<string, string>>;
+    /** How many characters a label among those may have, by attribute. */
+    labels?: Record<string, number>;
     /** Attributes the behaviour writes itself while it runs: for CSS selectors, not for the HTML. */
     stateAttributes?: string[];
 }
@@ -183,7 +187,8 @@ export interface DesignGuide {
             maxUploaded?: number;
             youtube: boolean;
             vimeo: boolean;
-            maxEmbeds?: number;
+            maxEmbeds?: number; /** How a `<video>` plays. */
+            playback?: string;
             notes?: string;
         };
     };

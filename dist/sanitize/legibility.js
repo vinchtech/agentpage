@@ -1,5 +1,5 @@
 import { contrast, over, parseColour, readable, toHex } from "./colours.js";
-import { animatedBy, LAYER, NOTHING, pageElements, THEME_STATE } from "./hidden.js";
+import { animatedBy, inlineLayers, isImportant, LAYER, NOTHING, pageElements, THEME_STATE } from "./hidden.js";
 import { variablesFor } from "./shown.js";
 import { isTooMuchToRead, longestFor, readerFor, TooLong } from "./values.js";
 import { KEPT, toKeep, toRead, TooMuchWork, Work } from "./work.js";
@@ -82,8 +82,9 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
         themed.set(rule, found);
         return found;
     };
-    const styles = elements.map((el) => (el.style ? inline(el.style) : null));
-    const used = readingVariables([...rules.map((r) => r.declarations), ...styles.filter((d) => d !== null)], work);
+    const styles = elements.map((el) => (el.style ? inlineLayers(el.style, inline) : []));
+    const inStyles = styles.flatMap((layers) => layers.map(([declarations]) => declarations));
+    const used = readingVariables([...rules.map((r) => r.declarations), ...inStyles], work);
     /** A declaration as the ones that it sets. A page has the same one for many elements. */
     const parted = (prop, text) => {
         if (prop !== "background")
@@ -170,9 +171,11 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
             }
         }
         for (const e of firsts) {
-            work.spend(styles[e]?.size ?? 0);
-            for (const [prop, value] of styles[e] ?? [])
-                set(e, prop, value, Number.POSITIVE_INFINITY);
+            for (const [declarations, specificity] of styles[e]) {
+                work.spend(declarations.size);
+                for (const [prop, value] of declarations)
+                    set(e, prop, value, specificity);
+            }
         }
         return forAll(looks);
     };
@@ -188,6 +191,33 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
     // What a state that is not the visitor's own, such as :nth-child or [open], may change, or a rule that depends on what
     // the site has around the page: not certain, so left alone.
     const unsureOf = elements.map(() => new Set());
+    // Nothing weaker changes what always has `!important`.
+    const fixed = new Map();
+    const fix = (e, prop, weight) => {
+        const own = fixed.get(e) ?? fixed.set(e, new Map()).get(e);
+        if (weight >= (own.get(prop) ?? 0))
+            own.set(prop, weight);
+    };
+    for (const rule of rules) {
+        if (!isImportant(rule.specificity) || rule.pseudo || rule.screen || rule.states.length > 0)
+            continue;
+        const { at, maybe } = matches(rule);
+        work.spend(1 + at.length / 50);
+        for (const e of at)
+            if (isFirst[e] && !maybe.has(e))
+                for (const prop of rule.declarations.keys())
+                    fix(e, prop, rule.specificity);
+    }
+    for (const e of firsts)
+        for (const [declarations, weight] of styles[e])
+            if (isImportant(weight))
+                for (const prop of declarations.keys())
+                    fix(e, prop, weight);
+    /** Whether a rule of this weight can still change a property of an element. */
+    const canSet = (e, prop, weight) => {
+        const own = fixed.get(e);
+        return !own || weight >= Math.max(own.get(prop) ?? 0, prop.startsWith("background-") ? (own.get("background") ?? 0) : 0);
+    };
     /** A ::before or ::after that may lie behind the text. */
     const decoratedOf = new Set();
     /** Set on some screens: a width that only large screens keep is no problem. */
@@ -209,9 +239,11 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
             if (rule.origin !== "host")
                 work.spend(rule.declarations.size);
             const before = unsureOf[e].size + onScreensOf[e].size;
-            if (rule.screen && !rule.dark && rule.states.every((s) => s === THEME_STATE) && PAINTS.some((p) => rule.declarations.has(p)))
+            if (rule.screen && !rule.dark && rule.states.every((s) => s === THEME_STATE) && PAINTS.some((p) => rule.declarations.has(p) && canSet(e, p, rule.specificity)))
                 repaintedOf.add(e);
             for (const prop of rule.declarations.keys()) {
+                if (!canSet(e, prop, rule.specificity))
+                    continue;
                 if (doubtful || hits.maybe.has(e))
                     unsureOf[e].add(prop === "background" || prop === "background-image" ? "background-color" : prop);
                 if (rule.screen)
@@ -223,7 +255,7 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
     const [unsure, onScreens] = [forAll(unsureOf), forAll(onScreensOf)];
     const [decorated, repainted] = [decoratedOf, repaintedOf].map((some) => new Set(elements.flatMap((_, e) => (some.has(firstOf.get(kinds[e])) ? [e] : []))));
     // With a colour scheme the browser may pick other colours of its own, so those are not known then.
-    const schemes = [...rules.map((r) => r.declarations), ...styles.filter((d) => d !== null)].map((d) => d.get("color-scheme")?.text);
+    const schemes = [...rules.map((r) => r.declarations), ...inStyles].map((d) => d.get("color-scheme")?.text);
     const light = schemes.every((s) => s === undefined || LIGHT_SCHEME.test(s));
     const browser = (colour) => (light ? colour : null);
     const read = (looks) => {
@@ -303,7 +335,8 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
             return out;
         };
         const word = (e, prop) => looks[e].get(prop)?.value.words[0]?.toLowerCase();
-        const animates = (e, prop) => ["animation", "animation-name"].some((p) => animatedBy(looks[e].get(p)?.value, css, work).has(prop));
+        const animates = (e, prop) => !isImportant(looks[e].get(prop === "background" ? "background-color" : prop)?.specificity ?? 0) &&
+            ["animation", "animation-name"].some((p) => animatedBy(looks[e].get(p)?.value, css, work).has(prop));
         /** px, or null when that depends on the screen. */
         const px = (e, written) => {
             const m = /^([\d.]+)(px|rem|em|pt)?$/.exec(written ?? "");
@@ -467,8 +500,9 @@ function pageReader(outline, css, spec, scopeClass, inline, work) {
                 if (a && b && a.a === b.a && toHex(a) === toHex(b))
                     return null;
                 const how = won.specificity === other.specificity ? "It comes after"
-                    : won.rule && Math.floor(won.specificity / LAYER) !== Math.floor(other.specificity / LAYER) && won.rule.layer !== other.rule?.layer ? "Its layer goes before"
-                        : "It weighs more than";
+                    : isImportant(won.specificity) !== isImportant(other.specificity) ? "With !important it goes before"
+                        : won.rule && Math.floor(won.specificity / LAYER) !== Math.floor(other.specificity / LAYER) && won.rule.layer !== other.rule?.layer ? "Its layer goes before"
+                            : "It weighs more than";
                 return ` The ${prop === "color" ? "text colour" : "background"} comes from ${nameOfRule(won.rule)}. ${how} ${nameOfRule(other.rule)}, which sets another one.`;
             };
             for (let i = e; i >= 0; i = elements[i].parent) {
