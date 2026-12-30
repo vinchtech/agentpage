@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => ({
       CHECKS: bindings.rateLimit({ namespace: "7301", simple: { limit: 10, period: 60 } }),
     },
     // Looks at the listed sites and pages again, a few at a time.
-    triggers: [triggers.scheduled({ schedule: "17 * * * *" })],
+    triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
     observability: { logs: { enabled: true, invocationLogs: false } },
   },
 }));

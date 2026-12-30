@@ -13,7 +13,7 @@ pnpm test
 - `src/index.ts` is the Cloudflare Worker for the rest: the checker, the directory and the search.
 - `src/blog.ts` passes `/blog` and everything under it on to cmsfor.app, which makes and serves the blog in the look of this site. The posts and the look are changed there, never here.
 - `src/sponsors.ts` puts the sponsors on the last line of the home page. The list is kept at cmsfor.app and moves on by itself. Without an answer, that line isn't there.
-- `src/directory.ts` looks at the listed sites and pages again, a few every hour.
+- `src/directory.ts` looks at the listed sites and pages again, a few every five minutes.
 
 ## The components
 
@@ -55,7 +55,14 @@ pnpm directory approve shops.example
 pnpm directory refuse shops.example
 ```
 
-`refuse` also takes a listed site out. Add `--local` for the database of `pnpm dev`. To run the hourly look on your own computer, open `/cdn-cgi/local/scheduled`.
+Our own sites are the exception: they need no list, no mark and nobody's yes, and their pages say that they are ours. `ours` puts them in from a file with one address on each line. Run it again when there are new pages:
+
+```sh
+pnpm directory ours games.example "Example Games" https://games.example/report pages.txt
+pnpm directory remove https://games.example/games/one
+```
+
+`refuse` also takes a listed site out. Add `--local` for the database of `pnpm dev`. To run that look on your own computer, open `/cdn-cgi/local/scheduled`.
 
 ## Putting it live
 

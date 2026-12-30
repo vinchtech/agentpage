@@ -37,7 +37,7 @@ After somebody adds a site, we keep:
 - a picture of each page
 - when we first and last saw them
 
-These pages were put on a public list by the site, after their owners said yes. When a page leaves that list, it leaves the directory the next time we look, usually within a day. We then delete its picture too.
+These pages were put on a public list by the site, after their owners said yes, or they are on one of our own sites. When a page leaves that list, it leaves the directory the next time we look, usually within a day. We then delete its picture too.
 
 ## Is your page here and you don’t want that?
 

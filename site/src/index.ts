@@ -103,8 +103,8 @@ export async function handle(request: Request, env: Env, open: Get = get, later?
     const page = pageOf(url);
     const { pages, more } = await list(env.DB, { page, limit: 500 });
     const data = {
-      about: "Agent pages whose owners asked to be listed. A mark is a claim by the site, and no sign of trust.",
-      pages: pages.map((p) => ({ url: p.url, title: p.title, site: { host: p.host, name: p.site, report: p.report }, words: p.words, standard: p.version, first_seen: p.first_seen, last_seen: p.last_seen, here: `${SITE}/directory/${p.slug}` })),
+      about: "Agent pages whose owners asked to be listed, and those of our own sites (ours). A mark is a claim by the site, and no sign of trust.",
+      pages: pages.map((p) => ({ url: p.url, title: p.title, site: { host: p.host, name: p.site, report: p.report, ours: p.ours === 1 }, words: p.words, standard: p.version, first_seen: p.first_seen, last_seen: p.last_seen, here: `${SITE}/directory/${p.slug}` })),
       ...(more ? { next: `${SITE}/directory.json?page=${page + 1}` } : {}),
     };
     return answer(JSON.stringify(data, null, 1), 200, "application/json", { ...cached, "access-control-allow-origin": "*" });

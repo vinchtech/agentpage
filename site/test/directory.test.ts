@@ -110,6 +110,34 @@ describe("looking again", () => {
   });
 });
 
+describe("our own sites", () => {
+  const ours = async (url: string) => {
+    await env.DB.prepare("INSERT INTO sites (host, name, status, report, added_at, ours) VALUES ('shops.dev', 'Shops', 'listed', ?, '2027-01-01', 1) ON CONFLICT DO UPDATE SET ours = 1").bind(manifest.report).run();
+    await env.DB.prepare("INSERT INTO pages (url, host, slug, by_hand) VALUES (?, 'shops.dev', ?, 1)").bind(url, await slugOf(url)).run();
+  };
+  test("a page we put in shows without a file, a list or a mark, says whose it is, and goes when it's gone", async () => {
+    const url = `${HOST}/p/ours`;
+    web = { [url]: page("Ours", { mark: null }) };
+    await ours(url);
+    for (let i = 0; i < 5; i++) await nextDay();
+    expect(await names()).toEqual(["Ours"]);
+    const html = await (await ask(`/directory/${await slugOf(url)}`)).text();
+    expect(html).toContain("one of our own sites");
+    expect(html).not.toContain("Says it follows");
+    expect(await (await ask("/directory/sites/shops.dev")).text()).toContain("one of our own sites");
+    web[url] = 404;
+    await nextDay();
+    expect(await names()).toEqual([]);
+  });
+  test("a page from the list of our own site still needs its mark", async () => {
+    web[`${HOST}/p/anna`] = page("Anna", { mark: null });
+    web[`${HOST}/p/ours`] = page("Ours", { mark: null });
+    await ours(`${HOST}/p/ours`);
+    await refresh(tools());
+    expect(await names()).toEqual(["Lou", "Ours"]);
+  });
+});
+
 describe("pages", () => {
   test("what a listed page writes can't break this site", async () => {
     const evil = `"><script>alert(1)</script>`;

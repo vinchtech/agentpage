@@ -1,5 +1,6 @@
 // The directory: which sites and pages are in it, and looking at them again. Follows 7.4 of the standard: only pages on a
-// site's own list, only with the mark, and out as soon as either is gone.
+// site's own list, only with the mark, and out as soon as either is gone. The one exception is a page of our own sites that
+// we put in by hand (`pnpm directory ours`): it only has to be there.
 
 import type { Get } from "./fetch.ts";
 import { each } from "./check.ts";
@@ -18,9 +19,11 @@ export interface Listed {
   picture_at: string | null;
   site: string;
   report: string;
+  /** 1 on a site of our own. */
+  ours: number;
 }
 export const PER_PAGE = 24;
-const COLUMNS = "p.url, p.host, p.slug, p.title, p.words, p.version, p.first_seen, p.last_seen, p.picture_at, s.name AS site, s.report";
+const COLUMNS = "p.url, p.host, p.slug, p.title, p.words, p.version, p.first_seen, p.last_seen, p.picture_at, s.name AS site, s.report, s.ours";
 const FROM = "FROM pages p JOIN sites s ON s.host = p.host WHERE p.shown = 1 AND s.status = 'listed'";
 
 export async function list(db: D1Database, { words, host, page = 1, limit = PER_PAGE, except }: { words?: Words | undefined; host?: string; page?: number; limit?: number; except?: string }): Promise<{ pages: Listed[]; more: boolean }> {
@@ -30,7 +33,7 @@ export async function list(db: D1Database, { words, host, page = 1, limit = PER_
   return { pages: results.slice(0, limit), more: results.length > limit };
 }
 export const one = (db: D1Database, name: string) => db.prepare(`SELECT ${COLUMNS} ${FROM} AND p.slug = ?`).bind(name).first<Listed>();
-export const site = (db: D1Database, host: string) => db.prepare("SELECT host, name, status, report FROM sites WHERE host = ?").bind(host).first<{ host: string; name: string; status: string; report: string }>();
+export const site = (db: D1Database, host: string) => db.prepare("SELECT host, name, status, report, ours FROM sites WHERE host = ?").bind(host).first<{ host: string; name: string; status: string; report: string; ours: number }>();
 export async function findListed(db: D1Database, query: string): Promise<Listed[]> {
   const like = `%${query.slice(0, 60).replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = await db.prepare(`SELECT ${COLUMNS} ${FROM} AND (p.title LIKE ?1 ESCAPE '\\' OR s.name LIKE ?1 ESCAPE '\\') ORDER BY p.first_seen DESC LIMIT 10`).bind(like).all<Listed>();
@@ -88,7 +91,7 @@ export async function refresh(tools: Tools, work: Work = HOURLY): Promise<void> 
   const { results: sites } = await db.prepare("SELECT host, misses FROM sites WHERE status = 'listed' AND (checked_at IS NULL OR checked_at < ?) ORDER BY checked_at LIMIT ?").bind(old, work.sites).all<{ host: string; misses: number }>();
   for (const s of sites) await readSite(tools, s, now).catch(missed(db, "sites", "host", s.host, now));
 
-  const { results: pages } = await db.prepare("SELECT p.url, p.slug, p.shown, p.misses, p.picture_at FROM pages p JOIN sites s ON s.host = p.host WHERE s.status = 'listed' AND (p.checked_at IS NULL OR p.checked_at < ?) ORDER BY p.checked_at LIMIT ?").bind(old, work.pages).all<Row>();
+  const { results: pages } = await db.prepare("SELECT p.url, p.slug, p.shown, p.misses, p.picture_at, p.by_hand FROM pages p JOIN sites s ON s.host = p.host WHERE s.status = 'listed' AND (p.checked_at IS NULL OR p.checked_at < ?) ORDER BY p.checked_at LIMIT ?").bind(old, work.pages).all<Row>();
   await each(pages, 5, (p) => readPage(tools, p, now).catch(missed(db, "pages", "url", p.url, now)));
 
   // New pages first, then pictures older than a month. One that failed is tried again a day later.
@@ -111,6 +114,7 @@ interface Row {
   shown: number;
   misses: number;
   picture_at: string | null;
+  by_hand: number;
 }
 
 /** Takes pages out, with their pictures. */
@@ -135,13 +139,13 @@ async function readSite(tools: Tools, { host, misses }: { host: string; misses: 
   const pages = manifest ? (manifest.pages ? await readList(get, manifest.pages, host) : { urls: [] }) : null;
   if (!pages) {
     const gone = got.ok && (got.status === 404 || got.status === 410);
-    if (gone || misses + 1 >= MISSES) await drop(tools, (await db.prepare("SELECT url, slug, picture_at FROM pages WHERE host = ?").bind(host).all<Row>()).results);
+    if (gone || misses + 1 >= MISSES) await drop(tools, (await db.prepare("SELECT url, slug, picture_at FROM pages WHERE host = ? AND by_hand = 0").bind(host).all<Row>()).results);
     await db.prepare("UPDATE sites SET checked_at = ?, misses = misses + 1 WHERE host = ?").bind(now.toISOString(), host).run();
     return;
   }
-  const { results: known } = await db.prepare("SELECT url, slug, picture_at FROM pages WHERE host = ?").bind(host).all<Row>();
+  const { results: known } = await db.prepare("SELECT url, slug, picture_at, by_hand FROM pages WHERE host = ?").bind(host).all<Row>();
   const wanted = new Set(pages.urls);
-  await drop(tools, known.filter((p) => !wanted.has(p.url)));
+  await drop(tools, known.filter((p) => !p.by_hand && !wanted.has(p.url)));
   const have = new Set(known.map((p) => p.url));
   const fresh = await Promise.all(pages.urls.filter((u) => !have.has(u)).map(async (u) => db.prepare("INSERT INTO pages (url, host, slug) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(u, host, await slugOf(u))));
   for (let i = 0; i < fresh.length; i += 50) await db.batch(fresh.slice(i, i + 50));
@@ -153,7 +157,7 @@ async function readPage(tools: Tools, page: Row, now: Date): Promise<void> {
   const at = now.toISOString();
   const got = await get(page.url, { limit: 3_000_000 });
   const marks = got.ok && got.status === 200 ? await readMarks(got.text) : null;
-  if (marks && marks.version !== null) {
+  if (marks && (marks.version !== null || page.by_hand)) {
     await db
       .prepare("UPDATE pages SET shown = 1, title = ?, words = ?, version = ?, first_seen = coalesce(first_seen, ?), last_seen = ?, checked_at = ?, misses = 0 WHERE url = ?")
       .bind(marks.title || new URL(page.url).hostname, marks.words, marks.version, at, at, at, page.url)

@@ -10,9 +10,9 @@ const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "num
 const shot = (p: Listed, alt = "") => (p.picture_at ? { src: `/directory/pictures/${p.slug}.jpg?${p.picture_at.slice(0, 10)}`, alt } : null);
 const listed = (pages: readonly Listed[]) => cells(pages.map((p) => card({ level: "h2", href: `/directory/${p.slug}`, title: p.title, picture: shot(p), note: p.host, text: said(p.words) })), "three", true);
 const about = html`<section class="band">${columns([
-  ["Listing is a choice", "A site may only list a page when its owner said yes. It is off until they turn it on."],
-  ["We look again", "We check that a page still has its mark. Pages that are gone or lost it leave the directory."],
-  ["Not a sign of trust", "A page here is marked as an agent page. That doesn’t say its owner or its claims are good."],
+  ["Listing is a choice", "A site may only list a page when its owner said yes. Only our own sites are always here, and their pages say that they are ours."],
+  ["We look again", "Pages that are gone leave the directory, and so do pages of others that lost their mark."],
+  ["Not a sign of trust", "An agent designed the page. That doesn’t say its owner or its claims are good."],
 ])}</section>`;
 const turn = (path: string, page: number, more: boolean) => {
   const to = (n: number, text: string) => ({ href: `${path}${path.includes("?") ? "&" : "?"}page=${n}`, text });
@@ -26,10 +26,10 @@ export function directoryPage(pages: readonly Listed[], { words, page, more }: {
   const add = button("/check", "Add your site", true);
   return layout({
     title: "Directory",
-    description: "Pages that people had designed by their agent, on sites that follow the Agent Page Standard. Everyone here asked to be listed.",
+    description: "Pages that were designed by an agent, each with a look of its own. See what they look like, and add your site.",
     path: "/directory",
     tab: "Directory",
-    body: html`${head({ title: "Every page is its own", text: "Pages that people had designed by their agent, on sites that follow the standard. Everyone here asked to be listed.", action: nobody ? undefined : add, size: "page" })}
+    body: html`${head({ title: "Every page is its own", text: "An agent designed every page here, and no two look the same. Open one, or add the pages of your site.", action: nobody ? undefined : add, size: "page" })}
 ${nobody
   ? empty("Nobody is listed yet.", "The directory opens with the first site that asks its people. Yours can be that site.", html`${add}${button("/examples", "Look at examples")}`)
   : html`<div class="band">${filters("Who wrote the words", kinds)}</div>
@@ -38,13 +38,13 @@ ${about}`,
   });
 }
 
-export const sitePage = (site: { host: string; name: string; report: string }, pages: readonly Listed[], page: number, more: boolean): string =>
+export const sitePage = (site: { host: string; name: string; report: string; ours: number }, pages: readonly Listed[], page: number, more: boolean): string =>
   layout({
     title: site.name,
-    description: `Agent pages from ${site.host} whose owners asked to be listed.`,
+    description: site.ours ? `Agent pages from ${site.host}, one of our own sites.` : `Agent pages from ${site.host} whose owners asked to be listed.`,
     path: `/directory/sites/${site.host}`,
     tab: "Directory",
-    body: html`${head({ title: site.name, text: `Agent pages on ${site.host}. Their owners asked to be listed.`, action: html`${button(`https://${site.host}/`, `Visit ${site.host}`, true)}${button(`/check/${site.host}`, "Check this site")}`, size: "page" })}
+    body: html`${head({ title: site.name, text: site.ours ? `Agent pages on ${site.host}, one of our own sites.` : `Agent pages on ${site.host}. Their owners asked to be listed.`, action: html`${button(`https://${site.host}/`, `Visit ${site.host}`, true)}${button(`/check/${site.host}`, "Check this site")}`, size: "page" })}
 ${listed(pages)}${turn(`/directory/sites/${site.host}`, page, more)}`,
   });
 
@@ -57,10 +57,10 @@ export const listedPage = (p: Listed, others: readonly Listed[]): string => {
     tab: "Directory",
     body: html`${head({ title: p.title, size: "page" })}
 <div class="split aside"><div>${picture(seen)}</div><div class="facts">${terms([
-      ["On", html`<a href="/directory/sites/${p.host}">${p.site}</a>`],
+      ["On", html`<a href="/directory/sites/${p.host}">${p.site}</a>${p.ours ? ", one of our own sites" : ""}`],
       ["Who wrote the words", said(p.words)],
-      ["Says it follows", html`<a href="${V}">Agent Page Standard ${p.version ?? ""}</a>`],
-      ["Last seen with its mark", day(p.last_seen)],
+      ...(p.version === null ? [] : [["Says it follows", html`<a href="${V}">Agent Page Standard ${p.version}</a>`] as const]),
+      [p.version === null ? "Last seen" : "Last seen with its mark", day(p.last_seen)],
     ], true)}<p>Title and picture come from the page itself. Being here is no sign of trust.</p><div class="buttons">${button(p.url, "Visit the page", true, html`rel="ugc nofollow"`)}${button(p.report, `Report it to ${p.host}`, false, html`rel="nofollow"`)}</div></div></div>
 ${others.length > 0 && html`<section>${head({ title: `More from ${p.site}` })}${cells(others.map((o) => card({ href: `/directory/${o.slug}`, title: o.title, picture: shot(o) })), "four", true)}</section>`}`,
   });
