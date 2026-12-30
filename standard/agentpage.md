@@ -25,7 +25,7 @@ Checked on 29 December 2026 with pagebyagent 0.15.1. `test/standard.test.ts` run
 
 Hidden text (H20) gives a warning, and a hidden protected part (H16) an error. There are two checks, and each sees what the other can't:
 
-- **The HTML and CSS,** on every preview and publish. This is exact about what a rule does: hidden, see-through, unreadable, tiny, moved away, turned off, or under a layer that fills the same box. It does not know how large things are or where they end up.
+- **The HTML and CSS,** on every preview and publish. This follows what the rules do: hidden, see-through, unreadable, tiny, moved away, turned off, or under a layer that fills the same box. It does not know how large things are or where they end up.
 - **A real browser,** only on publish, for a page with a protected part, when the site gives the adapter a `lookAtPage`. This is exact about what visitors see and can press of a part at four widths, whatever is in the way. It does not know what happens later or in another state, or whether the words are readable.
 
 What the site draws in a protected slot also stands above what is around it (`z-index: 1`). `renderPage()` takes care of that, and a site that joins the parts of a page itself does it with `markPart()` and `liftCss()`. Something can only cover it when the page puts that higher, or when the part stands in a box that is drawn as one piece, such as one with `opacity` or `transform`.
@@ -34,13 +34,17 @@ What the site draws in a protected slot also stands above what is around it (`z-
 
 ### What the check on the HTML and CSS can't see
 
-It reads the HTML as a browser nests it. A protected part has to show in every state, on every screen and in every browser that the CSS asks about, and for text one of them is enough. What the site has around the page is not known, so the part also has to show with and without a rule that finds the page through it, such as `nav ~ div`. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
+It reads the HTML as a browser nests it. A protected part has to show in every state, on every screen and in every browser that the CSS asks about, and for text one of them is enough. A part also has to show while a visitor points at it, presses it or gets to it with the keyboard. When only its colours are lost at that moment, that is a warning (`protected-slot-hover`). What the site has around the page is not known, so the part also has to show with and without a rule that finds the page through it, such as `nav ~ div`. For a protected part it looks at the HTML that `resolveSlots` and `renderFallback` give at that moment, and at the styles in `baseCss`. It does not draw the page, so it does not see:
 
 - text under another element;
 - a protected part under something of which the size or the place depends on the layout, such as a wide picture or a block that is pulled up. A layer is only refused when it certainly lies over the part: it fills the box or the grid cell that they share. The same goes for a layer that grows by an animation, for shadows and outlines, and for what the site draws in its other slots;
 - a protected part that falls outside a box that cuts it off, or past the end of the page, when that depends on the content: text before it that fills a fixed height, a low `line-height`, a negative margin;
 - a protected part in something that a visitor opens, such as a tab, a drawer or the next scene of a tour. That counts as shown;
-- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, whose colours come from `calc()` or from another colour (`rgb(from …)`), or that gets its colours only on some screens or in some state. See-through text, and text in the colour of a known background, are refused, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so;
+- a protected part whose text gets the colour of a background that is not in the page's CSS or `baseCss`, or whose colours are worked out from another colour (`rgb(from …)`), and one with an image right behind its text. See-through text, and text in the colour of a known background, are refused on every screen and in every state that the CSS asks about, also when `color-mix()`, `light-dark()`, `mix-blend-mode` or `backdrop-filter` makes it so. When the page itself changed the colours and the result is not known, it gives the warning `protected-slot-unsure`;
+- how high the text and images around a protected part are. A part that is moved up near the top of the page, or that takes itself out of a page with little else on it, gets the same warning when it may be cut off;
+- a protected part that is out of sight or without colour for less than ten seconds, in an animation or a transition;
+- what pointing at something else does. A menu that opens over a part while a visitor points at the menu is normal;
+- colours that the visitor's system puts in place of those of the page (`forced-colors`), other than what the page's own rules for it say;
 - a part that the host draws differently later, with other elements or classes. The classes in `protectedClasses` and `styleHooks` are always protected;
 - text whose size, place or opacity comes from `var()`, and text that a state, screen size, animation or behaviour can show. That counts as visible, to avoid false alarms.
 

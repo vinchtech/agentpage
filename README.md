@@ -317,13 +317,13 @@ Refuse the page on every error, whatever its code. `page-too-complex` is for a p
 
 ### Parts that visitors must see
 
-A page may not hide or cover what you draw in a slot with `protected: true`. The check refuses a page that does. And what you draw stands above what is around it: its outermost elements get the attribute `data-ap-part`, and with that `position: relative; z-index: 1`.
+A page may not hide or cover what you draw in a slot with `protected: true`. The check refuses a page that does, on any screen and in any state that its CSS asks about, also while a visitor points at the part or gets to it with the keyboard. Where only a browser can tell, the agent gets the warning `protected-slot-unsure`. And what you draw stands above what is around it: its outermost elements get the attribute `data-ap-part`, and with that `position: relative; z-index: 1`.
 
 Your own CSS wins from that. With `scoped-css`, give a sticky header of your site a `z-index` of 2 or more, or your part goes over it. Is your CSS in layers, and does it load before the page's? Then name this layer first: `@layer ap-part, theme, base, components, utilities;`.
 
 ### A last look in a real browser
 
-The check on HTML and CSS is exact about what a rule does, but it does not know how large anything is: a wide picture with a `z-index` can still end up on your button. A browser does know. Connect yours, and it has the last word on every page with a protected part before that goes live.
+The check on HTML and CSS follows what the rules do, but it does not know how large anything is: a wide picture with a `z-index` can still end up on your button. A browser does know. Connect yours, and it has the last word on every page with a protected part before that goes live.
 
 Give the adapter a `lookAtPage`. It draws the page the way your visitors get it, with your own header, styles and scripts, opens that in a browser, and gives back what `lookAtParts()` says:
 
@@ -485,7 +485,7 @@ pagebyagent knows how to check, draw and edit a page. It knows nothing about any
       href === "#contact" ? { href: "/contact", attrs: { "data-text": attrs["data-b-message"] ?? "" } } : undefined,
   },
   ```
-- **`!important`:** taken out of the page's CSS with a warning, unless you set `css: { allowImportant: true }` with `isolation: "shadow-dom"`. The checks then follow it as browsers do, with layers in reverse and above animations, so a page that hides, covers or fades a protected part with it is refused. It never stays in `:host` rules, in `@keyframes`, in layers named `ap-…`, with `revert-layer`, or on animations, transitions and `scroll-behavior`, so what your site does for visitors who asked for less motion keeps working.
+- **`!important`:** taken out of the page's CSS with a warning, unless you set `css: { allowImportant: true }` with `isolation: "shadow-dom"`. The checks follow it as browsers do, with layers in reverse and above animations, so a page that hides, covers or fades a protected part with it is refused. It never stays in `:host` rules, in `@keyframes`, in layers named `ap-…`, with `revert-layer`, or on animations, transitions and `scroll-behavior`, so what your site does for visitors who asked for less motion keeps working.
 - **Your own behaviours and attributes:** `customBehaviours`, with `registerBehaviour()` in the browser. Name in `holds` which values are words or an address, and in `replaces` where the behaviour puts something in the place of what the page wrote. The checks go by those. `labelAttrs` are short words for visitors, such as a caption; `maxLabel` says how many characters fit (120 without it), and a longer one is refused. Name in `options` what its value may say, such as `{ "speed:": "seconds for one round", soft: "a softer edge" }`: the guide lists them, and an unknown one gets a warning with the closest name.
 - **Your own names:** `behaviourPrefix`, `slotTag`, `iconTag` and a `tag` per slot.
 - **Pages written before you used pagebyagent:** rewrite them once when you move over.
@@ -654,7 +654,7 @@ pnpm test
 pnpm playground
 ```
 
-`node scripts/compare-with-browser.mjs` makes random pages and compares what the check says about a protected part with what a real browser shows, with or without the last look. Its first lines say how to run it.
+`node scripts/compare-with-browser.mjs` makes random pages and compares what the check says about a protected part with what a real browser shows: whether it is hidden, covered or unreadable, with or without the last look. Its first lines say how to run it.
 
 ### Playground
 

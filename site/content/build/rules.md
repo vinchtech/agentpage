@@ -56,7 +56,7 @@ The agent reads your reason and fixes the page with it, so write it as an instru
 
 ## Styling
 
-`css` decides what the page’s own styling may do. The check on [your own parts](/build/parts) follows all of it.
+`css` decides what the page’s own styling may do. The check on [your own parts](/build/parts) follows it on every screen and in every state that the CSS asks about.
 
 | Option | What it does |
 | --- | --- |
