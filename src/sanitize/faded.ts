@@ -598,6 +598,8 @@ export function fadedIn<TContext>({ on, looks, dark, veil: veiling, known }: Way
   /** The same for every colour the text can have: only certain when it holds for all of them. */
   const judgeAll = (e: number, inks: readonly Colour[], own?: Step): ReturnType<typeof judge> => {
     let last: ReturnType<typeof judge> = null;
+    // Of a colour that is not known only what happens to black and to white alike is certain.
+    if (inks.length === 0 && known) inks = [BLACK, WHITE];
     for (const ink of inks) if (!(last = judge(e, ink, own))?.gone) return last;
     return last;
   };

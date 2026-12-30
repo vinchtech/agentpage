@@ -836,7 +836,7 @@ export function fadedAtTimes<TContext>(
       const above = new Map(path.map((e, i) => [e, path[i - 1] ?? -1]));
       const text = (e: number, t: string, prop: string) => {
         if (t.includes("--")) for (const name of t.match(/--[\w-]+/g) ?? []) visit(e, name);
-        if (/light-dark\(/i.test(t) || t.search(SYSTEM_WORD) >= 0) visit(e, "color-scheme");
+        if (/light-dark\(|^\s*(?:initial|revert|revert-layer)\s*$/i.test(t) || t.search(SYSTEM_WORD) >= 0) visit(e, "color-scheme");
         if (/currentcolor/i.test(t) && prop !== "color") visit(e, "color");
       };
       const visit = (e: number, prop: string): void => {
