@@ -506,8 +506,8 @@ packages:
     resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
     engines: {node: '>=20.0.0'}
 
-  hono@4.13.27:
-    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   isexe@2.0.0:
@@ -885,9 +885,9 @@ snapshots:
 
   '@fontsource-variable/inter-tight@5.3.1': {}
 
-  '@hono/node-server@2.1.13(hono@4.13.27)':
+  '@hono/node-server@2.1.13(hono@4.13.28)':
     dependencies:
-      hono: 4.13.27
+      hono: 4.13.28
 
   '@iconify-json/lucide@1.2.168':
     dependencies:
@@ -914,9 +914,9 @@ snapshots:
 
   '@modelcontextprotocol/node@2.1.3(@modelcontextprotocol/server@2.6.0)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.27)
+      '@hono/node-server': 2.1.13(hono@4.13.28)
       '@modelcontextprotocol/server': 2.6.0
-      hono: 4.13.27
+      hono: 4.13.28
 
   '@modelcontextprotocol/server@2.6.0':
     dependencies:
@@ -1136,7 +1136,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  hono@4.13.27: {}
+  hono@4.13.28: {}
 
   isexe@2.0.0: {}
 
