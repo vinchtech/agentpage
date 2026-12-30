@@ -443,10 +443,11 @@ export async function renderPage<TContext = Record<string, unknown>>(
     // The parts as the host draws them, or their placeholders when it does not draw them here.
     const drawn = outlineWith("parts");
     const all = mergeOutlines(host, common, c.outline);
-    const shifting = spec.protectedSlotNames.size > 0 ? shiftingLayers(all, work) : null;
+    const shifting = spec.protectedSlotNames.size > 0 ? shiftingLayers(all, drawn, (el) => el.part !== undefined || (el.slot !== undefined && spec.protectedSlotNames.has(el.slot)), work) : null;
     if (shifting) {
-      const { line, ...params } = shifting;
-      c.errors.push(...formatIssues([createIssue("css-layer-order", line, 1, enMessage("css-layer-order", params), params)], options.formatter));
+      const { line, matters, ...params } = shifting;
+      const code = matters ? "css-layer-order" : "css-layer-order-varies";
+      (matters ? c.errors : c.warnings).push(...formatIssues([createIssue(code, line, 1, enMessage(code, params), params)], options.formatter));
     }
     // With layers, each of these lists and one for the parts has its own copy of a rule.
     work.keepForAll((common.rules.length + c.outline.rules.length) * (RULE_KEPT + (all.layers.length > 0 ? 3 * COPY_KEPT : 0)));

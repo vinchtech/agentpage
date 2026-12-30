@@ -218,17 +218,41 @@ export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline 
 
 /** So many situations are tried to see whether two layers can change places. */
 const MOST_ORDERS = 2_000;
+/** What takes an element from its place, so that it can come to lie over something else. */
+const TAKES = /^(?:position|z-index|inset|top|right|bottom|left|transform|translate|scale|rotate)/;
 /**
  * Two layers of which the order is not the same for every visitor: the first time that one of them is named is in an
  * @media or @supports that does not always hold. Then nobody can say which styles win. Null when there are none.
+ * `matters` when both have rules that can be for a protected part (in `elements`), or for something that can lie over one.
  */
-export function shiftingLayers({ naming }: StyleOutline, work: Work): { layer: string; other: string; line: number } | null {
+export function shiftingLayers({ naming, rules }: StyleOutline, elements: readonly OutlineElement[], isPart: (el: OutlineElement) => boolean, work: Work): { layer: string; other: string; line: number; matters: boolean } | null {
   if (naming.every(({ when }) => when === true)) return null;
   const named = new Map<string, { path: string; when: Condition; line: number; origin?: StyleRule["origin"]; at: number }[]>();
   naming.forEach((n, at) => { work.spend(0.2); (named.get(n.path) ?? named.set(n.path, []).get(n.path)!).push({ ...n, at }); });
   // Once it always holds, what comes later says nothing more.
   const lists = [...named.values()].map((list) => { const sure = list.findIndex(({ when }) => when === true); return sure < 0 ? list : list.slice(0, sure + 1); });
   const around = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf(".")));
+  let harmless: ReturnType<typeof shiftingLayers> = null;
+  const near = new Set<number>();
+  elements.forEach((el, i) => { if (isPart(el)) for (let e = i; e >= 0 && !near.has(e); e = elements[e]!.parent) near.add(e); });
+  const reaching = new Map<string, boolean>();
+  /** Whether a rule in this layer, or in one inside it, can have a say in whether a part is seen. */
+  const reaches = (whole: string): boolean => {
+    // Rules still have the name that a layer without one has in its own stylesheet.
+    const path = whole.replace(/\?\d+-/g, "?");
+    let out = reaching.get(path);
+    if (out === undefined) {
+      out = rules.some((r) => {
+        work.spend(0.2);
+        if (r.layer === undefined || (r.layer !== path && !r.layer.startsWith(`${path}.`))) return false;
+        if (r.host || [...r.declarations.keys()].some((prop) => TAKES.test(prop))) return true;
+        const last = r.parts.at(-1)!;
+        return near.size === 0 || [...near].some((e) => { work.spend(0.2); return partMatches(last, elements[e]!); }) || last.root === true || last.host === true;
+      });
+      reaching.set(path, out);
+    }
+    return out;
+  };
   for (const mine of lists) {
     // In one condition alone it is always in the same place, or not there.
     if (mine[0]!.when === true || mine.length === 1) continue;
@@ -238,11 +262,12 @@ export function shiftingLayers({ naming }: StyleOutline, work: Work): { layer: s
       const own = both.find((n) => n.origin !== "host" && n.when !== true);
       if (!own || both.every((n) => n.origin === "host")) continue;
       const told = (path: string) => path.replace(/\?[\d-]*/g, "(without a name)");
-      const found = { layer: told(mine[0]!.path), other: told(other[0]!.path), line: own.line };
+      const found = { layer: told(mine[0]!.path), other: told(other[0]!.path), line: own.line, matters: reaches(mine[0]!.path) && reaches(other[0]!.path) };
+      if (!found.matters && harmless) continue;
       const conditions = both.map(({ when }) => when);
       work.spend(toAnswer(conditions));
       const asked = [...answersTo(conditions)];
-      if (countAnswered(new Map(), asked) > MOST_ORDERS) return found;
+      if (countAnswered(new Map(), asked) > MOST_ORDERS) { if (found.matters) return found; harmless = found; continue; }
       let shifts = false;
       let s: Situation = new Map();
       eachSituation(asked, (now) => { s = now; }, () => {
@@ -251,10 +276,11 @@ export function shiftingLayers({ naming }: StyleOutline, work: Work): { layer: s
         const [a, b] = [at(mine), at(other)];
         shifts ||= a !== undefined && b !== undefined && b < a;
       });
-      if (shifts) return found;
+      if (shifts && found.matters) return found;
+      if (shifts) harmless = found;
     }
   }
-  return null;
+  return harmless;
 }
 
 /** The properties that can hide an element, grouped by what else could bring it back. */

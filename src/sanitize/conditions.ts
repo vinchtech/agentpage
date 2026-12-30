@@ -263,7 +263,7 @@ const SETTINGS: Record<string, readonly string[]> = {
 /** What people really have, so a rule for a screen of 19,000 pixels is one for nobody. */
 const REAL: Record<string, readonly [number, number]> = { width: [280, 5120], height: [280, 2880], "aspect-ratio": [0.3, 4], resolution: [0.5, 6] };
 /** A box in a page can be smaller than a screen. */
-const SMALLEST_BOX = 40;
+const SMALLEST_BOX = 1;
 
 const listChildren = (node: PlainNode | null | undefined): PlainNode[] => (Array.isArray(node?.children) ? (node.children as PlainNode[]) : []);
 
@@ -354,11 +354,14 @@ export function containerCondition(prelude: PlainNode | undefined): { name?: str
 
 /** Whether the browser is one that takes the values which some browsers still drop. */
 export const RECENT = maybe("a recent browser");
+/** Of what is not known to be in every browser each has a question of its own: one can be there without the other. */
+const taking = (text: string): Condition => maybe(`${RECENT.about} with ${text.toLowerCase().replace(/\s+/g, " ").slice(0, 200)}`);
+export const ofBrowser = (about: string): boolean => about.startsWith(RECENT.about);
 
 export function supportsCondition(prelude: PlainNode | undefined): Condition {
   const asked = listChildren(prelude).find((p) => p.type === "Condition");
   return asked ? combined(asked, (n) => {
     const { property, value } = (n.declaration ?? {}) as PlainNode;
-    return value && isKnown(String(property).toLowerCase(), valueText(value as PlainNode)) === true ? true : RECENT;
-  }) : RECENT;
+    return value && isKnown(String(property).toLowerCase(), valueText(value as PlainNode)) === true ? true : taking(value ? `${String(property)}:${valueText(value as PlainNode)}` : valueText(n));
+  }) : taking(prelude ? valueText(prelude) : "");
 }

@@ -8,7 +8,7 @@
 // Sizes that follow from the content are not known. Then the part gets the benefit of the doubt.
 import type { PageSpec } from "../spec/index.js";
 import { parseColour } from "./colours.js";
-import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, VISITOR, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
+import { answered, answersTo, countAnswered, holds, idOf, maybe, ofBrowser, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, VISITOR, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
 import { besides, lowered, lowPlaces, type Low } from "./flow.js";
 import { aimsAtPart, endingIn, filtersAway, IMPORTANT_INLINE, INLINE, isImportant, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { seen, seenFrom, shareLeft, times, transformed, UNMOVED, type Matrix } from "./shapes.js";
@@ -1508,7 +1508,7 @@ function where(s: Situation, others: readonly Situation[]): string {
   if (others.length === 0) return "";
   const differs = (other: Situation) => [...s].filter(([about, answer]) => other.get(about) !== answer).map(([about]) => about);
   const about = others.map(differs).reduce((a, b) => (b.length < a.length ? b : a));
-  if (about.some((name) => name === RECENT.about)) return ", in some browsers";
+  if (about.some(ofBrowser)) return ", in some browsers";
   if (about.includes(VISITOR)) return ", while a visitor points at it, presses it or goes to it with the keyboard";
   if (about.some((name) => name.startsWith(SITE))) return ", when its selector finds what the site has around the page; start it with a class of the page";
   return about.every(ofScreen) ? ", on some screens" : ", in some states";

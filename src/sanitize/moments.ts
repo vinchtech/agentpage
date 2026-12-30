@@ -6,6 +6,7 @@
 // worked out here, and that the page's own CSS did to colours the site had picked, gets a warning.
 import type { PageSpec } from "../spec/index.js";
 import { contrast, lightDark, over, parseColour, type Colour } from "./colours.js";
+import { blend } from "./blend.js";
 import { answersTo, countAnswered, eachSituation, holds, idOf, maybe, RECENT, sizeOf, toAnswer, VISITOR, type Condition, type Question, type Situation } from "./conditions.js";
 import { EFFECTS, everyValue, fadedIn, onto, OWN_INK, PREFIXED, READS, SAME, solid, tooMany, type FadedFinding, type Ink, type Look, type Paint, type Way } from "./faded.js";
 import { filterColours } from "./filter.js";
@@ -31,7 +32,7 @@ const ONE_COLOUR = 0.02;
 
 /** What a shorthand sets here. */
 const PARTS: Readonly<Record<string, readonly string[]>> = {
-  background: ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip"],
+  background: ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip", "background-blend-mode"],
   "-webkit-background-clip": ["background-clip"],
   "background-position-x": ["background-position"],
   "background-position-y": ["background-position"],
@@ -42,7 +43,7 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
   "border-image-source": ["border-image"],
   "border-image-slice": ["border-image"],
 };
-const GROUND = ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip", "box-shadow", "border-image"];
+const GROUND = ["background-color", "background-image", "background-size", "background-repeat", "background-position", "background-clip", "background-blend-mode", "box-shadow", "border-image"];
 const OUTLINE = ["outline-width", "outline-style", "outline-color", "outline-offset"];
 const STROKE = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"];
 const INHERITED = new Set(["color", "-webkit-text-fill-color", "color-scheme", "font-size", ...STROKE]);
@@ -123,6 +124,7 @@ const calculated = (text: string): string => {
 function partOf(name: string, prop: string, text: string): string {
   if (prop === name || prop === "-webkit-background-clip" || WIDE_WORD.test(text)) return text;
   if (prop === "border") return "none";
+  if (name === "background-blend-mode") return "normal";
   if (prop.startsWith("border-image")) return text;
   if (prop.startsWith("background-position")) return "?";
   const layers = prop === "background" ? listed(text) : [text];
@@ -400,7 +402,10 @@ export function fadedAtTimes<TContext>(
       if (clip && /\btext\b/i.test(clip.text)) mine(clip);
       else {
         const under = out;
-        out = onto(base, out);
+        /** What it lays down itself: its images blend with each other and with its colour, and not with what is behind it. */
+        let own: Paint = base;
+        const modes = has("background-blend-mode") ? won(key, e, "background-blend-mode") : null;
+        const modeOf = modes && !WIDE_WORD.test(modes.text) ? listed(modes.text) : [];
         if (image && !WIDE_WORD.test(image.text)) {
           const list = listed(image.text);
           const [sizes, repeats, places] = ["background-size", "background-repeat", "background-position"].map((prop) => { const w = has(prop) ? won(key, e, prop) : null; return { w, list: w && !WIDE_WORD.test(w.text) ? listed(w.text) : [] }; }) as { w: Won | null; list: string[] }[];
@@ -416,7 +421,7 @@ export function fadedAtTimes<TContext>(
                 const before = stops;
                 const c = GRADIENT.test(text) ? gradient(text, now.dark, now.colour.c) : null;
                 stops = before;
-                if (!c || c.a === 1) out = under;
+                if (!c || c.a === 1) own = undefined;
               }
               continue;
             }
@@ -430,9 +435,16 @@ export function fadedAtTimes<TContext>(
             }
             const c = GRADIENT.test(text) ? gradient(text, now.dark, now.colour.c) : null;
             if (c === null) mine(image, !GRADIENT.test(text));
-            out = onto(c && c.a === 0 ? undefined : c, out);
+            const mode = modeOf.length ? modeOf[i % modeOf.length]!.toLowerCase() : "normal";
+            let top = c;
+            if (mode !== "normal" && own !== undefined && (!c || c.a > 0)) {
+              mine(modes);
+              top = c && own && solid(own) ? blend(mode, own!, c) : null;
+            }
+            own = onto(top && top.a === 0 ? undefined : top, own);
           }
         }
+        out = onto(own, under);
       }
       const shadows = has("box-shadow") ? won(key, e, "box-shadow") : null;
       if (shadows && /inset/i.test(shadows.text)) {
