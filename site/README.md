@@ -61,6 +61,8 @@ One entry is one website, never a page of it. Our own sites need no check. `ours
 pnpm directory ours games.example "Example Games" "Games made with AI, each on a page its maker’s agent designed."
 ```
 
+The browser that takes the pictures can’t draw 3D. Give such a site a picture yourself, and it stays: `pnpm directory picture games.example front.jpg`.
+
 `refuse` also takes a listed site out. Add `--local` for the database of `pnpm dev`. To run that look on your own computer, open `/cdn-cgi/local/scheduled`.
 
 ## Putting it live

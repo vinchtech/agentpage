@@ -81,6 +81,12 @@ describe("looking again", () => {
     for (let i = 0; i < 5; i++) await nextDay();
     expect(await names()).toEqual(["Shops"]);
   });
+  test("a picture of our own is never taken again", async () => {
+    await env.DB.prepare("UPDATE sites SET picture_tried_at = '9999-12-31T00:00:00.000Z'").run();
+    now += 31 * DAY;
+    await refresh(tools());
+    expect(taken).toHaveLength(1);
+  });
   test("a picture is taken again after a month, and a failed one a day later", async () => {
     await nextDay();
     expect(taken).toHaveLength(1);

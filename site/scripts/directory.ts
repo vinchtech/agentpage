@@ -4,10 +4,13 @@
 //   pnpm directory approve <site> <about>   it shows, with one line about it, and gets its picture within minutes
 //   pnpm directory refuse <site>       it stays out, also when it is added again
 //   pnpm directory ours <site> <name> <about>   a site of our own, with one line about it
+//   pnpm directory picture <site> <file.jpg>    a picture of our own, 1200 by 750, that is never taken again
 //
 // Add --local to use the database of `pnpm dev`.
 
 import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { pictureOf } from "../src/directory.ts";
 
 const args = process.argv.slice(2);
 const local = args.includes("--local");
@@ -38,8 +41,16 @@ if (action === "approve" || action === "refuse") {
   if (!/^[a-z0-9.-]+$/.test(host) || !name?.trim() || !about?.trim()) throw new Error('Use: pnpm directory ours games.example "Example Games" "One line about it."');
   run("INSERT INTO sites (host, name, about, status, added_at, ours) VALUES (?, ?, ?, 'listed', ?, 1) ON CONFLICT (host) DO UPDATE SET name = excluded.name, about = excluded.about, status = 'listed', ours = 1", [host, name.trim(), about.trim(), new Date().toISOString()]);
   console.log(`${host}: listed as one of ours.`);
+} else if (action === "picture") {
+  // For a front page in 3D, which Cloudflare's browser can't draw.
+  const file = args.filter((a) => a !== "--local")[2];
+  if (!file || !run("SELECT 1 FROM sites WHERE host = ? AND status = 'listed'", [host]).length) throw new Error("Use: pnpm directory picture <a listed site> <file.jpg>");
+  cf("r2", "objects", "put", pictureOf(host), "--bucket-name", "madebyagent-pictures", "--file", resolve(file), "--content-type", "image/jpeg", ...(local ? ["--local"] : []));
+  // A last try far in the future keeps refresh() away from it.
+  run("UPDATE sites SET picture_at = ?, picture_tried_at = '9999-12-31T00:00:00.000Z' WHERE host = ?", [new Date().toISOString(), host]);
+  console.log(`${host}: has your picture.`);
 } else if (action === "list") {
   const rows = run("SELECT status, host, name, added_at FROM sites ORDER BY status = 'waiting' DESC, added_at DESC LIMIT 200");
   if (!rows.length) console.log("No sites yet.");
   for (const [status, site, name, at] of rows) console.log(`${String(status).padEnd(8)} ${site}  “${name}”, added ${String(at).slice(0, 10)}  https://madebyagent.page/check/${site}`);
-} else throw new Error(`Unknown: ${action}. Use approve, refuse or ours.`);
+} else throw new Error(`Unknown: ${action}. Use approve, refuse, ours or picture.`);
