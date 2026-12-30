@@ -564,7 +564,8 @@ export function fadedAtTimes<TContext>(
           if (!p.some((t) => /^inset$/i.test(t))) continue;
           const [x = 0, y = 0, blur = 0, spread = 0] = p.filter((t) => /^(?:[-+.\d]|(?:calc|min|max|clamp)\()/i.test(t)).map((t) => measure(t, { font: now.font, width: 1280, height: 800, whole: null }) ?? 0);
           // How much of it lies in the middle of the box, between the shadows of its edges. Further out there is more.
-          const box = boxOf(e, now.font);
+          // On a first line it is drawn around the letters of that line only.
+          const box = key === `${e} ` || !/ first-/.test(key) ? boxOf(e, now.font) : { ...boxOf(e, now.font), up: 0, left: 0, high: 1.2 * now.font, wide: boxOf(e, now.font).text };
           const half = Math.min(box.high, box.wide) / 2;
           const past = (d: number) => (blur > 0 ? normal(d / (blur / 2)) : d >= 0 ? 1 : 0);
           const share = Math.max(1 - (past(half - spread) - past(spread - half)), past(spread + Math.abs(y) - box.high + box.up), past(spread + Math.abs(x) - box.wide + box.left));
