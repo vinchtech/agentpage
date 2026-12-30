@@ -10,7 +10,8 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 - **A page can keep `!important`.** Set `css: { allowImportant: true }` with `isolation: "shadow-dom"`, and rules such as `.art-phone { display: none !important }` come out as they were written. The checks on hidden and covered parts, on faded parts, on hidden text and on contrast weigh it as browsers do: above styles in the HTML, above animations, and with layers the other way around. It is taken out with the new warning `css-important-not-here` where it could undo what your site does: in `:host` rules, `@keyframes` and layers named `ap-…`, with `revert-layer`, and on animations, transitions and `scroll-behavior`. The guide says all this to the agent.
 - **The colours of a protected part are followed on every screen and in every state that the CSS asks about,** with and without that option. In light and in dark, through variables and layers, on its first line, while and after an animation runs, and for visitors who followed a link before. Text that gets the colour of its background in one of those is refused.
-- **A warning for what only a browser can tell.** `protected-slot-unsure` names the rule that makes it unknown whether visitors see a protected part, such as a background that is not known or a page that may not be high enough. `protected-slot-hover` says that a part gets unreadable colours while a visitor points at it. Neither refuses the page.
+- **A warning for what only a browser can tell.** `protected-slot-unsure` names the rule that makes it unknown whether visitors see a protected part, such as a background that is not known or a page that may not be high enough. `protected-slot-hover` says that a part gets unreadable colours, or moves away, while a visitor points at it. Neither refuses the page.
+- **A warning when layers change places.** `css-layer-order-varies` says that two layers do not come in the same order for every visitor, on a page where that touches no protected part.
 - **`links.resolve` sees the link's other attributes.** Its third argument has them, checked and as they will be on the page: `resolve: (href, ctx, { attrs }) => …`. So a label such as `data-b-message` on a link can go into the attributes that your rule writes, without counting links. For an address in a behaviour, `behaviour` names the attribute it is in.
 - **A behaviour of your own says how long its labels may be.** With `maxLabel: 300`, a label in its `labelAttrs` of up to 300 characters stays whole, and a longer one is refused with `label-too-long`. The guide names the longest text per label.
 - **`validateSrc` knows what a file is for.** Its third argument says `use`: `img`, `source`, `player`, `poster`, `css`, `behaviour` (with the name of the attribute), `scene` or `head`. So one rule can answer with 1600 pixels for the source of a picture and with 960 for a poster.
@@ -29,8 +30,14 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
   - lines around letters, backgrounds with several layers, inner shadows and outlines that lie over the words count for what is seen;
   - the first line and the first letter of a part are looked at apart;
   - an animation counts for how it ends, and for all of it when it is long or goes on;
-  - a part that is pushed off its own line, or that falls past the end of a page without height, is gone;
+  - an animation is read as browsers read it: its percentages, its number of rounds, and which of several animations wins;
+  - values that a browser drops, such as a colour or a length that is not written well, no longer count;
+  - how backgrounds blend, filters inside each other, and backgrounds that are drawn only in part or run out of their box count for what is seen;
+  - layers that CSS draws right behind the words of a part count as its background, and those over it count in every colour;
+  - a part that is pushed off its own line or off a line wider than the page, or that falls past the end of a page without height, is gone;
   - hiding, covering or switching off a part while a visitor points at it, presses it or gets to it with the keyboard is refused.
+- **The address in a `<source>` follows the rule for what it is in.** In a `<video>` that is `media.video`, in an `<audio>` it is `media.audio`, and in a `<picture>` it is `media.images`. It was always the rule for images.
+- **A button whose hover fill slides in is fine.** A layer that a page draws in a part with `::before` or `::after` may be hidden or shrunk until a visitor points at it. That was refused.
 - **`!important` is taken out however it is written.** Some ways of writing it stayed in the page's CSS without the checks seeing them.
 - **A declaration with another word after the `!` is refused** with `css-invalid-value`. Browsers drop such a declaration, while the check counted it.
 - **`!important` in layers of your own `baseCss`** counts in the order that browsers use, so the first layer wins.
@@ -44,12 +51,13 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 - Pages that passed before can now be refused with `protected-slot-hidden`, `protected-slot-covered` or `protected-slot-disabled`, for the reasons under "Fixed". A page on which very many conditions decide how a part looks can get `protected-slot-conditions`.
 - A page with a protected part whose layers get another order for some visitors is refused with `css-layer-order`. Name all layers in one line at the top, outside `@media` and `@supports`.
+- Does your rule for images let videos or sound through for a `<source>`? Move that to `media.video.validateSrc` and `media.audio.validateSrc`.
 - A selector with 100 or more ids, classes or names of elements is refused with `selector-too-complex`. What stands in `:is()` counts too.
 - Does your site put code of its own in the place of a built-in behaviour, with `registerBehaviour()`? Name it in `customBehaviours`, with its `options`. Otherwise its options are checked, and explained in the guide, as those of the built-in one.
 - Does your own script start every `<video>`? Set `attributes: "silent-loop"`, or your pages get the warning `video-no-controls`.
 - Does your `validateSrc` return a `srcset`? It now also gets on `<source>`. Return it only for `use: "img"` when you don't want that.
 - `links.resolve` is now called after the other attributes of the same link are checked. Links are still asked about once each, in their order.
-- Do you have translations of your own? Add `css-layer-order`, `protected-slot-unsure`, `protected-slot-hover`, `css-important-not-here`, `label-cut`, `label-too-long`, `video-no-controls`, `behaviour-option-unknown`, `behaviour-option-nearest`, `behaviour-no-options` and `behaviour-option-typed`.
+- Do you have translations of your own? Add `css-layer-order`, `css-layer-order-varies`, `protected-slot-unsure`, `protected-slot-hover`, `css-important-not-here`, `label-cut`, `label-too-long`, `video-no-controls`, `behaviour-option-unknown`, `behaviour-option-nearest`, `behaviour-no-options` and `behaviour-option-typed`.
 
 ## 0.15.1, 29 December 2026
 

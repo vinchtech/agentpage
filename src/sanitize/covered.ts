@@ -730,7 +730,8 @@ function covering(
     return seen === undefined || seen === "visible";
   });
   const solid = (e: number): boolean =>
-    MEDIA.has(boxes[e]!.tag) || (lookAt(e).solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && read.text("solid", reading(text), isSolid, 40); }) || plays(e, animated.painting));
+    // One that takes over the background of what it is in.
+    (boxes[e]!.parent > 0 && /^inherit$/i.test(get(e, "background-color") ?? get(e, "background") ?? "") && solid(boxes[e]!.parent)) || MEDIA.has(boxes[e]!.tag) || (lookAt(e).solid ??= ["background", "background-color", "background-image"].some((p) => { const text = get(e, p); return !!text && read.text("solid", reading(text), isSolid, 40); }) || plays(e, animated.painting));
   /** Whether the words under it cannot be read any more, by its colour or its backdrop-filter. */
   const hides = (e: number, under: number): boolean => {
     if (solid(e)) return true;
@@ -770,7 +771,8 @@ function covering(
     return (look.fills ??= takesAll(e));
   });
   const takesAll = (e: number): boolean =>
-    BOXES.every((box) => ([["width", "left", "right"], ["height", "top", "bottom"]] as const).every(([size, start, end]) => {
+    // What the site draws is no higher or wider than it has to be, so there a large size is all of it.
+    (boxes[holder(e)]!.part ? BOXES.slice(0, 1) : BOXES).every((box) => ([["width", "left", "right"], ["height", "top", "bottom"]] as const).every(([size, start, end]) => {
       const whole = box[size];
       const px = (prop: string): number | null => { const text = get(e, prop); return text === undefined ? null : read.measure(reading(text), { font: 16, width: box.width, height: 800, whole }); };
       const [from, to] = [px(start), px(end)];

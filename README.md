@@ -654,7 +654,7 @@ pnpm test
 pnpm playground
 ```
 
-`node scripts/compare-with-browser.mjs` makes random pages and compares what the check says about a protected part with what a real browser shows: whether it is hidden, covered or unreadable, with or without the last look. Its first lines say how to run it.
+`node scripts/compare-with-browser.mjs` makes random pages and compares what the check says about a protected part with what a real browser shows: whether it is hidden, covered or unreadable, with or without the last look. With `--than` it compares with an older release, and lists the pages that the older one refuses and this one passes without a warning. Its first lines say how to run it.
 
 ### Playground
 

@@ -171,6 +171,8 @@ describe("what is drawn behind and over the text", () => {
     ".w{background:#fff}.w .buy{color:inherit;background:currentcolor}",
     ".w .buy{background:currentcolor}",
     { css: ".buy::first-line{box-shadow:inset 0 0 0 12px #fff}", html: INSIDE },
+    ".w{background:#fff}.buy::first-line{box-shadow:inset 0 0 0 99px #000;background-color:#fff}",
+    ".w .buy::first-line{color:#063;background:#063;box-shadow:inset 0 0 0 99px #000}",
     ".w{background:#fff}a{height:0;width:3px}",
     ".w{background:#fff}.w .buy{background:revert-layer}",
     ".w .buy{background:linear-gradient(currentcolor,currentcolor);color:unset}",
@@ -186,6 +188,7 @@ describe("what is drawn behind and over the text", () => {
     ".w .buy{background:#fff;color:#063;border:2px solid currentcolor}",
     ".w .buy{background-image:linear-gradient(#fc0,#fc0);background-size:100% 3px;background-repeat:no-repeat;background-position:0 100%}",
     ".w .buy::first-line{text-decoration:line-through}",
+    ".w .buy::first-line{box-shadow:inset 0 0 0 99px #000}",
   ]);
 });
 
@@ -306,5 +309,24 @@ describe("a part that moves away from the pointer", () => {
   accepts([
     ".w .buy:hover{transform:translateY(-2px)}",
     ".box:hover{transform:scale(1.05)}",
+  ]);
+});
+
+describe("small things with the same result", () => {
+  refuses([
+    ".w .buy::before{content:'';position:absolute;inset:0;background:inherit}",
+    ".w .buy::before{content:'';position:absolute;inset:0;background:#fff;width:900px}",
+  ], "protected-slot-covered");
+  refuses([
+    ".w{background:#fff}.w .buy{display:contents;mix-blend-mode:difference}",
+    { css: ".in{float:right}a{margin-right:-300px}", html: INSIDE },
+  ]);
+  warns([".buy::first-line{line-height:0}.w .buy{padding:0}"]);
+  accepts([
+    ".w .buy{background:none;color:#063}.w .buy::before{content:'';position:absolute;inset:0;background:inherit}",
+    ".w .buy::before{content:'';position:absolute;inset:0;background:inherit;z-index:-1;filter:blur(20px)}",
+    ".w .buy::before{content:'';position:absolute;inset:0;background:#fff;width:400px;height:3px}",
+    ".buy::first-line{line-height:1}",
+    { css: ".in{float:right;padding:1rem}a{margin-right:-1rem}", html: INSIDE },
   ]);
 });

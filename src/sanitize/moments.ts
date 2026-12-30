@@ -120,7 +120,7 @@ type Piece = "" | "first-line" | "first-letter";
  * drawn round. Firefox leaves out the colour under a gradient that is repeated in no size at all.
  * Text can also stand outside the background of its own part, wholly or for the most.
  */
-type Kind = Piece | "first-line in Chromium" | "in Firefox" | "past its background" | "on its layers";
+type Kind = Piece | "first-line in Chromium" | "first-line in Firefox" | "in Firefox" | "past its background" | "on its layers";
 /** A declaration that won, with its variables filled in. Null when nothing sets the property. */
 interface Won {
   text: string;
@@ -384,7 +384,7 @@ export function fadedAtTimes<TContext>(
       const other = won(key, e, prop, "new");
       return { ...c, a: other && !WIDE_WORD.test(other.text) ? (colourOf(other.text, dark, current)?.a ?? none) : none };
     };
-    const piece: Piece = kind === "first-line in Chromium" ? "first-line" : kind === "in Firefox" || kind === "past its background" || kind === "on its layers" ? "" : kind;
+    const piece: Piece = kind === "first-line in Chromium" || kind === "first-line in Firefox" ? "first-line" : kind === "in Firefox" || kind === "past its background" || kind === "on its layers" ? "" : kind;
     const looks: Look[] = [];
     const inks = new Map<number, Ink | null>();
     const colourIn = new Map<number, Colour | null>();
@@ -446,11 +446,16 @@ export function fadedAtTimes<TContext>(
     interface Box { line: number; up: number; left: number; high: number; wide: number; text: number }
     const boxes = new Map<number, Box>();
     /** About how large its box is, with its text on one line. */
+    /** How high its lines are. In a short text the first line is all there is. */
+    const leading = (e: number): Won | null => {
+      const first = (elements[e]!.textLength ?? 0) <= 30 && lists.get(`${e} first-line`)?.has("line-height") ? won(`${e} first-line`, e, "line-height") : null;
+      return first && !WIDE_WORD.test(first.text) ? first : handed(e, "line-height");
+    };
     const boxOf = (e: number, font: number): Box => {
       let out = boxes.get(e);
       if (!out) {
         const [pt, pr, pb, pl] = PADDING.map((prop) => Math.max(0, sizeIn(e, prop, font, 1000) ?? 0)) as [number, number, number, number];
-        const of = handed(e, "line-height");
+        const of = leading(e);
         const line = !of || /^normal$/i.test(of.text) ? 1.2 * font : (measure(of.text, { font, width: 1280, height: 800, whole: font }) ?? 1.2 * font) * (/^[-+.\d]+$/.test(of.text) ? font : 1);
         const within = (axis: string, own: number) => Math.max(Math.min(sizeIn(e, axis, font) ?? own, sizeIn(e, `max-${axis}`, font) ?? 1e9), sizeIn(e, `min-${axis}`, font) ?? 0);
         const text = Math.max(1, elements[e]!.textLength ?? 8) * font * 0.5;
@@ -471,7 +476,7 @@ export function fadedAtTimes<TContext>(
       const off = dent ? (measure(dent.text, { font, width: 1280, height: 800, whole: 300 }) ?? 0) : 0;
       if (off < 0 && -off > box.left + box.text / 2) return dent;
       if (off > 0 && (sizeIn(e, "width", font) ?? sizeIn(e, "max-width", font) ?? 1e9) + box.left < off) return dent;
-      if (box.high < 0.6 * font) return by("height", "max-height") ?? handed(e, "line-height");
+      if (box.high < 0.6 * font) return by("height", "max-height") ?? leading(e);
       if (box.wide < font) return by("width", "max-width");
       const low = by("height", "max-height");
       const narrow = by("width", "max-width");
@@ -561,7 +566,8 @@ export function fadedAtTimes<TContext>(
         }
         out = onto(own, under);
       }
-      const shadows = has("box-shadow") ? won(key, e, "box-shadow") : null;
+      // Firefox draws no shadow on a first line.
+      const shadows = has("box-shadow") && !(kind === "first-line in Firefox" && key.endsWith(" first-line")) ? won(key, e, "box-shadow") : null;
       if (shadows && /inset/i.test(shadows.text)) {
         for (const one of listed(shadows.text).reverse()) {
           work.spend(toRead(one));
@@ -645,7 +651,8 @@ export function fadedAtTimes<TContext>(
       const set = state.fill || by || state.colour.browser;
       inks.set(e, set ? { prop: state.fill ? "-webkit-text-fill-color" : "color", value, line: by?.by.line ?? 0 } : state.dark ? { prop: "color", browser: null } : null);
       const mine: Look = new Map();
-      if (effects) {
+      // Without a box of its own nothing that works on a box does anything.
+      if (effects && !(alone && /^contents$/i.test(alone.text) && e !== 0)) {
         for (const prop of READS) {
           if (PARTS[prop] || prop.startsWith("background") || prop === "color" || prop === "-webkit-text-fill-color") continue;
           const w = won(key, e, prop);
@@ -920,6 +927,7 @@ export function fadedAtTimes<TContext>(
     const variants: Kind[] = [""];
     if (path.some((e) => ours.has(`${e} first-line`))) variants.push("first-line");
     if (path.some((e) => ["-webkit-text-fill-color", ...STROKE].some((prop) => ours.get(`${e} first-line`)?.has(prop)))) variants.push("first-line in Chromium");
+    if (path.some((e) => ours.get(`${e} first-line`)?.has("box-shadow"))) variants.push("first-line in Firefox");
     if (path.some((e) => ours.get(`${e} `)?.get("background-size")?.some((d) => !d.site && (d.prop === "background-size" || /\/|var\(/i.test(d.value.text ?? ""))))) variants.push("in Firefox");
     if (ours.has(`${first} first-letter`)) variants.push("first-letter");
     let wrong: Seen["wrong"];

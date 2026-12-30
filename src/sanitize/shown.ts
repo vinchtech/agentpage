@@ -695,6 +695,14 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const { previous, parent } = elements[e]!;
     return previous < 0 && !nexts.has(e) && !(parent >= 0 && (elements[parent]!.text || elements[parent]!.filled));
   };
+  /** Whether nothing else is in the boxes around it, up to the one that floats. */
+  const bare = (e: number): boolean => {
+    for (let i = e; i >= 0; i = elements[i]!.parent) {
+      if (p.floating(i)) return true;
+      if (!only(i)) return false;
+    }
+    return false;
+  };
   /** Whether this floats with nothing beside it that floats too, so that it stands at the end of the line itself. */
   const alone = (e: number): boolean => {
     if (!sheetsOf(e).some((s) => s.declarations.has("float"))) return false;
@@ -1018,7 +1026,9 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const by = left ? left : right ? [-right[1], -right[0]] : [0, 0];
       x = [from * (autoLeft && ends > 0 ? 0 : 1) + by[0]! + dent + ends, from + by[1]! + dent + (loose ? Math.max(ends, start ?? spare) : 0)];
       // At the right end its margin there pushes it back, and a negative one pushes it on.
-      if (around.ended) x = [Math.min(x[0]!, x[1]! - mr - pr), x[1]! - Math.max(0, mr) - pr - (get("width") === undefined ? 0 : Math.max(0, width - WIDE))];
+      // With nothing else in there, that takes away from how wide the box around it is.
+      const less = around.ended && mr < 0 && bare(e) ? Math.max(0, WIDE - Math.max(0, Math.max(WIDE, lengthOf(e) ?? 1e9) + mr)) : 0;
+      if (around.ended) x = [Math.min(x[0]!, x[1]! - mr - pr) + less, x[1]! - Math.max(0, mr) - pr - (get("width") === undefined ? 0 : Math.max(0, width - WIDE))];
       if (atEnd) {
         // A container that asks for its own width is as narrow as can be when that depends on what is in it.
         const empty = get("width") === undefined && /inline-size|^size/.test(word("container-type"));
