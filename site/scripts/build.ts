@@ -325,7 +325,7 @@ ${listOf("Build")}
 
 ${listOf("Community")}
 `);
-write("/robots.txt", `User-agent: *\nDisallow: /check/\nDisallow: /search\n\nSitemap: ${SITE}/sitemap.xml\n`);
+write("/robots.txt", `User-agent: *\nDisallow: /check/\nDisallow: /search\n\nSitemap: ${SITE}/sitemap.xml\nSitemap: ${SITE}/blog/sitemap.xml\n`);
 write("/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...paths, "/directory", "/check"].map((p) => `<url><loc>${SITE}${p}</loc></url>`).join("\n")}\n</urlset>\n`);
 
 // ---------- Files
