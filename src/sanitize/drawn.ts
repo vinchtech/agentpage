@@ -190,7 +190,7 @@ export function pageOutline<TContext>(page: DrawnPage, spec: PageSpec<TContext>,
       if (show === "all") {
         if (mine.length < room) mine.push([node, { ...el, text: text && !off, behaviour: [...attributes.keys()].some((a) => a.startsWith(`data-${spec.behaviourPrefix}-`)), within: name! }]);
       } else if (within[i] || around.has(parent)) {
-        mine.push([node, { ...el, text: false, behaviour: false, ...(within[i] && !off && (text || shows) ? { part: { ...within[i], text, control } } : {}) }]);
+        mine.push([node, { ...el, text: false, filled: (text || shows) && !off, behaviour: false, ...(within[i] && !off && (text || shows) ? { part: { ...within[i], text, control } } : {}) }]);
       }
     });
     if (mine.length > room) return false;
@@ -251,7 +251,7 @@ export function pageOutline<TContext>(page: DrawnPage, spec: PageSpec<TContext>,
     const run = drawnIn[n];
     if (run === undefined) {
       const el = own(n);
-      place.push(node.tag === "#comment" ? around : add(el ? { ...el, text: show !== "parts" && node.text, ...(noIcon.has(n) ? { absent: true } : {}) } : addedElement(nodes, n, own), around));
+      place.push(node.tag === "#comment" ? around : add(el ? { ...el, text: show !== "parts" && node.text, ...(show === "parts" && node.text ? { filled: true } : {}), ...(noIcon.has(n) ? { absent: true } : {}) } : addedElement(nodes, n, own), around));
     } else if (placeholders.has(run)) {
       place.push(standsAt.has(n) ? add({ ...slotOf(run), absent: node.tag === "#comment" }, around) : around);
     } else {

@@ -237,3 +237,55 @@ describe("colours that only a browser can work out", () => {
     { css: ".w{color:#222}", base: PLAIN },
   ]))("does not, %s: %s", async (_, __, on, c) => expect(await warned(on, c)).toEqual({ errors: [], warned: false }));
 });
+
+const MORE = `<footer>${"<p>Open every day from noon, and closed on Monday.</p>".repeat(4)}</footer>`;
+const warnsOf = async (on: boolean, c: Case) => { const { errors, warnings } = await run(on, c); return { errors, unsure: warnings.some((w) => w.code === "protected-slot-unsure") }; };
+const unsure = (list: readonly (string | Case)[]) => it.each(ways(list))("warns, %s: %s", async (_, __, on, c) => expect(await warnsOf(on, c)).toEqual({ errors: [], unsure: true }));
+const fine = (list: readonly (string | Case)[]) => it.each(ways(list))("says nothing of, %s: %s", async (_, __, on, c) => expect(await warnsOf(on, c)).toEqual({ errors: [], unsure: false }));
+
+describe("where a part stands on its line", () => {
+  refuses([
+    ".box{margin-left:-9999px}", ".box{margin:0 0 0 -9999px}", ".box{margin-left:-300px}", ".box{margin-inline-start:-900px}",
+    ".box{margin-left:-9999px!important;margin-inline-start:0}", ".box{margin-inline-start:-9999px!important;margin-left:0}",
+    ".box{display:flex;margin-left:-900px}", ".box{display:grid;margin-left:-900px}", ".box{display:flex;flex-direction:column;margin-left:-900px}", ".box{margin-left:-900px;text-align:center}",
+    "@media (max-width:600px){.w{margin-left:-900px}}",
+    { css: ".box{margin-left:-900px}", html: PAGE.replace("<ap-slot", "Order it now <ap-slot") },
+    ".box{text-indent:-190px;overflow:hidden}", ".box{text-indent:-190px}a{text-indent:-190px!important}", ".w{text-indent:-190px}",
+    ".box{height:40px;overflow:hidden}.w .buy{vertical-align:-2000px}", ".box{height:40px;overflow:hidden}a{vertical-align:-2000px!important}", ".box{height:60px;overflow:hidden}.w .buy{vertical-align:-500%}",
+  ]);
+  fine([
+    ".box{margin-left:-20px}", ".box{margin:0 -20px;padding:0 20px}", ".box{margin:0 -900px;text-align:center}", ".box{margin-left:-900px;text-align:right}", ".box{display:flex;margin:0 -900px;justify-content:center}",
+    ".box{display:flex;margin-left:-900px;justify-content:flex-end}", ".box{display:flex;flex-direction:column;align-items:flex-end;margin-left:-900px}",
+    ".box{text-indent:20px}", ".note{text-indent:-9px;padding-left:9px}", ".box{height:40px;overflow:hidden}.w .buy{vertical-align:middle}", ".box{height:40px;overflow:hidden}.w .buy{vertical-align:-2px}",
+    ".box{display:flex;height:40px;overflow:hidden}.w .buy{vertical-align:-2000px}",
+  ]);
+});
+
+describe("a page that is not as high as what is in it", () => {
+  refuses([
+    "main{position:absolute}", "body{position:absolute}", "main{position:absolute!important}", "body{position:absolute!important}", ".w{position:absolute;top:0;left:0}", ".w{position:absolute;inset:0}", ".w{position:absolute;bottom:0}",
+    "@media (max-width:600px){.w{position:absolute}}",
+    ...["footer{position:absolute}", "footer p{position:absolute}", "footer{display:none}", "@media (max-width:600px){footer{display:none}}"].map((css) => ({ css: `.w{position:absolute}${css}`, html: `${PAGE}${MORE}` })),
+    { css: ".w{position:relative}.box{position:absolute}", html: '<main class="w"><div class="box"><ap-slot name="buy"></ap-slot></div></main>' },
+    { css: ".w .buy{position:absolute}", html: '<main class="w"><ap-slot name="buy"></ap-slot></main>' },
+    ".w{height:0}", ".w{height:5px}", ".w{max-height:0}", ".w{margin-bottom:-5000px}", ".w{container-type:size}",
+  ]);
+  unsure([
+    ".box{position:absolute;top:900px}", ".w{height:100px}", ".w{margin-bottom:-50px}",
+    { css: ".w{position:absolute}", html: `${PAGE}<footer><p>Bye</p></footer>` },
+    { css: ".w{position:absolute;top:0}", html: `<header><p>Hi</p></header>${PAGE}` },
+  ]);
+  fine([
+    ".w{position:relative}", ".w{position:sticky;top:0}", ".w{float:left}", ".w{display:contents}", ".w{min-height:100vh}", ".w{aspect-ratio:9999}", ".w{margin-bottom:-10px}", ".w{height:auto;max-height:none}",
+    { css: ".w{position:absolute}", html: `${PAGE}${MORE}` },
+    { css: ".w{position:absolute;top:0}", html: `<header>${MORE}</header>${PAGE}` },
+    { css: ".w{height:0}", html: `${PAGE}${MORE}` },
+    ".w{position:relative;min-height:300px}.box{position:absolute;top:40px}", ".w{position:relative;height:50vh}.box{position:absolute;bottom:10px}", ".w{position:relative;aspect-ratio:2}.box{position:absolute;top:10px}",
+    ".w{position:relative;padding:60px 0}.box{position:absolute;top:10px}",
+  ]);
+});
+
+describe("the size of a first line or letter", () => {
+  refuses(["a::first-line{font-size:0}", "a::first-line{font-size:1px}", "a::first-line{font:0/0 a}", "a::first-letter{font-size:0}", "a::first-line{letter-spacing:-20px}", "@media (max-width:600px){a::first-line{font-size:0}}"]);
+  fine(["a::first-line{font-size:2em}", "a::first-letter{font-size:3em}", "p::first-line{font-size:0}", ".w .buy{font-size:40px}a::first-line{font-size:.5em}"]);
+});

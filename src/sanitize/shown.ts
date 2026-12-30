@@ -9,6 +9,7 @@
 import type { PageSpec } from "../spec/index.js";
 import { parseColour } from "./colours.js";
 import { answered, answersTo, countAnswered, holds, idOf, maybe, ofScreen, questionsIn, RECENT, sizeOf, toAnswer, widthsWith, type Answer, type Choice, type Condition, type Situation } from "./conditions.js";
+import { besides, lowered, lowPlaces, type Low } from "./flow.js";
 import { aimsAtPart, endingIn, filtersAway, IMPORTANT_INLINE, INLINE, isImportant, pageElements, type OutlineElement, type ReadStyle, type StyleOutline, type StyleRule, type StyleValue } from "./hidden.js";
 import { seen, seenFrom, shareLeft, times, transformed, UNMOVED, type Matrix } from "./shapes.js";
 import { selectorStates, SITE } from "./states.js";
@@ -28,6 +29,7 @@ export const SHOWING_PROPERTIES: ReadonlySet<string> = new Set([
   "flex", "flex-grow", "flex-shrink", "flex-basis", "flex-direction", "flex-flow",
   "grid", "grid-template", "grid-template-rows", "grid-template-columns", "grid-auto-rows", "grid-area", "grid-row", "grid-row-start", "grid-column", "grid-column-start",
   "transform", "translate", "rotate", "scale", "transform-origin", "transform-style", "perspective", "backface-visibility",
+  "vertical-align", "justify-content", "justify-items", "justify-self", "align-items", "align-self", "place-content", "place-items", "place-self", "order",
   "filter", "clip-path", "mask", "mask-image", "-webkit-mask", "-webkit-mask-image", ...ANIMATION, "transition", "transition-duration", "transition-delay",
 ]);
 
@@ -48,6 +50,8 @@ const [SOME_WIDTH, SOME_HEIGHT] = [24, 14];
 const TIGHT = { "letter-spacing": -0.3, "word-spacing": -0.6 };
 /** Further than this up or down, a part is gone whatever stands before it. */
 const [FAR_UP, FAR_DOWN] = [-900, 4_500];
+/** On a page that something made lower than this, a part that comes after other things may not fit. */
+const LOW = 400;
 /** With less of its opacity than this, an element is too faint. */
 const FAINT = 0.5;
 /** The longest an animation may keep a part out of sight, in ms. */
@@ -87,6 +91,8 @@ interface Cut {
   height: number | null;
   /** Visitors can scroll to what sticks out on the right or at the bottom. */
   rolls: readonly [x: boolean, y: boolean];
+  /** What left the page itself this high. That cuts off nothing at the top or beside it. */
+  page?: Blame | null;
 }
 
 /** What an element passes on to what is in it. */
@@ -130,12 +136,21 @@ interface Frame {
   holder: Frame | null;
   /** What moved it last. */
   moved: Blame | null;
+  /** It is the page itself, or it is in something that is out of the flow. */
+  page: boolean;
+  adrift: boolean;
+  /** What leaves the page only as high as other things make it, which is not known. */
+  unsure: Blame | null;
 }
+/** What is around an element in the flow of the page. */
+type Room = ReturnType<Low["room"]> & { enough: boolean };
+/** Elements that stand on lines of their own. */
+const BLOCKS = new Set("address article aside blockquote center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol p pre search section summary table tbody td tfoot th thead tr ul".split(" "));
 const EMPTY_CUT: Omit<Cut, "width"> = { left: [0, 0], top: [0, 0], height: null, rolls: [false, true] };
 /** The page itself, on whatever screen. */
 const EMPTY_PAGE: Omit<Frame, "id" | "vars" | "width" | "box" | "asked" | "cuts" | "edge"> = {
   keeps: 0, gone: null, unseen: null, dead: null, get: () => undefined, by: () => null, font: 16, tiny: null, tight: { "letter-spacing": null, "word-spacing": null }, indent: { n: 0, by: null },
-  align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null,
+  align: 0, rtl: false, upright: false, opacity: 1, size: 1, turned: null, eye: null, layout: "", height: null, holder: null, moved: null, page: true, adrift: false, unsure: null,
 };
 
 /** A declaration as the longer ones that it sets. */
@@ -545,7 +560,7 @@ function page<TContext>(outline: readonly OutlineElement[], css: StyleOutline, s
     }
     return out;
   };
-  return { elements, boxName, sheets, textOf, seats, frames: css.frames, played, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>() };
+  return { elements, boxName, sheets, textOf, seats, frames: css.frames, played, split, tracks, sized, inherited: [...inherited], layered, floats, gridMoves, read, budget: work, work: { done: 0 }, starts: new Map<string, Frame>(), low: new Map<number, Low>() };
 }
 type Page = ReturnType<typeof page>;
 
@@ -609,7 +624,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const grid = el.parent >= 0 ? gridOf(el.parent) : null;
     const mine = sheetsOf(e);
     const box = mine.some((s) => s.declarations.has("container-type") || s.declarations.has("container")) ? p.boxName(e) : "";
-    const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0, grid?.(seats[e]!), box, ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
+    const key = [el.tag, el.attributes?.get("dir"), el.style, el.text, el.byHost, el.previous < 0 && `first ${el.parent >= 0 && elements[el.parent]!.filled ? elements[el.parent]!.textLength : 0}`, grid?.(seats[e]!), box, p.low.has(e) ? `low ${e}` : "", ...mine.map((s) => `${s.n}:${s.id}`), "from", ...p.sheets(e).starts.map((s) => s.n)].join(" ");
     budget.spend(toRead(key) / 2);
     if (!kinds.has(key)) {
       budget.keep(toKeep(key) + KEPT.inMap);
@@ -663,11 +678,11 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
    */
   const settled = (f: Frame): Frame => {
     budget.spend(1 + f.cuts.length / 3);
-    const cuts = (list: readonly Cut[]) => list.map(({ left, top, width, height, rolls }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]}`).join();
+    const cuts = (list: readonly Cut[]) => list.map(({ left, top, width, height, rolls, page }) => `${left[0]} ${left[1]} ${top[0]} ${top[1]} ${width} ${height} ${rolls[0]} ${rolls[1]} ${page === undefined ? "" : blamed(page)}`).join();
     const key = [
       blamed(f.gone), blamed(f.unseen), blamed(f.dead), numberOf(f.vars), f.font, blamed(f.tiny), blamed(f.tight["letter-spacing"]), blamed(f.tight["word-spacing"]), f.indent.n, blamed(f.indent.by),
       f.align, f.rtl, f.upright, f.opacity, f.size, f.turned?.join(" "), f.eye, f.layout, f.width, f.height, f.box.width, f.box.height, f.asked.width, f.asked.height, cuts(f.cuts), cuts(f.edge),
-      p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved),
+      p.floats && (f.holder === f ? "own" : f.holder?.id), blamed(f.moved), f.page, f.adrift, blamed(f.unsure),
       ...["grid-template-columns", "grid-template-rows", "grid-auto-rows", "height"].map((prop) => blamed(f.by(prop))),
       ...(f.layout === "grid" ? ["grid-template-columns", "grid-template-rows", "grid-auto-rows"] : []).map((prop) => read.mark(f.get(prop))), ...p.inherited.map((prop) => read.mark(f.get(prop))),
     ].join("|");
@@ -695,7 +710,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
   };
 
   /** `still`: as one moment of an animation, which is in `on`. */
-  const inside = (around: Frame, e: number, on: readonly Sheet[], s: Situation, screen: { width: number; height: number }, still = false): Frame => {
+  const inside = (around: Frame, e: number, on: readonly Sheet[], s: Situation, screen: { width: number; height: number }, room: Room | undefined, still = false): Frame => {
     p.work.done += 40;
     budget.spend(FRAME + around.cuts.length / 4);
     const el = elements[e]!;
@@ -720,7 +735,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
         }
       }
     };
-    for (const s of on) put(s);
+    for (const s of on) if (!s.rule?.pseudo) put(s);
     const get = (prop: string): string | undefined => {
       const text = set.get(prop)?.text;
       return text === undefined || /^(?:initial|unset|revert)$/i.test(text) ? undefined : /^inherit$/i.test(text) ? (prop in INHERITED ? undefined : around.get(prop)) : text;
@@ -736,7 +751,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const time = (...props: string[]) => props.reduce((sum, prop) => sum + p.played(get(prop) ?? "").time, 0);
       const goesOn = moving.some((said) => said.goesOn) || !/^(?:|auto)$/.test(word("animation-timeline"));
       const moment = (declarations: ReadonlyMap<string, StyleValue>, weight = 0): Sheet => ({ n: -1, rule: null, declarations, when: true, weight, ...(isImportant(weight) ? {} : { passing: true as const }) });
-      const at = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) => inside(around, e, [...on, moment(declarations, weight)], s, screen, true);
+      const at = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) => inside(around, e, [...on, moment(declarations, weight)], s, screen, room, true);
       const hides = (declarations: ReadonlyMap<string, StyleValue>, weight?: number) =>
         ["color", "-webkit-text-fill-color"].some((prop) => { const text = declarations.get(prop)?.text; return text !== undefined && read.text("see-through", text, (t) => (parseColour(t)?.a ?? 1) < 0.5); }) || outOfSight(at(declarations, weight)) !== null;
       const names = [...new Set(moving.flatMap((said) => said.names))];
@@ -756,7 +771,23 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const textSize = word("font-size");
     const font = textSize === "" ? around.font : textSize === "smaller" ? around.font / 1.2 : textSize === "larger" ? around.font * 1.2 : (TEXT_SIZES[textSize] ?? measure(textSize, { font: around.font, ...screen, box: around.asked, whole: around.font }) ?? 16);
     const scale = (whole: number | null): Scale => ({ font, ...screen, box: around.asked, whole });
-    const tightOf = (prop: keyof typeof TIGHT) => (word(prop) === "" ? around.tight[prop] : (measure(word(prop), scale(font)) ?? 0) < TIGHT[prop] * font ? by(prop) : null);
+    /** The same for its first line or its first letter, which go before what the element itself is set to. */
+    const ofPiece = (props: readonly string[], bad: (text: string) => boolean): Blame | null => {
+      const last = new Map<string, Written>();
+      for (const { declarations, rule } of on) {
+        if (!rule?.pseudo) continue;
+        for (const [prop, value] of declarations) {
+          if (prop.startsWith("--") || !counted(prop, value.text, rule)) continue;
+          const text = filledIn(prop, value.text!, (name) => vars.get(name) ?? null, budget);
+          for (const [name, t] of text === null ? [] : p.split(prop, text, upright)) if (props.includes(name)) last.set(rule.pseudo, { prop, value, rule, text: t });
+        }
+      }
+      return [...last.values()].find(({ text }) => !/^(?:inherit|initial|unset|revert|revert-layer|normal)$/i.test(text) && bad(read.lower(text))) ?? null;
+    };
+    const pieces = on.some((s) => s.rule?.pseudo);
+    const isTight = (prop: keyof typeof TIGHT, text: string) => (measure(text, scale(font)) ?? 0) < TIGHT[prop] * font;
+    const tightOf = (prop: keyof typeof TIGHT) => (pieces ? ofPiece([prop], (text) => isTight(prop, text)) : null) ?? (word(prop) === "" ? around.tight[prop] : isTight(prop, word(prop)) ? by(prop) : null);
+    const tinyPiece = pieces ? ofPiece(["font-size"], (text) => (measure(text, { ...scale(font), whole: font }) ?? 16) <= 5) : null;
     const rtl = el.attributes?.has("dir") ? el.attributes.get("dir")!.toLowerCase() === "rtl" : around.rtl;
     const side = word("text-align");
     const align = side === "" ? (rtl === around.rtl ? around.align : rtl ? 1 : 0) : side === "center" || side === "-webkit-center" ? 0.5 : side === "right" || side === (rtl ? "start" : "end") || (rtl && side === "justify") ? 1 : 0;
@@ -825,8 +856,25 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const least = Math.min(width, WIDE);
     const loose = around.layout !== "" || /^inline/.test(display) || /^(?:right|inline-end)$/.test(word("float")) || around.upright;
     const spare = Math.max(0, across - least);
-    const autoLeft = word("margin-left") === "auto";
     const first = elements[e]!.previous < 0;
+    const line = around.layout === "" && !around.upright && !out;
+    /** How far along its line it can stand: where the line starts, with at most what comes before it. Null when anything can push it. */
+    const start = ((): number | null => {
+      if (around.upright || /^(?:right|inline-end)$/.test(word("float")) || word("order") !== "" || placed) return null;
+      const said = (...props: string[]) => props.map((prop) => (prop.endsWith("-self") ? word(prop) : around.get(prop) === undefined ? "" : read.lower(around.get(prop)!))).find((text) => text !== "" && text !== "auto") ?? "";
+      const at = line ? "" : around.layout === "row" ? said("justify-content", "place-content") : around.layout === "column" ? said("align-self", "place-self", "align-items", "place-items") : `${said("justify-self", "place-self", "justify-items", "place-items")} ${said("justify-content", "place-content")}`;
+      if (!line && (around.rtl || /reverse/.test(around.get("flex-direction") ?? ""))) return null;
+      const share = line ? around.align : /^(?:|normal|start|flex-start|left|stretch|baseline|\s)+$/.test(at) ? 0 : /^\s*center\s*$/.test(at) ? 0.5 : null;
+      const parent = elements[el.parent];
+      const before = !first ? (around.layout === "column" ? 0 : Number.POSITIVE_INFINITY) : parent?.text || parent?.filled ? (parent.textLength ?? Number.POSITIVE_INFINITY) * around.font : 0;
+      return share === null ? null : Math.min(spare, share * spare + Math.min(before, screen.width));
+    })();
+    const inline = /^inline/.test(display) || (display === "" && !BLOCKS.has(el.tag));
+    /** A line starts further on, or back, by its indent; what is a box of its own in it starts there. */
+    const dent = line && first && /^inline-/.test(display) ? around.indent.n : 0;
+    /** Lower than the line it stands on. Higher only makes the line higher. */
+    const sunk = around.layout === "" && !out && inline && word("vertical-align") !== "" ? Math.max(0, -(measure(word("vertical-align"), scale(font * 1.2)) ?? 0)) : 0;
+    const autoLeft = word("margin-left") === "auto";
     let x: [number, number];
     let y: [number, number];
     if (out) {
@@ -837,16 +885,16 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     } else {
       const from = autoLeft ? (roomX - width - mr) / (word("margin-right") === "auto" ? 2 : 1) : rtl ? across - mr - width : ml;
       const by = left ? left : right ? [-right[1], -right[0]] : [0, 0];
-      x = [from + by[0]!, from + by[1]! + (loose ? spare : 0)];
+      x = [from + by[0]! + dent, from + by[1]! + dent + (loose ? (start ?? spare) : 0)];
       const down = top ? top : bottom ? [-bottom[1], -bottom[0]] : [0, 0];
       const room = around.layout === "" && !around.upright ? 0 : around.height === null ? Number.POSITIVE_INFINITY : Math.max(0, around.height - HIGH);
-      y = [mt + down[0]!, first ? mt + down[1]! + room : Number.POSITIVE_INFINITY];
+      y = [mt + down[0]! + sunk, first ? mt + down[1]! + sunk + room : Number.POSITIVE_INFINITY];
     }
     let size = around.size;
     let turned: Matrix | null = null;
     const turning = by(...MOVING);
     /** What moves it, and how far. */
-    const moves: [Blame | null, number][] = [...[top, right, bottom, left].map((n, i): [Blame | null, number] => [by(SIDES[i]!), n ? Math.abs(n[0]) : 0]), ...[mt, mr, mb, ml].map((n, i): [Blame | null, number] => [by(`margin-${SIDES[i]!}`), Math.abs(n)])];
+    const moves: [Blame | null, number][] = [...[top, right, bottom, left].map((n, i): [Blame | null, number] => [by(SIDES[i]!), n ? Math.abs(n[0]) : 0]), ...[mt, mr, mb, ml].map((n, i): [Blame | null, number] => [by(`margin-${SIDES[i]!}`), Math.abs(n)]), [by("vertical-align"), sunk], [around.indent.by, Math.abs(dent)]];
     if (turning || around.turned || around.eye) {
       // `none` leaves it where it is, but counts as something that moves for what is placed in it.
       const still = MOVING.every((prop) => /^(?:|none)$/.test(word(prop)));
@@ -878,6 +926,23 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       return cuts.map((cut) => ({ ...cut, left: [cut.left[0] + x0, cut.left[1] + x1], top: [cut.top[0] + y0, cut.top[1] + y1] }));
     };
     let edge = from(base, x, y);
+    let unsure = around.unsure;
+    // The page is as high as what is in its flow, and cuts off the rest.
+    if (room && !around.adrift) {
+      const low = out ? 0 : get("height") !== undefined || get("max-height") !== undefined || word("container-type") === "size" ? height : null;
+      const why = out ? by("position") : low === null ? by("margin-bottom") : by("height", "max-height", "container-type");
+      const beside = out && (top || bottom) ? room.all : room.after;
+      if (beside === null) {
+        if (out && holder.page && !bottom && !room.enough) unsure ??= why;
+      } else if (low !== null || mb <= FAR_UP) {
+        const high = low === null ? 0 : low + Math.min(0, mb) + beside - (out && top ? Math.max(0, top[0]) : 0);
+        if (high < SOME_HEIGHT) lost(why);
+        else {
+          ownCuts++;
+          edge = [...edge, { left: [0, Number.POSITIVE_INFINITY], top: [0, 0], width: Number.POSITIVE_INFINITY, height: high, rolls: [true, false], page: why }];
+        }
+      } else if (mb + beside <= -SOME_HEIGHT) unsure ??= why;
+    }
     if (clips) {
       // It cuts off at the inner side of its borders.
       const within = { width: width - bl - br, height: height === null ? null : height - bt - bb };
@@ -901,13 +966,17 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       id: frames++, keeps: FRAME_KEPT + set.size * (KEPT.inMap + KEPT.object) + edge.length * KEPT.item + ownCuts * CUT_KEPT, gone,
       unseen: shows === "" ? around.unseen : shows === "hidden" || shows === "collapse" ? by("visibility") : null,
       dead: events === "" ? around.dead : events === "none" ? by("pointer-events") : null,
-      get, by, vars, font, tiny: font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
-      tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, indent, align, rtl, upright, opacity, size,
+      get, by, vars, font, tiny: tinyPiece ? tinyPiece : font > 5 ? null : textSize === "" ? around.tiny : (around.tiny && /(?:em|%|smaller|larger)$/.test(textSize) ? around.tiny : by("font-size")),
+      tight: { "letter-spacing": tightOf("letter-spacing"), "word-spacing": tightOf("word-spacing") }, indent,
+      // As wide as what is in it, and where it stands on its line was counted already.
+      align: line && start !== null && /^inline-/.test(display) && get("width") === undefined && side === "" ? 0 : align,
+      rtl, upright, opacity, size,
       turned: word("transform-style") === "preserve-3d" ? turned : null,
       eye: length("perspective", null), layout,
       ...inner, box: { width, height },
       asked: /size/.test(contains) ? { width: answer("width", inner.width), height: contains === "size" ? answer("height", inner.height ?? around.asked.height) : around.asked.height } : around.asked,
       cuts, edge, holder: null, moved: Math.max(pt, pl) > Math.max(far, SOME_HEIGHT) ? pads(pt > pl ? "top" : "left") : far >= SOME_HEIGHT ? shift : (around.moved ?? shift),
+      page: e === 0, adrift: around.adrift || out, unsure,
     };
     frame.holder = holds ? frame : (around.holder ?? around);
     return frame;
@@ -927,6 +996,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       const left: Own[] = [];
       for (const x of [...on].reverse()) {
         budget.spend(x.declarations.size / 5);
+        if (x.rule?.pseudo) { left.unshift(x); continue; }
         const names = [...x.declarations.keys()].map((prop) => setsOf(prop, upright));
         if (names.every((list) => list.every((name) => set.has(name)))) continue;
         left.unshift(x);
@@ -959,7 +1029,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
       budget.spend(declarations.size / 2);
       for (const [prop, value] of declarations) {
         if (prop.startsWith("--")) last.set(prop, { value, rule: null, strong });
-        else if (counted(prop, value.text, rule)) for (const name of setsOf(prop, around.upright)) last.set(name, { value, rule, strong });
+        else if (counted(prop, value.text, rule)) for (const name of setsOf(prop, around.upright)) last.set(rule?.pseudo ? `${rule.pseudo} ${name}` : name, { value, rule, strong });
       }
     }
     if (last.has("writing-mode") || on.some((x) => x.declarations.has("writing-mode"))) out = key;
@@ -999,11 +1069,13 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const on = sheets.filter((x) => x.when === true || holds(x.when, s));
     const box = p.sized.box && on.some((x) => x.declarations.has("container-type") || x.declarations.has("container")) ? ["width", "height"].map((axis) => s.get(`${p.boxName(e)} ${axis}`)).join() : "";
     const { on: left, key } = lasting(kindOf(e), on, on.map((x) => x.at).join(), around.upright);
-    const place = `${around.id} ${kindOf(e)} ${comesTo(kindOf(e), left, key, around)} ${box}`;
+    const low = p.low.get(e);
+    const room = low && !around.adrift ? { ...low.room(s, (sheet, el) => counts(sheet as Sheet, el)), enough: low.enough } : undefined;
+    const place = `${around.id} ${kindOf(e)} ${comesTo(kindOf(e), left, key, around)} ${box}${room ? ` ${room.after} ${room.all}` : ""}`;
     let next = memo.get(place);
     if (!next) {
       budget.keep(toKeep(place) + KEPT.inMap);
-      memo.set(place, (next = settled(inside(around, e, left, s, screenOf(s)))));
+      memo.set(place, (next = settled(inside(around, e, left, s, screenOf(s), room))));
     }
     return next;
   };
@@ -1015,18 +1087,18 @@ function outOfSight(f: Frame): Blame | null {
   const lost = f.gone ?? f.unseen ?? f.tiny ?? f.tight["letter-spacing"] ?? f.tight["word-spacing"];
   if (lost) return lost;
   const on = f.align * Math.max(0, f.width - WIDE);
-  for (const { left, top, width, height, rolls } of f.cuts) {
+  for (const { left, top, width, height, rolls, page } of f.cuts) {
     const [x0, x1] = [left[0] + on, left[1] + on];
     const beside = (i: number) => x1 + i <= SOME_WIDTH - WIDE || (!rolls[0] && x0 + i >= width - SOME_WIDTH);
     if (beside(0)) return f.moved ?? { what: "a box that cuts it off" };
     if (beside(f.indent.n)) return f.indent.by;
-    if (top[1] <= SOME_HEIGHT - HIGH || (!rolls[1] && height !== null && top[0] >= height - SOME_HEIGHT)) return f.moved ?? { what: "a box that cuts it off" };
+    if ((page === undefined && top[1] <= SOME_HEIGHT - HIGH) || (!rolls[1] && height !== null && top[0] >= height - SOME_HEIGHT)) return f.moved ?? { what: "a box that cuts it off" };
   }
   return null;
 }
 
 export interface ShownFinding {
-  code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions";
+  code: "protected-slot-hidden" | "protected-slot-disabled" | "protected-slot-conditions" | "protected-slot-unsure";
   /** The slot, or the class of a protected part in another one. */
   slot: string;
   reason: string;
@@ -1056,8 +1128,14 @@ export function findUnseen<TContext>(
     for (let e = i + 1; e >= 0 && !needed.has(e); e = e === 0 ? -1 : outline[e - 1]!.parent + 1) needed.add(e);
   });
   if (slots.size === 0) return [];
-  const p = page(outline, css, spec, scopeClass, inline, needed, work);
+  let p = page(outline, css, spec, scopeClass, inline, needed, work);
   const { elements } = p;
+  const low = lowered(needed, p);
+  if (low.length > 0) {
+    const next = besides(low, elements, work);
+    p = page(outline, css, spec, scopeClass, inline, new Set([...needed, ...next.seen]), work);
+    p.low = lowPlaces(next, p, work);
+  }
   const both = framer(p, () => true);
   // A site may fade its own button while it does not work. That excuses as much from the page, and no more.
   const site = framer(p, (s, el) => (s.rule ? s.rule.origin === "host" : el.byHost === true), 0.05);
@@ -1066,18 +1144,29 @@ export function findUnseen<TContext>(
   interface Fate { s: Situation; lost: { code: "protected-slot-hidden" | "protected-slot-disabled"; by: Blame } | null | undefined }
   type Answers = ReadonlyMap<string, Choice>;
   type State = ReturnType<typeof both.start>;
+  /** The parts of which it is not known whether the page is high enough for them. */
+  const doubts = new Map<number, Blame>();
   const lostAs = (part: number, drawn: State, own: State): Fate["lost"] => {
     const by = outOfSight(drawn);
     if (by && !(faint(by) && drawn.opacity >= FAINT * own.opacity)) return outOfSight(own) ? undefined : { code: "protected-slot-hidden", by };
+    if (!by && !own.unsure && !doubts.has(part)) {
+      const doubt = drawn.unsure ?? drawn.cuts.find(({ page, height, top }) => page !== undefined && height! <= LOW && top[1] >= height! - SOME_HEIGHT)?.page;
+      if (doubt) doubts.set(part, doubt);
+    }
     return (elements[part]!.part?.control ?? true) && drawn.dead && !own.dead ? { code: "protected-slot-disabled", by: drawn.dead } : null;
   };
 
   const pathTo = (part: number): number[] => { const path: number[] = []; for (let e = part; e >= 0; e = elements[e]!.parent) path.unshift(both.alike(e)); return path; };
   type Asks = Record<"all" | "byPage", Set<string>>;
   const asks = new Map<ReturnType<typeof both.sheetsOf>, Asks>();
+  const withs = new Map<number, ReturnType<typeof both.sheetsOf>>();
+  /** What has a say in how high the page is around an element is asked for with its own. */
+  const sheetsWith = (e: number, besides: Low["sheets"]) =>
+    withs.get(e) ?? withs.set(e, [...both.sheetsOf(e), ...besides.map((s) => ({ ...(s as Sheet), id: idOf(s.when), at: -1 }))]).get(e)!;
   /** What the rules for an element ask about, and what the page's own ones do. Elements that share their sheets share this. */
   const asksBy = (e: number): Asks => {
-    const sheets = both.sheetsOf(e);
+    const besides = p.low.get(e)?.sheets;
+    const sheets = besides ? sheetsWith(e, besides) : both.sheetsOf(e);
     let out = asks.get(sheets);
     if (!out) {
       work.spend(sheets.reduce((sum, { when }) => sum + sizeOf(when), 0) / 5);
@@ -1096,7 +1185,7 @@ export function findUnseen<TContext>(
   const asksOf = (e: number) => asksBy(e).all;
   const answersFor = (parts: readonly number[]): Answers => {
     const conditions = new Map<string, Condition>();
-    for (const sheets of new Set(parts.flatMap(pathTo).map(both.sheetsOf))) {
+    for (const sheets of new Set(parts.flatMap(pathTo).map((e) => (p.low.has(e) ? sheetsWith(e, p.low.get(e)!.sheets) : both.sheetsOf(e))))) {
       work.spend(sheets.length / 10);
       for (const { id, when } of sheets) conditions.set(id, when);
     }
@@ -1307,6 +1396,7 @@ export function findUnseen<TContext>(
       findings.push({ code: "protected-slot-conditions", slot, reason: "", line, column });
       continue;
     }
+    const before = findings.length;
     looks.forEach(({ list, also }, i) => {
       // One that never shows is wrong too when another does.
       const { part, fates } = list.find(({ fates }) => fates!.some(({ lost }) => lost) && !fates!.some(({ lost }) => lost === null)) ?? missing?.[i] ?? { part: 0, fates: [] };
@@ -1319,6 +1409,9 @@ export function findUnseen<TContext>(
       const spots = new Map([part, ...also].map((e) => [`${elements[e]!.line}:${elements[e]!.column}`, elements[e]!]));
       for (const { line, column } of spots.values()) findings.push({ code, slot, reason, line, column, ...own });
     });
+    const part = findings.length === before ? [...places.values()].flat().find((e) => doubts.has(both.alike(e)) || doubts.has(e)) : undefined;
+    const by = part === undefined ? undefined : (doubts.get(part) ?? doubts.get(both.alike(part))!);
+    if (by) findings.push({ code: "protected-slot-unsure", slot, reason: `${told(by)}, which leaves the page only as high as what else is in it`, line: elements[part!]!.line, column: elements[part!]!.column, ...("rule" in by && by.rule && !by.rule.origin ? { cssLine: by.rule.line } : {}) });
   }
   return findings;
 }

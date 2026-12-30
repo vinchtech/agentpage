@@ -20,6 +20,8 @@ export interface OutlineElement {
   previous: number;
   /** Has text of its own, directly inside it. */
   text: boolean;
+  /** The same, or an image or a control that the host draws, where only the protected parts themselves have `text`. */
+  filled?: boolean;
   hidden: boolean;
   /** Carries a behaviour attribute, so the runtime may show it. */
   behaviour: boolean;
