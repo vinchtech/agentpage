@@ -456,6 +456,33 @@ describe("link, contact and video options", () => {
     });
   });
 
+  describe("a <source> follows the rule for what it is in", () => {
+    const seen: string[] = [];
+    const rule = (kind: string) => ({ validateSrc: (src: string, _ctx: unknown, use?: { use?: string }) => { seen.push(`${kind}:${use?.use}`); return { ok: true as const, resolvedSrc: `/${kind}${src}` }; } });
+    const run = (html: string, kinds: readonly string[] = ["images", "video", "audio"]) => {
+      seen.length = 0;
+      return sanitizeHtml(html, definePageSpec({ name: "own", isolation: "shadow-dom", links: { policy: "https-and-anchors" }, media: { images: rule("images"), ...Object.fromEntries(kinds.map((k) => [k, rule(k)])) } }));
+    };
+
+    it.each([
+      ['<video controls><source src="/a.mp4"></video>', "video"],
+      ['<audio controls><source src="/a.mp3"></audio>', "audio"],
+      ['<picture><source src="/a.webp"><img src="/a.png" alt="A"></picture>', "images"],
+    ])("%s", (html, kind) => {
+      const r = run(html);
+      expect(r.errors).toEqual([]);
+      expect(seen[0]).toBe(`${kind}:source`);
+      expect(r.html).toContain(`<source src="/${kind}/a.`);
+    });
+
+    it("never asks the image rule about a video, also when the site takes no videos", () => {
+      const r = run('<video controls><source src="/a.mp4"></video>', ["images"]);
+      expect(r.errors).not.toEqual([]);
+      expect(r.html).not.toContain("a.mp4");
+      expect(seen).toEqual([]);
+    });
+  });
+
   describe("a label of the site's own behaviour", () => {
     const seen: LinkDetails[] = [];
     const own = (maxLabel?: number) =>
