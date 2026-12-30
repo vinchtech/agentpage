@@ -10,6 +10,7 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 - **With that option, colours are checked at every moment.** A protected part whose text only gets the colour of its background on some screens or in some states is refused too.
 - **`links.resolve` sees the link's other attributes.** Its third argument has them, checked and as they will be on the page: `resolve: (href, ctx, { attrs }) => …`. So a label such as `data-b-message` on a link can go into the attributes that your rule writes, without counting links. For an address in a behaviour, `behaviour` names the attribute it is in.
 - **A behaviour of your own says how long its labels may be.** With `maxLabel: 300`, a label in its `labelAttrs` of up to 300 characters stays whole, and a longer one is refused with `label-too-long`. The guide names the longest text per label.
+- **`validateSrc` knows what a file is for.** Its third argument says `use`: `img`, `source`, `player`, `poster`, `css`, `behaviour` (with the name of the attribute), `scene` or `head`. So one rule can answer with 1600 pixels for the source of a picture and with 960 for a poster.
 
 ### Fixed
 
@@ -19,10 +20,12 @@ Versions before 1.0 may change things you rely on. Those are under "When you upd
 
 ### Better
 
+- **A `srcset` that your rule returns is also written on a `<source>`,** as it was on an `<img>`. It takes the place of a single address. Did the agent write a list of sizes itself? Then that list stays.
 - **No label is cut without a word.** A label has room for 120 characters, and the text of a scene for 200. What is longer was cut in silence; now the warning `label-cut` says so.
 
 ### When you update
 
+- Does your `validateSrc` return a `srcset`? It now also gets on `<source>`. Return it only for `use: "img"` when you don't want that.
 - `links.resolve` is now called after the other attributes of the same link are checked. Links are still asked about once each, in their order.
 - Do you have translations of your own? Add `css-important-not-here`, `label-cut` and `label-too-long`.
 

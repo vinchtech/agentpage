@@ -22,7 +22,7 @@ import { decodeHTML, decodeHTMLAttribute } from "entities/decode";
 import { createIssue, enMessage, formatIssues, type Issue, type IssueFormatter, type IssueParams } from "../i18n/index.js";
 import { checkScene } from "../scene/check.js";
 import type { ScenePayload } from "../scene/protocol.js";
-import { behaviourContract, type LinkDetails, type MediaAssetRule, type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
+import { behaviourContract, type LinkDetails, type MediaAssetRule, type MediaUse, type MediaValidationResult, resolveSlotCardinality, slotNeedsItem, takesKind, type PageSpec, type SlotDef } from "../spec/index.js";
 import { parseDisclosure } from "../standard/index.js";
 import { addressForRule, isUnsafeScheme, isWeb, judgeMedia, readAddress } from "./address.js";
 import { isOverBytes, sanitizeInlineStyle, sanitizeSvgValue } from "./css.js";
@@ -376,7 +376,8 @@ function checkSrcset(
 ): { srcset: string; sources: string[] } | { reason: string } {
   const written: string[] = [];
   const sources: string[] = [];
-  for (const candidate of raw.split(",")) {
+  const candidates = raw.split(",");
+  for (const candidate of candidates) {
     const m = /^(\S+)(?:\s+(\d{1,5}w|\d{1,2}(?:\.\d{1,3})?x))?$/.exec(candidate.trim());
     if (!m) return { reason: "invalid srcset" };
     const res = validate(m[1]!);
@@ -384,6 +385,8 @@ function checkSrcset(
     // A space or comma in the host's address would start another, unchecked one.
     if (/[\s,]/.test(res.resolvedSrc)) return { reason: "invalid srcset" };
     sources.push(res.resolvedSrc);
+    // Of one address the site knows the other sizes. Who wrote a list chose them.
+    if (res.srcset && candidates.length === 1) return { srcset: res.srcset, sources };
     written.push(m[2] ? `${res.resolvedSrc} ${m[2]}` : res.resolvedSrc);
   }
   return { srcset: written.join(", "), sources };
@@ -733,16 +736,16 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const fileRules: Record<FileKind, MediaAssetRule<TContext> | undefined> = {
     image: spec.media.images,
     audio: spec.media.audio,
-    video: videoRule?.validateSrc ? { validateSrc: (src) => videoRule.validateSrc!(src, ctx), max: videoRule.maxUploaded } : undefined,
+    video: videoRule?.validateSrc ? { validateSrc: (src, _ctx, use) => videoRule.validateSrc!(src, ctx, use), max: videoRule.maxUploaded } : undefined,
     "scene file": spec.scenes?.files,
   };
   const fileCounts: Record<FileKind, number> = { image: 0, audio: 0, video: 0, "scene file": 0 };
 
   /** A file the page loads, checked by the site's rule for its kind and counted once against that rule's maximum. */
-  const checkFile = (kind: FileKind, written: string): Extract<MediaValidationResult, { ok: true }> | { reason?: string } | { max: number } => {
+  const checkFile = (kind: FileKind, written: string, use: MediaUse): Extract<MediaValidationResult, { ok: true }> | { reason?: string } | { max: number } => {
     const rule = fileRules[kind];
     if (!rule) return { reason: `this site takes no ${kind} files` };
-    const res = judgeMedia(rule, written, ctx);
+    const res = judgeMedia(rule, written, ctx, use);
     if (!res.ok) return { reason: res.reason };
     if (rule.max !== undefined && !mediaSet.has(res.resolvedSrc) && ++fileCounts[kind] > rule.max) return { max: rule.max };
     mediaSet.add(res.resolvedSrc);
@@ -750,8 +753,8 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   };
 
   /** The same, reported when it is refused. */
-  const takeFile = (kind: FileKind, written: string, tag: string, pos: number): Extract<MediaValidationResult, { ok: true }> | null => {
-    const file = checkFile(kind, written);
+  const takeFile = (kind: FileKind, written: string, use: MediaUse, tag: string, pos: number): Extract<MediaValidationResult, { ok: true }> | null => {
+    const file = checkFile(kind, written, use);
     if ("ok" in file) return file;
     if ("max" in file) pushErr(pos, "attr-media-limit", { kind, max: file.max });
     else pushErr(pos, "attr-media-invalid", { tag, reason: file.reason ?? `invalid ${kind} source` });
@@ -871,10 +874,10 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
   const behaviourValue = (kind: BehaviourValueKind, value: string, tag: string, pos: number, behaviour: string): string | null => {
     if (kind === "text" || kind === "phrases") return pageText(value, pos, kind);
     if (kind === "link") return takeLink(value, pos, { attrs: {}, behaviour })?.href ?? null;
-    if (kind !== "video") return takeFile(kind, value, tag, pos)?.resolvedSrc ?? null;
+    if (kind !== "video") return takeFile(kind, value, { use: "behaviour", behaviour }, tag, pos)?.resolvedSrc ?? null;
     const video = parseEmbed(value);
     if (video) return takeEmbed(video, value, pos) && !embeds?.asLinks?.(ctx) ? video.embed : null;
-    if (fileRules.video) return takeFile("video", value, tag, pos)?.resolvedSrc ?? null;
+    if (fileRules.video) return takeFile("video", value, { use: "behaviour", behaviour }, tag, pos)?.resolvedSrc ?? null;
     const players = [embeds?.youtube && "YouTube", embeds?.vimeo && "Vimeo"].filter(Boolean).join(" or ");
     pushErr(pos, "attr-media-invalid", { tag, reason: players ? `write the address of a ${players} video` : "this site takes no videos" });
     return null;
@@ -1030,7 +1033,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
     // The rule for its kind goes first and gives the reason; an address without an extension may be any of them.
     for (const [kind] of kinds.sort((a, b) => Number(b[1].test(written)) - Number(a[1].test(written)))) {
       if (!fileRules[kind]) continue;
-      const file = checkFile(kind, written);
+      const file = checkFile(kind, written, { use: "scene" });
       if ("ok" in file) return { url: file.resolvedSrc };
       if ("max" in file) return { reason: `too many ${kind} files, at most ${file.max}` };
       reason ??= file.reason ?? "not one of this site's files";
@@ -1061,7 +1064,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         else if (attr === "id") id = value;
         else track = value;
       } else if (attr === "poster") {
-        poster = takeFile("image", value, tag, tok.pos)?.resolvedSrc ?? "";
+        poster = takeFile("image", value, { use: "poster" }, tag, tok.pos)?.resolvedSrc ?? "";
       } else if (/^on[a-z]+$/.test(attr)) pushErr(tok.pos, "attr-event-handler", { attr, tag });
       else pushErr(tok.pos, "attr-not-allowed", { attr, tag });
     }
@@ -1559,7 +1562,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         }
 
         if (tag === "img" && attr === "src") {
-          const res = takeFile("image", rawVal, tag, tok.pos);
+          const res = takeFile("image", rawVal, { use: "img" }, tag, tok.pos);
           if (!res) continue;
           hasValidSrc = true;
           outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
@@ -1577,7 +1580,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
         }
 
         if ((tag === "audio" || tag === "video") && attr === "src") {
-          const res = takeFile(tag, rawVal, tag, tok.pos);
+          const res = takeFile(tag, rawVal, { use: "player" }, tag, tok.pos);
           if (res) outAttrs.push(`src="${escAttr(res.resolvedSrc)}"`);
           continue;
         }
@@ -1587,7 +1590,7 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           let res: MediaValidationResult | undefined;
           for (const kind of tag === "video" ? (["image"] as const) : (["image", "video", "audio"] as const)) {
             const rule = fileRules[kind];
-            if (rule && !res?.ok) res = judgeMedia(rule, rawVal, ctx);
+            if (rule && !res?.ok) res = judgeMedia(rule, rawVal, ctx, { use: tag === "video" ? "poster" : "source" });
           }
           if (!res?.ok) {
             pushErr(tok.pos, "attr-media-invalid", { tag, reason: (tag === "video" && res?.reason) || "invalid source URL" });
@@ -1595,11 +1598,13 @@ export function sanitizeHtml<TContext = Record<string, unknown>>(
           }
           mediaSet.add(res.resolvedSrc);
           outAttrs.push(`${attr}="${escAttr(res.resolvedSrc)}"`);
+          // In a <picture> a browser only looks at srcset.
+          if (res.srcset && stack.at(-1)?.tag === "picture" && !tok.attrs.some(([k]) => k === "srcset")) outAttrs.push(`srcset="${escAttr(res.srcset)}"`);
           continue;
         }
 
         if (tag === "source" && attr === "srcset") {
-          const candidates = checkSrcset(rawVal, (src) => judgeMedia(spec.media.images, src, ctx));
+          const candidates = checkSrcset(rawVal, (src) => judgeMedia(spec.media.images, src, ctx, { use: "source" }));
           if ("reason" in candidates) {
             pushErr(tok.pos, "attr-media-invalid", { tag, reason: candidates.reason });
             continue;

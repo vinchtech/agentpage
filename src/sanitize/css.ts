@@ -423,7 +423,7 @@ function validateUrl<TContext>(urlStr: string, node: PlainNode, s: SanitizerCtx<
     s.err(node, "url-not-allowed", { url: trimmed.slice(0, 40), reason: "unsafe scheme" });
     return null;
   }
-  const res = judgeMedia(s.spec.media.images, trimmed, s.ctx);
+  const res = judgeMedia(s.spec.media.images, trimmed, s.ctx, { use: "css" });
   if (!res.ok) {
     s.err(node, "url-not-allowed", { url: trimmed.slice(0, 80), reason: res.reason ?? "not an allowed media URL" });
     return null;

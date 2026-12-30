@@ -41,6 +41,17 @@ media: {
 }
 ```
 
+The third argument says what the page uses the file for: `img`, `source`, `player`, `poster`, `css`, `behaviour`, `scene` or `head`. With that, one rule can give each place the right size:
+
+```js
+validateSrc: (src, context, { use }) => ({
+  ok: true,
+  resolvedSrc: `${src}?width=${use === "source" ? 1600 : 960}`,
+}),
+```
+
+You can also return a `srcset` with more sizes, for an `<img>` or a `<source>`.
+
 The agent reads your reason and fixes the page with it, so write it as an instruction.
 
 ## Styling

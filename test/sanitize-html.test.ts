@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { nlFormatter } from "../src/i18n/nl.js";
 import { buildDesignGuide, designGuideToMarkdown } from "../src/mcp/guide.js";
+import { cleanHead } from "../src/render/head.js";
+import { sanitizeCss } from "../src/sanitize/css.js";
 import { sanitizeHtml, toPortableHtml } from "../src/sanitize/html.js";
 import { checkMarkdownLinks } from "../src/sanitize/markdown.js";
 import { definePageSpec, type LinkDetails } from "../src/spec/index.js";
@@ -382,6 +384,50 @@ describe("link, contact and video options", () => {
     const without = sanitizeHtml(html, spec, { context: {} });
     expect(without.html).toBe(`<a href="#contact">Ask</a>`);
     expect(without.warnings.map((w) => w.code)).toEqual(["behaviour-unknown"]);
+  });
+
+  describe("what a file is for", () => {
+    const uses: string[] = [];
+    const sized = definePageSpec({
+      name: "sized",
+      isolation: "shadow-dom",
+      css: { allowInlineStyles: true },
+      head: true,
+      links: spec.links,
+      media: {
+        images: {
+          validateSrc: (src, _ctx, { use, behaviour }) => {
+            uses.push(behaviour ? `${use} ${behaviour}` : use);
+            const at = (w: number) => `/img/${w}${src}`;
+            return use === "source" ? { ok: true, resolvedSrc: at(1600), srcset: `${at(800)} 800w, ${at(1600)} 1600w` } : { ok: true, resolvedSrc: at(use === "poster" ? 960 : 480) };
+          },
+        },
+        audio: { validateSrc: (src, _ctx, { use }) => (uses.push(`audio ${use}`), { ok: true, resolvedSrc: src }) },
+        video: { validateSrc: (src, _ctx, { use }) => (uses.push(`video ${use}`), /\.mp4$/.test(src) ? { ok: true, resolvedSrc: src } : { ok: false }) },
+      },
+    });
+    const run = (html: string) => { uses.length = 0; return sanitizeHtml(html, sized).html; };
+
+    it("reaches the site's rule everywhere an address can be", () => {
+      expect(run('<video src="/a.mp4" poster="/p.jpg"></video>')).toContain('poster="/img/960/p.jpg"');
+      expect(uses).toEqual(["video player", "poster"]);
+      run('<img src="/a.jpg" alt=""><audio src="/a.mp3"></audio><i style="background:url(/b.jpg)"></i>');
+      expect(uses).toEqual(["img", "audio player", "css"]);
+      run('<div data-b-hover-swap="/c.jpg"><img src="/a.jpg" alt=""></div><div data-b-video-facade="/a.mp4"></div>');
+      expect(uses).toEqual(["behaviour hover-swap", "img", "video behaviour"]);
+      uses.length = 0;
+      sanitizeCss(".a{background:url(/a.jpg)}", sized);
+      cleanHead({ title: "T", image: "/a.jpg" }, sized, {}, { checking: false });
+      expect(uses).toEqual(["css", "head"]);
+    });
+
+    it("gives a <source> the sizes that the site returns", () => {
+      const sizes = 'srcset="/img/800/a.jpg 800w, /img/1600/a.jpg 1600w"';
+      expect(run('<picture><source srcset="/a.jpg" media="(min-width: 600px)"><img src="/a.jpg" alt=""></picture>')).toContain(`<source ${sizes} media=`);
+      expect(run('<picture><source src="/a.jpg"><img src="/a.jpg" alt=""></picture>')).toContain(sizes);
+      expect(run('<picture><source srcset="/a.jpg 1x, /b.jpg 2x"><img src="/a.jpg" alt=""></picture>')).toContain('srcset="/img/1600/a.jpg 1x, /img/1600/b.jpg 2x"');
+      expect(run('<video><source src="/a.jpg"></video>')).not.toContain("srcset");
+    });
   });
 
   describe("a label of the site's own behaviour", () => {

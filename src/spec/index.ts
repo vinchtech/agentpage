@@ -139,13 +139,36 @@ export interface LinkPolicyConfig<TContext = Record<string, unknown>> {
   rewriteExternal?: (href: string, ctx: TContext) => string;
 }
 
+/** What the page uses a file for, so that one address can become a file of the right size for each. */
+export interface MediaUse {
+  /**
+   * - `img`: the `src` of an `<img>`.
+   * - `source`: a `<source>`, in a `<picture>` or in a player.
+   * - `player`: the `src` of an `<audio>` or `<video>`.
+   * - `poster`: the picture on a video or a 3D scene before it starts.
+   * - `css`: a `url()` or `image-set()` in the CSS, a `style` attribute or an SVG.
+   * - `behaviour`: an address in the attribute of a behaviour, such as the other image of `hover-swap`.
+   * - `scene`: a file that a 3D scene loads.
+   * - `head`: the image for shared links.
+   */
+  readonly use: "img" | "source" | "player" | "poster" | "css" | "behaviour" | "scene" | "head";
+  /** With `behaviour`: the attribute that the address is in, without its prefix, such as `hover-swap`. */
+  readonly behaviour?: string;
+}
+
 export type MediaValidationResult =
-  | { ok: true; resolvedSrc: string; srcset?: string }
+  | {
+      ok: true;
+      resolvedSrc: string;
+      /** Other sizes of an image, for `use: "img"` and `"source"`. On a `<source>` it takes the place of an address that the agent wrote on its own; with a list of sizes, the agent's own list stays. */
+      srcset?: string;
+    }
   | { ok: false; reason?: string };
 
 export interface MediaAssetRule<TContext = Record<string, unknown>> {
   max?: number;
-  validateSrc: (src: string, ctx: TContext) => MediaValidationResult;
+  /** Says yes or no to one address, and which address to write. `use` says what the page uses it for. */
+  validateSrc: (src: string, ctx: TContext, use: MediaUse) => MediaValidationResult;
 }
 
 export interface VideoEmbedRule<TContext = Record<string, unknown>> {
@@ -166,7 +189,7 @@ export interface MediaConfig<TContext = Record<string, unknown>> {
   audio?: MediaAssetRule<TContext>;
   video?: {
     maxUploaded?: number;
-    validateSrc?: (src: string, ctx: TContext) => MediaValidationResult;
+    validateSrc?: (src: string, ctx: TContext, use: MediaUse) => MediaValidationResult;
     embeds?: VideoEmbedRule<TContext>;
   };
 }

@@ -1,6 +1,6 @@
 // Reads an address the way a browser does, so that the rules judge what the browser opens. `https:\\x.nl`, `/\x.nl` and
 // `ht<tab>tps://x.nl` all lead to x.nl, whatever they look like.
-import type { MediaAssetRule, MediaValidationResult } from "../spec/index.js";
+import type { MediaAssetRule, MediaUse, MediaValidationResult } from "../spec/index.js";
 
 /** A site that cannot exist: an address that still leads here has not left the page's own site. */
 export const OWN_SITE = "https://this-site.invalid";
@@ -38,6 +38,6 @@ export function addressForRule(written: string): string {
 }
 
 /** Ask the site's rule for a kind of file about one address. */
-export function judgeMedia<TContext>(rule: Pick<MediaAssetRule<TContext>, "validateSrc">, written: string, ctx: TContext): MediaValidationResult {
-  return rule.validateSrc(addressForRule(written), ctx);
+export function judgeMedia<TContext>(rule: Pick<MediaAssetRule<TContext>, "validateSrc">, written: string, ctx: TContext, use: MediaUse): MediaValidationResult {
+  return rule.validateSrc(addressForRule(written), ctx, use);
 }
