@@ -56,7 +56,7 @@ export interface SanitizeCssResult {
   outline: StyleOutline;
 }
 
-const noOutline = (): StyleOutline => ({ rules: [], keyframes: new Map(), frames: new Map(), layers: [] });
+const noOutline = (): StyleOutline => ({ rules: [], keyframes: new Map(), frames: new Map(), layers: [], naming: [] });
 
 const DEFAULTS = {
   selectorsPerRule: 20,
@@ -1087,7 +1087,7 @@ function checkAndRewriteSelector<TContext>(
     s.err(sel, "selector-not-scoped");
     return { ok: false, hostOnly: false, targetsProtectedSlot: false };
   }
-  if (compounds.length > DEFAULTS.compoundsPerSelector) {
+  if (compounds.length > DEFAULTS.compoundsPerSelector || specificityOf(sel).some((n) => n >= COLUMN)) {
     s.err(sel, "selector-too-complex", { compounds: DEFAULTS.compoundsPerSelector, simples: DEFAULTS.simpleSelectorsPerSelector });
     return { ok: false, hostOnly: false, targetsProtectedSlot: false };
   }
@@ -1465,6 +1465,30 @@ function asksOf(n: PlainNode): Ask[] {
 /** `:host` is the element around the root: what the root itself has always wins from it, whatever the weights. */
 const AROUND_ROOT = 1e-20;
 
+/** What one column of a specificity can hold. A page's selector with more in one is refused, so no column runs over into the next. */
+const COLUMN = 100;
+const HOLDS_SELECTORS = /^(?:is|not|has|matches|-webkit-any|-moz-any|host|host-context|nth-child|nth-last-child)$/;
+/** Ids; classes, attributes and states; names of elements. Of the selectors in one such as `:is()` the strongest counts, wherever it stands. */
+function specificityOf(sel: PlainNode): [ids: number, classes: number, tags: number] {
+  const sum: [number, number, number] = [0, 0, 0];
+  for (const n of listChildren(sel)) {
+    const name = ident.decode(String(n.name ?? "")).toLowerCase();
+    if (n.type === "IdSelector") sum[0]++;
+    else if (n.type === "ClassSelector" || n.type === "AttributeSelector") sum[1]++;
+    else if (n.type === "TypeSelector") sum[2] += name === "*" ? 0 : 1;
+    else if (n.type === "PseudoElementSelector" || (n.type === "PseudoClassSelector" && LEGACY_PSEUDO_ELEMENTS.has(name))) sum[2]++;
+    else if (n.type === "PseudoClassSelector" && name !== "where") {
+      if (!/^(?:is|not|has|matches|-webkit-any|-moz-any)$/.test(name)) sum[1]++;
+      if (!HOLDS_SELECTORS.test(name)) continue;
+      const within = (arg: PlainNode): PlainNode[] => (arg.type === "Selector" ? [arg] : arg.type === "SelectorList" ? listChildren(arg) : arg.type === "Nth" && arg.selector ? within(arg.selector as PlainNode) : []);
+      const most = listChildren(n).flatMap(within).map(specificityOf).reduce((a, b) => (weigh(b) > weigh(a) ? b : a), [0, 0, 0]);
+      most.forEach((x, i) => { sum[i]! += x; });
+    }
+  }
+  return sum;
+}
+const weigh = (columns: readonly number[]): number => columns.reduce((sum, n) => sum * COLUMN + Math.min(n, COLUMN - 1), 0);
+
 function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "dynamic" | "states" | "themes" | "host" | "pseudo" | "specificity"> | null {
   const parts: SelectorPart[] = [{ combinator: " ", ids: [], classes: [] }];
   let state = false;
@@ -1473,7 +1497,6 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
   const states: string[] = [];
   const themes: ThemeTest[] = [];
   let pseudo: StyleRule["pseudo"];
-  let specificity = 0;
   let theme: ReturnType<typeof themeTest>;
   for (const n of listChildren(sel)) {
     const part = parts[parts.length - 1]!;
@@ -1487,26 +1510,19 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
       pseudo = which;
     }
     else if (n.type === "TypeSelector") {
-      if (name !== "*") {
-        part.tag = name.toLowerCase();
-        specificity += 1;
-      }
+      if (name !== "*") part.tag = name.toLowerCase();
     } else if (n.type === "IdSelector") {
       part.ids.push(name);
-      specificity += 10_000;
     } else if (n.type === "ClassSelector") {
       part.classes.push(name);
-      specificity += 100;
     } else if ((theme = themeTest(n))) {
       themes.push({ part: parts.length - 1, ...theme });
       ask();
       state = true;
       states.push(THEME_STATE);
       dynamic ||= !theme.not;
-      specificity += 100;
     } else if (test?.plain) {
       (part.tests ??= []).push({ not: test.not, any: test.any });
-      specificity += test.specificity;
     } else {
       // `:host` stands around the root, so anything inside it is a match. The rest depends on more than names.
       if (n.type !== "PseudoClassSelector" || name.toLowerCase() !== "host") {
@@ -1526,25 +1542,23 @@ function selectorOutline(sel: PlainNode): Pick<StyleRule, "parts" | "state" | "d
           state = dynamic = true;
         }
       }
-      specificity += test?.specificity ?? 100;
     }
   }
-  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity };
+  return { parts, state, dynamic, states, ...(themes.length ? { themes } : {}), host: host && parts.length === 1, ...(pseudo ? { pseudo } : {}), specificity: weigh(specificityOf(sel)) };
 }
 
 /** More alternatives than this in one :is() or :not(), or parts in one of them, are a question of their own for the checks that only read names. */
 const MAX_ALTERNATIVES = 20;
 
 /** `:is()`, `:where()`, `:not()` and `:link`; `plain` with only names inside. Null when one of them is for another place. */
-function selectorTest(n: PlainNode): (SelectorTest & { plain: boolean; specificity: number }) | null {
+function selectorTest(n: PlainNode): (SelectorTest & { plain: boolean }) | null {
   const name = String(n.name ?? "").toLowerCase();
-  if (name === "link") return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], plain: true, specificity: 100 };
+  if (name === "link") return { not: false, any: [[{ combinator: " ", tag: "a", ids: [], classes: [] }]], plain: true };
   if (name !== "is" && name !== "where" && name !== "not") return null;
   const inner = listChildren(n).flatMap((arg) => (arg.type === "SelectorList" ? listChildren(arg) : [arg])).map(selectorOutline);
   if (inner.length === 0 || !inner.every((s) => s !== null && !s.pseudo)) return null;
   return {
     not: name === "not", any: inner.map((s) => s!.parts), plain: inner.length <= MAX_ALTERNATIVES && inner.every((s) => !s!.state && s!.parts.length <= MAX_ALTERNATIVES),
-    specificity: name === "where" ? 0 : Math.max(...inner.map((s) => s!.specificity)),
   };
 }
 
@@ -1557,6 +1571,8 @@ function writtenAt(sel: PlainNode, source: string): string {
 
 /** The checked rules that can hide something, with the place they were written. */
 function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOutline = noOutline(), at: Pick<StyleRule, "screen" | "print" | "dark" | "starting" | "layer" | "when" | "boxes"> = { screen: false, print: false, dark: false, when: true }): StyleOutline {
+  // What never holds for anybody on a screen is not there, and a layer that is only named in it has no place either.
+  if (at.when === false) return out;
   for (const node of nodes) {
     const block = node.block as PlainNode | undefined;
     if (node.type === "Rule") {
@@ -1592,6 +1608,7 @@ function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOut
         // One without a name stands apart from every other.
         const paths = (names.length ? names : [`?${out.layers.length}`]).map((n) => (at.layer ? `${at.layer}.${n}` : n));
         for (const path of paths) path.split(".").forEach((_, i, all) => out.layers.push(all.slice(0, i + 1).join(".")));
+        for (const path of new Set(paths.flatMap((p) => p.split(".").map((_, i, all) => all.slice(0, i + 1).join("."))))) out.naming.push({ path, when: at.when, line: locOf(node).line });
         if (block) styleOutline(listChildren(block), source, out, { ...at, layer: paths[0] });
         continue;
       }
@@ -1603,9 +1620,10 @@ function styleOutline(nodes: readonly PlainNode[], source: string, out: StyleOut
       const query = name === "media" ? generate(convertor.fromPlainObject(structuredClone(prelude) as CssNodePlain) as CssNode) : "";
       const print = /^\s*(?:only\s+)?print\b[^,]*$/i.test(query);
       const dark = /^\s*(?:screen\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i.test(query);
-      const when = all(at.when, name === "media" ? mediaCondition(prelude) : name === "supports" ? supportsCondition(prelude) : true);
+      const asked = name === "media" ? mediaCondition(prelude) : name === "supports" ? supportsCondition(prelude) : true;
+      const when = all(at.when, asked);
       const boxes = name === "container" ? { boxes: [...(at.boxes ?? []), containerCondition(prelude)] } : {};
-      styleOutline(listChildren(block), source, out, { ...at, ...boxes, when, screen: at.screen || name === "media" || name === "container", print: at.print || print, dark: (at.dark || !at.screen) && dark });
+      styleOutline(listChildren(block), source, out, { ...at, ...boxes, when, screen: at.screen || name === "media" || name === "container" || asked !== true, print: at.print || print, dark: (at.dark || !at.screen) && dark });
     }
   }
   return out;
@@ -1637,7 +1655,7 @@ export function hostOutline(css: string, isolation: PageSpec["isolation"]): Styl
     if (!next) return [{ ...r, ...known, host: true, specificity: r.specificity * AROUND_ROOT - (head!.tag === "body" ? 0 : 1) }];
     return place({ ...r, ...known, parts: r.parts.slice(1), ...(r.themes ? { themes: r.themes.map((t) => ({ ...t, part: Math.max(-1, t.part - 1) })) } : {}) });
   };
-  return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })) };
+  return { ...out, rules: out.rules.flatMap(place).map((r) => ({ ...r, origin: "host" as const })), naming: out.naming.map((n) => ({ ...n, origin: "host" as const })) };
 }
 
 /** What a checked `style` attribute sets, for the same checks (`ReadStyle`). */

@@ -6,7 +6,7 @@
 // `shown` is the strict check, on protected parts. Neither draws the page, so what is under another element or in the
 // colour of its background is not found here; see `covered` and `faded`.
 import type { PageSpec } from "../spec/index.js";
-import type { Condition } from "./conditions.js";
+import { answersTo, countAnswered, eachSituation, holds, toAnswer, type Condition, type Situation } from "./conditions.js";
 import { inBrackets, measure, pieces, readerFor, type Reader } from "./values.js";
 import { KEPT, toKeep, toRead, Work } from "./work.js";
 
@@ -137,7 +137,7 @@ export interface StyleRule {
   layer?: string;
   /** Styles this part of the element instead of the element itself. */
   pseudo?: "before" | "after" | "first-line" | "first-letter";
-  /** Inside @media or @container: holds on some screens. */
+  /** Inside @media, @container or an @supports that some browsers say no to: holds for some visitors. */
   screen: boolean;
   /** Which ones, and which browsers, from the @media and @supports around it. */
   when: Condition;
@@ -172,6 +172,8 @@ export interface StyleOutline {
   frames: Map<string, KeyFrame[]>;
   /** Every @layer in the order it was first named. */
   layers: string[];
+  /** Each time that one is named, in order, with when that counts. */
+  naming: { path: string; when: Condition; line: number; origin?: StyleRule["origin"] }[];
 }
 
 /** What one step between layers adds to the specificity of a rule. */
@@ -206,7 +208,49 @@ export function mergeOutlines(...sheets: readonly StyleOutline[]): StyleOutline 
     keyframes: new Map(sheets.flatMap((s) => [...s.keyframes])),
     frames: new Map(sheets.flatMap((s) => [...s.frames])),
     layers,
+    naming: sheets.flatMap((s, i) => s.naming.map((n) => ({ ...n, path: own(i, n.path) }))),
   };
+}
+
+/** So many situations are tried to see whether two layers can change places. */
+const MOST_ORDERS = 2_000;
+/**
+ * Two layers of which the order is not the same for every visitor: the first time that one of them is named is in an
+ * @media or @supports that does not always hold. Then nobody can say which styles win. Null when there are none.
+ */
+export function shiftingLayers({ naming }: StyleOutline, work: Work): { layer: string; other: string; line: number } | null {
+  if (naming.every(({ when }) => when === true)) return null;
+  const named = new Map<string, { path: string; when: Condition; line: number; origin?: StyleRule["origin"]; at: number }[]>();
+  naming.forEach((n, at) => { work.spend(0.2); (named.get(n.path) ?? named.set(n.path, []).get(n.path)!).push({ ...n, at }); });
+  // Once it always holds, what comes later says nothing more.
+  const lists = [...named.values()].map((list) => { const sure = list.findIndex(({ when }) => when === true); return sure < 0 ? list : list.slice(0, sure + 1); });
+  const around = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf(".")));
+  for (const mine of lists) {
+    // In one condition alone it is always in the same place, or not there.
+    if (mine[0]!.when === true || mine.length === 1) continue;
+    for (const other of lists) {
+      if (other === mine || around(other[0]!.path) !== around(mine[0]!.path) || other[0]!.at < mine[0]!.at || other[0]!.at > mine.at(-1)!.at) continue;
+      const both = [...mine, ...other];
+      const own = both.find((n) => n.origin !== "host" && n.when !== true);
+      if (!own || both.every((n) => n.origin === "host")) continue;
+      const told = (path: string) => path.replace(/\?[\d-]*/g, "(without a name)");
+      const found = { layer: told(mine[0]!.path), other: told(other[0]!.path), line: own.line };
+      const conditions = both.map(({ when }) => when);
+      work.spend(toAnswer(conditions));
+      const asked = [...answersTo(conditions)];
+      if (countAnswered(new Map(), asked) > MOST_ORDERS) return found;
+      let shifts = false;
+      let s: Situation = new Map();
+      eachSituation(asked, (now) => { s = now; }, () => {
+        work.spend(1 + both.length / 5);
+        const at = (list: typeof mine) => list.find(({ when }) => holds(when, s))?.at;
+        const [a, b] = [at(mine), at(other)];
+        shifts ||= a !== undefined && b !== undefined && b < a;
+      });
+      if (shifts) return found;
+    }
+  }
+  return null;
 }
 
 /** The properties that can hide an element, grouped by what else could bring it back. */
