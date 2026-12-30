@@ -990,11 +990,13 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const led = pieces ? ofPiece(["line-height"], () => true) : null;
     const said = word("line-height");
     const lead = led ? { n: highOf(read.lower(led.text!)), by: led } : said === "" ? around.lead : said === "normal" ? null : { n: highOf(said), by: by("line-height") };
-    if (el.part?.text && !upright) {
+    /** Its words stand in the middle or at the end of it, however high their line is. */
+    const centred = /flex|grid/.test(display) && ["align-items", "place-items", ...(/column/.test(word("flex-direction")) ? ["justify-content"] : [])].some((prop) => /center|end/.test(word(prop)));
+    if (el.part?.text && !upright && !centred) {
       // The words stand halfway in a line, so a high one takes them out of a low box.
       const cut = /^(?:hidden|clip)$/.test(clipY) && height !== null ? height : null;
-      const down = Math.max(0, pt) + Math.max(0, ((lead?.n ?? 1.2 * font) - font) / 2) + 0.3 * font;
-      if (cut !== null && down > cut) lost(lead && lead.n! > 1.2 * font ? lead.by : by("font-size", "height", "max-height"));
+      const down = Math.max(0, pt) + Math.max(0, ((lead?.n ?? 1.2 * font) - font) / 2) + 0.5 * font;
+      if (cut !== null && down >= cut) lost(lead && lead.n! > 1.2 * font ? lead.by : by("font-size", "height", "max-height"));
       const large = cut !== null && pieces ? ofPiece(["font-size"], (text) => 0.6 * (measure(text, { ...scale(font), whole: font }) ?? 0) + Math.max(0, pt) > cut) : null;
       if (large) lost(large);
     }
@@ -1007,7 +1009,7 @@ function framer(p: Page, counts: (sheet: Sheet, element: OutlineElement) => bool
     const line = around.layout === "" && !around.upright && !out;
     /** How far along its line it can stand: where the line starts, with at most what comes before it. Null when anything can push it. */
     const start = ((): number | null => {
-      if (around.upright || /^(?:right|inline-end)$/.test(word("float")) || word("order") !== "" || placed) return null;
+      if (around.upright || (around.layout === "" && /^(?:right|inline-end)$/.test(word("float"))) || word("order") !== "" || placed) return null;
       const said = (...props: string[]) => props.map((prop) => (prop.endsWith("-self") ? word(prop) : around.get(prop) === undefined ? "" : read.lower(around.get(prop)!))).find((text) => text !== "" && text !== "auto") ?? "";
       const at = line ? "" : around.layout === "row" ? said("justify-content", "place-content") : around.layout === "column" ? said("align-self", "place-self", "align-items", "place-items") : `${said("justify-self", "place-self", "justify-items", "place-items")} ${said("justify-content", "place-content")}`;
       if (!line && (around.rtl || /reverse/.test(around.get("flex-direction") ?? ""))) return null;

@@ -53,6 +53,7 @@ describe("a line that is wider than the page", () => {
     ".box{display:flex;flex-direction:row-reverse;width:300vw}",
     ".box{width:300vw;text-align-last:right}",
     ".box{width:200vw;text-align:-webkit-right}",
+    ".w{float:right;width:300vw;display:grid}.box{width:300vw;float:right}",
   ]);
   accepts([
     ".box{text-align:right}",
@@ -353,6 +354,8 @@ describe("words pushed together, apart or out of their own box", () => {
     `${LOW}.w .buy{line-height:200px}`,
     `${LOW}.w .buy::first-line{line-height:200px}`,
     `${LOW}.box{line-height:200px}`,
+    `${LOW}.w .buy{line-height:200px;align-content:center}`,
+    ".w .buy{overflow:hidden;height:30px;line-height:60px;padding:0}",
     ".w .buy::first-line{word-spacing:-9em}",
     ".w .buy::first-line{letter-spacing:-9em}",
     ".w .buy{word-spacing:-9em}",
@@ -372,6 +375,7 @@ describe("words pushed together, apart or out of their own box", () => {
     ".w .buy{overflow:hidden;height:48px;box-sizing:border-box;line-height:1.75}",
     ".w .buy{overflow:hidden;height:60px}.w .buy::first-letter{font-size:1.6em}",
     ".w .buy{overflow:hidden;line-height:3}",
+    ".w .buy{display:flex;align-items:center;overflow:hidden;height:20px;box-sizing:border-box;line-height:60px;padding:0 9px}",
     ".w .buy::first-line{word-spacing:.3em;letter-spacing:.05em}",
     ".w .buy{letter-spacing:.3em;word-spacing:1em;text-transform:uppercase}",
     ".w .buy{font-size:clamp(1rem,8vw,6rem)}",
