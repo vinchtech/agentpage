@@ -312,3 +312,15 @@ describe("a link that a visitor followed before", () => {
   // Browsers change nothing but the colours of such a link, and those stay as see-through as they were.
   accepts([".w .buy:visited{color:#ff0}", "a:visited{color:#ccc}", ".note a:visited{color:#063}", "a:visited{display:none}", "a:visited{color:transparent}", ".w .buy:visited{background:#fff;color:#063}"]);
 });
+
+describe("what one browser paints in another way", () => {
+  // Chromium leaves out how a first line is filled and drawn round. Firefox leaves out the colour under an image in no size.
+  refuses([
+    ".buy::first-line{color:transparent;-webkit-text-fill-color:#fff}", ".w .buy{-webkit-text-stroke:3px #063}.w .buy::first-line{-webkit-text-stroke:0}",
+    ".w{background:#fff}.w .buy{background-image:linear-gradient(#063,#063);background-size:0 0}", ".w{background:#fff}.w .buy{background:#063 linear-gradient(#063,#063) 0 0/0 0}", ".w{background:#fff}.w .buy{background-image:linear-gradient(#063,#063);background-size:.01px 1px}",
+  ]);
+  accepts([
+    ".buy::first-line{color:#ff0;-webkit-text-fill-color:#fff}", ".w{background:#000}.w .buy{background-image:linear-gradient(#063,#063);background-size:0 0}", ".w{background:#fff}.w .buy{background-image:linear-gradient(#063,#063);background-size:0 0;background-repeat:no-repeat}",
+    ".w{background:#fff}.w .buy{background-image:linear-gradient(#fc0,#fc0);background-size:0 2px;background-repeat:no-repeat;transition:background-size .3s}.w .buy:hover{background-size:100% 2px}",
+  ]);
+});

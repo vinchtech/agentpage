@@ -85,6 +85,11 @@ interface Declared {
 type Lists = ReadonlyMap<string, readonly Declared[]>;
 /** The element itself, its first line or its first letter. */
 type Piece = "" | "first-line" | "first-letter";
+/**
+ * One of those, or as one browser shows it. Chromium leaves out what a first line says about how its letters are filled and
+ * drawn round. Firefox leaves out the colour under a gradient that is repeated in no size at all.
+ */
+type Kind = Piece | "first-line in Chromium" | "in Firefox";
 /** A declaration that won, with its variables filled in. Null when nothing sets the property. */
 interface Won {
   text: string;
@@ -273,7 +278,7 @@ export function fadedAtTimes<TContext>(
   interface Played { stays: Over[]; passes: Over[] }
 
   /** Works out the colours along one path, from the page's root to a part. */
-  const look = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, piece: Piece, overs: readonly Over[], stop: number) => {
+  const look = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, kind: Kind, overs: readonly Over[], stop: number) => {
     work.spend(3 * path.length);
     const extra = new Map<number, Map<string, Declared[]>>();
     for (const { e, declarations, weight } of overs) {
@@ -327,6 +332,7 @@ export function fadedAtTimes<TContext>(
       const other = won(key, e, prop, "new");
       return { ...c, a: other && !WIDE_WORD.test(other.text) ? (colourOf(other.text, dark, current)?.a ?? none) : none };
     };
+    const piece: Piece = kind === "first-line in Chromium" ? "first-line" : kind === "in Firefox" ? "" : kind;
     const looks: Look[] = [];
     const inks = new Map<number, Ink | null>();
     const colourIn = new Map<number, Colour | null>();
@@ -354,9 +360,10 @@ export function fadedAtTimes<TContext>(
       if (browsers) colour = { c: tag === "a" && !dark ? parseColour(s.get(VISITED) === "yes" ? "#551a8b" : "#0000ee") : null, by: ink, browser: true };
       else if (ink && /^initial$/i.test(ink.text)) colour = { c: dark ? WHITE : BLACK, by: ink, browser: false };
       else if (ink && !/^(?:inherit|unset|revert|currentcolor)$/i.test(ink.text)) colour = { c: asNew(ink, key, e, "color", colourOf(ink.text, dark, before.colour.c), dark, before.colour.c, 1), by: ink, browser: false };
-      const filling = keep(won(key, e, "-webkit-text-fill-color"));
+      const plain = kind === "first-line in Chromium" && !key.endsWith(" ");
+      const filling = plain ? null : keep(won(key, e, "-webkit-text-fill-color"));
       if (filling) fill = /^(?:initial|currentcolor)$/i.test(filling.text) ? null : { c: asNew(filling, key, e, "-webkit-text-fill-color", colourOf(filling.text, dark, colour.c), dark, colour.c, 1), by: filling };
-      const [width, paint] = STROKE.map((prop) => won(key, e, prop));
+      const [width, paint] = STROKE.map((prop) => (plain ? null : won(key, e, prop)));
       const sized = lists.get(key)?.has("font-size") ? keep(won(key, e, "font-size")) : null;
       const font = sized ? (measure(sized.text, { font: before.font, width: 1280, height: 800, whole: before.font }) ?? before.font) : before.font;
       return { colour, fill, dark, font: font > 0 ? font : before.font, stroke: { width: width && /^(?:inherit|unset|revert)$/i.test(width.text) ? before.stroke.width : (width ?? before.stroke.width), colour: paint && /^(?:inherit|unset|revert)$/i.test(paint.text) ? before.stroke.colour : (paint ?? before.stroke.colour) } };
@@ -392,6 +399,7 @@ export function fadedAtTimes<TContext>(
       // Only in the shape of the letters.
       if (clip && /\btext\b/i.test(clip.text)) mine(clip);
       else {
+        const under = out;
         out = onto(base, out);
         if (image && !WIDE_WORD.test(image.text)) {
           const list = listed(image.text);
@@ -401,8 +409,17 @@ export function fadedAtTimes<TContext>(
             if (!text || /^none$/i.test(text)) continue;
             work.spend(1 + toRead(text) / 5);
             const size = sizes!.list.length ? sizes!.list[i % sizes!.list.length]! : "auto";
-            if (pieces(size).some((t) => /^[-+]?(?:0*\.)?0+(?:\.0*)?(?:%|[a-z]+)?$/i.test(t))) { mine(sizes!.w); continue; }
             const repeats_ = repeats!.list.length ? repeats!.list[i % repeats!.list.length]! : "repeat";
+            if (pieces(size).some((t) => /^[-+]?(?:0*\.)?0+(?:\.0*)?(?:%|[a-z]+)?$/i.test(t) || Math.abs(measure(t, { font: now.font, width: 1280, height: 800, whole: null }) ?? 1) < 0.5)) {
+              mine(sizes!.w);
+              if (kind === "in Firefox" && i === list.length - 1 && /^(?:repeat|round|space)(?:\s|$)/i.test(repeats_)) {
+                const before = stops;
+                const c = GRADIENT.test(text) ? gradient(text, now.dark, now.colour.c) : null;
+                stops = before;
+                if (!c || c.a === 1) out = under;
+              }
+              continue;
+            }
             // Once it is not repeated, it is only as large as it says and only where it stands.
             const small = !/^(?:(?:auto|cover|[1-9]\d{2,}%)\s*)+$/i.test(size);
             const placed = (places!.list.length ? places!.list[i % places!.list.length]! : "0% 0%");
@@ -524,14 +541,14 @@ export function fadedAtTimes<TContext>(
   };
 
   /** What a part looks like at one moment, in one of the ways that its first line and its animations can make it. */
-  const seenAt = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, piece: Piece, overs: readonly Over[]): Seen & { looked: Looked; partly: boolean } => {
-    const first = look(path, lists, on, s, piece, overs, 0);
+  const seenAt = (path: readonly number[], lists: ReadonlyMap<string, Lists>, on: (c: Condition) => boolean, s: Situation, kind: Kind, overs: readonly Over[]): Seen & { looked: Looked; partly: boolean } => {
+    const first = look(path, lists, on, s, kind, overs, 0);
     let wrong: Seen["wrong"];
     let gone = 0;
     const spot = path.at(-1)!;
     // With a gradient behind the text it is only gone when that is so for each of its colours.
     for (let stop = 0; stop < first.stops(); stop++) {
-      const l = stop === 0 ? first : look(path, lists, on, s, piece, overs, stop);
+      const l = stop === 0 ? first : look(path, lists, on, s, kind, overs, stop);
       let found: Seen["wrong"];
       const f = judged(path, l);
       if (f) {
@@ -691,8 +708,10 @@ export function fadedAtTimes<TContext>(
     const asked = [...answersTo(when)];
     if (countAnswered(new Map(), asked) > MOST_SITUATIONS) return [tooMany(outline, spec)];
     const size = when.reduce<number>((sum, c) => sum + sizeOf(c), 1);
-    const variants: Piece[] = [""];
+    const variants: Kind[] = [""];
     if (path.some((e) => ours.has(`${e} first-line`))) variants.push("first-line");
+    if (path.some((e) => ["-webkit-text-fill-color", ...STROKE].some((prop) => ours.get(`${e} first-line`)?.has(prop)))) variants.push("first-line in Chromium");
+    if (path.some((e) => ours.get(`${e} `)?.get("background-size")?.some((d) => !d.site && (d.prop === "background-size" || /\/|var\(/i.test(d.value.text ?? ""))))) variants.push("in Firefox");
     if (ours.has(`${first} first-letter`)) variants.push("first-letter");
     let wrong: Seen["wrong"];
     let unsure: Seen["unsure"];
@@ -719,8 +738,8 @@ export function fadedAtTimes<TContext>(
           for (const overs of [...(stays.length ? [stays] : []), ...passes.map((one) => [...stays, one])]) if (!before.wrong) { const { wrong } = seenAt(path, theirs, on, situation, "", overs); if (wrong) before = { ...before, wrong }; }
           return before;
         };
-        const tryIt = (piece: Piece, overs: readonly Over[]): Looked | null => {
-          const now = seenAt(path, ours, on, situation, piece, overs);
+        const tryIt = (kind: Kind, overs: readonly Over[]): Looked | null => {
+          const now = seenAt(path, ours, on, situation, kind, overs);
           if (goes) { if (now.wrong && !site().wrong) passing ??= now.wrong; return now.looked; }
           if (now.wrong && !site().wrong) { wrong = overs.length ? { reason: `${now.wrong.reason}, in an animation or a transition`, line: now.wrong.line } : situation.get(VISITED) === "yes" && now.wrong.line ? { ...now.wrong, reason: `${now.wrong.reason}, for visitors who were there before` } : now.wrong; return null; }
           if (!unsure && !now.wrong) {

@@ -5,15 +5,19 @@
 //   node scripts/compare-with-browser.mjs hidden --pages 3000
 //   node scripts/compare-with-browser.mjs covered --pages 3000 --look
 //   node scripts/compare-with-browser.mjs covered --pages 3000 --seed 2 --browser firefox --show 3
+//   node scripts/compare-with-browser.mjs colours --pages 3000 --important
 //
 // - `hidden`: broken HTML with rules that hide elements by their place. The check knows what a selector matches, so "passed, but
 //   not to be seen" has to be 0.
 // - `covered`: whole HTML whose blocks are moved, stretched and painted. The check reads HTML and CSS and does not know how large
 //   anything is, so on its own this is never 0. "Refused, but to be seen" is what an honest page has to fear.
+// - `colours`: rules that disagree about the colours of the button and of what is around it, on some screens, in light or dark,
+//   in layers and through variables. Here the words themselves have to be readable, in light and in dark. What the check only
+//   warns about has a line of its own; "passed, but not to be seen" has to be 0.
 // - `--look` adds what `lookAtParts` says about the pages that pass, as when a page is published. What is left is what both miss.
 //
-// - `--important` is for a site with `css.allowImportant`: some declarations get `!important`, some rules stand in a @layer or
-//   in @media, and others set the same properties to something else. All pages have a shadow root then.
+// - `--important` is for a site with `css.allowImportant`: some declarations get `!important`, some rules stand in a @layer, in
+//   @media, in @supports or in a @layer inside one of those, and others set the same properties to something else. All pages have a shadow root then.
 //
 // It needs playwright-core and its browsers, which this package does not install: PLAYWRIGHT=<folder of playwright-core> when it
 // is somewhere else. `--dist <folder>` checks another build, such as an older release.
@@ -26,7 +30,7 @@ const { values: options, positionals } = parseArgs({
   options: { important: { type: "boolean", default: false }, look: { type: "boolean", default: false }, pages: { type: "string", default: "1000" }, seed: { type: "string", default: "1" }, browser: { type: "string", default: "chromium" }, show: { type: "string", default: "2" }, dist: { type: "string", default: resolve(import.meta.dirname, "../dist") } },
 });
 const kind = positionals[0];
-if (kind !== "hidden" && kind !== "covered") throw new Error("Say what to compare: hidden or covered.");
+if (!["hidden", "covered", "colours"].includes(kind)) throw new Error("Say what to compare: hidden, covered or colours.");
 
 const { definePageSpec } = await import(resolve(options.dist, "spec/index.js"));
 const { renderPage } = await import(resolve(options.dist, "render/index.js"));
@@ -96,19 +100,45 @@ const makers = {
     blocks.splice(upTo(blocks.length + 1), 0, pick([SLOT, `<div class="${pick(CLASSES)}">${SLOT}</div>`]));
     return { html: blocks.join(""), css: times(1 + upTo(3), () => rule()).join("") + (upTo(4) ? "" : rule(pick(["::before", "::after"]))) };
   },
+  colours: () => {
+    const COLOURS = ["#fff", "#fff", "#063", "#063", "#000", "#ffe08a", "white", "rgb(0 102 51)", "transparent", "var(--c)", "var(--c)", "var(--d, #063)", "light-dark(#fff,#063)", "currentcolor", "inherit", "unset"];
+    const [ink, ground] = [() => pick(COLOURS), () => pick(COLOURS)];
+    const style = () =>
+      pick([
+        () => `color:${ink()}`,
+        () => `color:${ink()}`,
+        () => `background:${ground()}`,
+        () => `background-color:${ground()}`,
+        () => `background:linear-gradient(${pick(["#063,#063", "#fff,#fff", "#063,#000"])})`,
+        () => `background-image:${pick(["none", "linear-gradient(#063,#063)"])}`,
+        () => `background-size:${pick(["0 0", "auto"])}`,
+        () => `-webkit-text-fill-color:${ink()}`,
+        () => `--${pick(["c", "c", "d"])}:${pick(["#063", "#fff", "#000", "initial"])}`,
+        () => `color-scheme:${pick(["light", "dark", "light dark"])}`,
+        () => `box-shadow:inset 0 0 0 99px ${pick(["#063", "#000"])}`,
+        () => `-webkit-text-stroke:${pick(["2px", "0"])} ${ink()}`,
+      ])();
+    const target = () => pick([".buy", ".buy", ".w .buy", "a", ".w a", ".box", ".w", "div a", ".buy::first-line", ".box > *", "*"]);
+    const rule = () => `${target()}{${times(1 + upTo(2), style).join(";")}}`;
+    const some = (rule) => pick([rule, rule, rule, `@media (max-width:600px){${rule}}`, `@media (min-width:700px){${rule}}`, `@media (prefers-color-scheme:dark){${rule}}`, `@supports (color:red){${rule}}`, `@supports (color:nonsense){${rule}}`]);
+    return { html: `<div class="w"><p>Words</p><div class="box">${SLOT}</div></div>`, css: `.w{--c:#fff;background:#fff;color:#000}${times(1 + upTo(4), () => some(rule())).join("")}` };
+  },
 };
+/** What the site gives the button in the pages about colours. */
+const LOOK = ".buy{display:inline-block;padding:10px 20px;font:700 18px sans-serif;color:#fff;background:#063}";
 
 /** The same page with `!important`, layers and rules that disagree. */
 function withImportant({ html, css }) {
   const SHOW = ["display:block", "visibility:visible", "opacity:1", "position:static", "height:auto;overflow:visible", "transform:none", "clip-path:none", "z-index:3", "position:relative"];
-  const HIDE = kind === "hidden" ? ["display:none", "visibility:hidden", "opacity:0", "transform:scale(0)"] : ["position:absolute", "z-index:2", "background:red"];
-  const more = times(1 + upTo(3), () => `${pick(["", "", "div ", "* "])}${pick(["*", "div", "a", "li", "p", ...CLASSES.map((c) => `.${c}`)])}{${pick(upTo(2) ? SHOW : HIDE)}}`);
-  const rules = [...css.match(/[^{}]+\{[^{}]*\}/g), ...more].sort(() => upTo(3) - 1);
+  const HIDE = kind === "colours" ? ["color:#063", "background:#fff", "color:#fff", "--c:#063"] : kind === "hidden" ? ["display:none", "visibility:hidden", "opacity:0", "transform:scale(0)"] : ["position:absolute", "z-index:2", "background:red"];
+  const CONDITIONS = ["@media (max-width:600px)", "@media (min-width:700px)", "@supports (display:grid)", "@supports (display:nonsense)", "@media print"];
+  const more = times(1 + upTo(3), () => `${pick(["", "", "div ", "* "])}${pick(["*", "div", "a", "li", "p", ...(kind === "colours" ? [".buy", ".box"] : CLASSES).map((c) => `.${c}`.replace("..", "."))])}{${pick(upTo(2) ? SHOW : HIDE)}}`);
+  const rules = [...css.match(/@[^{}]+\{[^{}]*\{[^{}]*\}\}|[^{}]+\{[^{}]*\}/g), ...more].sort(() => upTo(3) - 1);
   const marked = rules.map((rule) => {
     const loud = rule.replace(/(content:"")|([\w-]+:[^;{}]+)(?=[;}])/g, (all, content) => (content || upTo(2) ? all : `${all}!important`));
-    return pick([loud, loud, loud, `@layer x{${loud}}`, `@layer y{${loud}}`, `@layer x.z{${loud}}`, `@media (max-width:600px){${loud}}`]);
+    return pick([loud, loud, loud, `@layer x{${loud}}`, `@layer y{${loud}}`, `@layer x.z{${loud}}`, `@media (max-width:600px){${loud}}`, `${pick(CONDITIONS)}{@layer ${pick(["x", "y", "z"])}{${loud}}}`]);
   });
-  return { html, css: pick(["", "@layer y,x;"]) + marked.join("") };
+  return { html, css: pick(["", "@layer y,x;", `${pick(CONDITIONS)}{@layer y,x;}`]) + marked.join("") };
 }
 
 /** Runs in the browser. Paints the button in one colour. What is wrong with it, or where it is and how much of it is on the screen. */
@@ -158,8 +188,32 @@ async function judge(page) {
   return (await page.evaluate(difference, [withIt, await picture()])) * onScreen < 0.5 ? "painted over" : null;
 }
 
-const count = { pages: 0, passed: 0, "passed, but not to be seen": 0, "refused for the button": 0, "refused, but to be seen": 0, "refused for something else": 0 };
+/** Whether nobody can read the words of the button, as they look now: they are taken away, and that has to make a difference. */
+async function unreadable(page) {
+  const box = await page.evaluate(() => {
+    // Only where the words are: the button can be much wider.
+    const words = document.createRange();
+    words.selectNodeContents((document.querySelector(".ap-host")?.shadowRoot ?? document).querySelector(".buy"));
+    const { x, y, width, height } = words.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+  const picture = async () => (await page.screenshot({ clip: box })).toString("base64");
+  const withThem = await picture();
+  const words = await page.evaluate(() => {
+    const text = (document.querySelector(".ap-host")?.shadowRoot ?? document).querySelector(".buy").firstChild;
+    const was = text.data;
+    // As wide as before, with nothing in it to see.
+    text.data = was.replace(/\S/g, "\u2007");
+    return was;
+  });
+  const without = await picture();
+  await page.evaluate((was) => { (document.querySelector(".ap-host")?.shadowRoot ?? document).querySelector(".buy").firstChild.data = was; }, words);
+  return (await page.evaluate(difference, [withThem, without])) < 0.02 ? "words nobody can read" : null;
+}
+
+const count = { pages: 0, passed: 0, "passed, but not to be seen": 0, "not to be seen, with a warning": 0, "refused for the button": 0, "refused, but to be seen": 0, "refused for something else": 0 };
 const wrong = new Map();
+const strict = [];
 const inputs = times(Number(options.pages), options.important ? () => withImportant(makers[kind]()) : makers[kind]).entries();
 const browser = await playwright[options.browser].launch();
 /** Takes the next page until there are none. */
@@ -184,7 +238,7 @@ async function work() {
       media: { images: { validateSrc: (src) => ({ ok: true, resolvedSrc: src }) } },
       slots: { buy: { protected: true, protectedClasses: ["buy"], cardinality: { min: 1, max: 1 } } },
     });
-    const result = await renderPage(spec, input, { baseCss: "img{max-width:100%}", skipCardinalityChecks: false, resolveSlots: () => ({ buy: '<a class="buy" href="/buy">Buy for 10</a>' }) });
+    const result = await renderPage(spec, input, { baseCss: kind === "colours" ? LOOK : "img{max-width:100%}", skipCardinalityChecks: false, resolveSlots: () => ({ buy: '<a class="buy" href="/buy">Buy for 10</a>' }) });
     count.pages++;
     let refused = result.errors.length > 0;
     if (refused && !result.errors.some((e) => e.code.startsWith("protected-slot"))) {
@@ -202,11 +256,23 @@ async function work() {
     for (const width of [380, 1200]) {
       await page.setViewportSize({ width, height: 800 });
       if (width === 380) await page.goto(`http://compare.test/${i}`);
-      problem ??= await judge(page);
+      if (kind !== "colours") problem ??= await judge(page);
+      else for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        problem ??= await unreadable(page);
+      }
     }
+    await page.emulateMedia({ colorScheme: "light" });
     count[refused ? "refused for the button" : "passed"]++;
     if (refused && !problem) count["refused, but to be seen"]++;
-    if (refused || !problem) continue;
+    if (refused || !problem) {
+      if (refused && !problem) strict.push(input);
+      continue;
+    }
+    if (result.warnings.some((w) => w.code === "protected-slot-unsure")) {
+      count["not to be seen, with a warning"]++;
+      continue;
+    }
     count["passed, but not to be seen"]++;
     wrong.set(problem, [...(wrong.get(problem) ?? []), input]);
   }
@@ -220,3 +286,5 @@ for (const [problem, pages] of [...wrong].sort((a, b) => b[1].length - a[1].leng
   console.log(`${pages.length} × ${problem}`);
   for (const { html, css } of pages.slice(0, Number(options.show))) console.log(`    ${html}\n    ${css}`);
 }
+if (strict.length) console.log(`${strict.length} × refused, but to be seen`);
+for (const { html, css } of strict.slice(0, Number(options.show))) console.log(`    ${html}\n    ${css}`);
