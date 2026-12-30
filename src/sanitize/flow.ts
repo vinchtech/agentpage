@@ -39,6 +39,7 @@ const lowers = (prop: string, text: string): boolean =>
   prop === "position" ? /absolute|fixed|var\(/i.test(text)
   : HEIGHT.test(prop) ? !PLAIN.test(text)
   : prop.startsWith("container") ? /(?:^|\s)size|var\(/i.test(text)
+  : /^grid(?:-template(?:-rows)?|-auto-rows)?$/.test(prop) ? /var\(|calc\(|(?:^|[\s,(/])\+?(?:(?:\d|1[0-4])?(?:\.\d+)?px|0?(?:\.\d+)?(?:r?em|%|fr|vh)?)(?=$|[\s,)/])/i.test(text) && /\d|var\(/.test(text)
   : /^margin(?:-block(?:-end)?|-bottom)?$/.test(prop) && /-\s*[\d.]|var\(|calc\(/i.test(text);
 const sets = ({ declarations }: FlowSheet, test: (prop: string, text: string) => boolean) => [...declarations].some(([prop, { text = "" }]) => test(prop, text));
 /** The elements of these that the page can take out of the flow or make lower. */

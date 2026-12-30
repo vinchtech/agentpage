@@ -33,9 +33,12 @@ const ONE_COLOUR = 0.02;
 const COVERS = 0.75;
 
 const PLAYS: readonly string[] = ANIMATION;
+const PIECES = ["", "first-line", "first-letter", "before", "after"];
 /** What a line through the text is made of. One this thick, of the size of the text, leaves nothing to read. */
 const LINES = ["text-decoration-line", "text-decoration-thickness", "text-decoration-color"];
 const LINE_COVERS = 0.45;
+/** What `::before` and `::after` draw behind the text when they stand in a layer below it, and where. */
+const BEHIND = ["position", "z-index", "opacity", "transform", "scale", "translate", "clip-path", "top", "right", "bottom", "left", "inset", "width", "height"];
 const PADDING = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
 /** What can leave the text outside the background of its own part. */
 const SPILLS = ["display", "line-height", "text-indent", "width", "max-width", "min-width", "height", "max-height", "min-height"];
@@ -73,7 +76,7 @@ const INHERITED = new Set(["color", "-webkit-text-fill-color", "color-scheme", "
 const OF_VISITED = new Set(["color", "background", "background-color", "-webkit-text-fill-color", "-webkit-text-stroke-color", "outline-color"]);
 const SLIDES = ["transition", "transition-duration", "transition-delay"];
 /** What this check reads of colours, besides variables. */
-export const PAINTING_PROPERTIES: ReadonlySet<string> = new Set([...Object.keys(PARTS), ...Object.values(PARTS).flat(), ...GROUND, ...OUTLINE, ...LINES, ...PADDING, ...SPILLS, ...INHERITED]);
+export const PAINTING_PROPERTIES: ReadonlySet<string> = new Set([...Object.keys(PARTS), ...Object.values(PARTS).flat(), ...GROUND, ...OUTLINE, ...LINES, ...BEHIND, ...PADDING, ...SPILLS, ...INHERITED]);
 const WIDE_WORD = /^(?:inherit|initial|unset|revert|revert-layer)$/i;
 const PICTURE = /^(?:url|image-set|-webkit-image-set|src|image|cross-fade|element|paint)\(/i;
 const GRADIENT = /^(?:-webkit-|-moz-)?(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
@@ -112,7 +115,7 @@ type Piece = "" | "first-line" | "first-letter";
  * drawn round. Firefox leaves out the colour under a gradient that is repeated in no size at all.
  * Text can also stand outside the background of its own part, wholly or for the most.
  */
-type Kind = Piece | "first-line in Chromium" | "in Firefox" | "past its background";
+type Kind = Piece | "first-line in Chromium" | "in Firefox" | "past its background" | "on its layers";
 /** A declaration that won, with its variables filled in. Null when nothing sets the property. */
 interface Won {
   text: string;
@@ -207,6 +210,9 @@ export function fadedAtTimes<TContext>(
   const lined = said(["text-decoration", "text-decoration-line"], (_, text) => /line-through|var\(/i.test(text));
   if (!spilling) for (const prop of SPILLS) if (prop !== "display" && !prop.endsWith("height")) reads.delete(prop);
   if (!lined) for (const prop of [...LINES, "text-decoration"]) reads.delete(prop);
+  /** Whether the page puts something of its own behind what is in an element. */
+  const layered = css.rules.some((r) => r.origin !== "host" && (r.pseudo === "before" || r.pseudo === "after") && r.declarations.has("z-index"));
+  if (!layered) for (const prop of BEHIND) if (!SPILLS.includes(prop) && !READS.has(prop)) reads.delete(prop);
   const boxed = spilling || said(["box-shadow", "outline-offset", "outline"], () => true) || said(["background-size", "background"], (prop, text) => prop === "background-size" || text.includes("/"));
   if (!boxed) for (const prop of [...PADDING, "font", "display", "line-height", "height", "min-height", "max-height", ...Object.keys(PARTS).filter((name) => name.startsWith("padding"))]) if (prop !== "font") reads.delete(prop);
   const counts = (prop: string) => reads.has(prop) || used.has(prop);
@@ -251,7 +257,7 @@ export function fadedAtTimes<TContext>(
   };
   css.rules.forEach((rule, n) => {
     work.spend(0.2);
-    if (rule.pseudo === "before" || rule.pseudo === "after") return;
+    if (!layered && (rule.pseudo === "before" || rule.pseudo === "after")) return;
     const all = [...rule.declarations].filter(([prop]) => counts(prop));
     if (all.length === 0) return;
     const asksVisited = follows && rule.states.includes("visited");
@@ -373,7 +379,7 @@ export function fadedAtTimes<TContext>(
       const other = won(key, e, prop, "new");
       return { ...c, a: other && !WIDE_WORD.test(other.text) ? (colourOf(other.text, dark, current)?.a ?? none) : none };
     };
-    const piece: Piece = kind === "first-line in Chromium" ? "first-line" : kind === "in Firefox" || kind === "past its background" ? "" : kind;
+    const piece: Piece = kind === "first-line in Chromium" ? "first-line" : kind === "in Firefox" || kind === "past its background" || kind === "on its layers" ? "" : kind;
     const looks: Look[] = [];
     const inks = new Map<number, Ink | null>();
     const colourIn = new Map<number, Colour | null>();
@@ -570,6 +576,10 @@ export function fadedAtTimes<TContext>(
     };
 
     let over: Won | null = null;
+    /** A layer that does not cover all of the element, or that moves: nobody can say what of the text is on it. */
+    let loose: Won | null = null;
+    /** One that covers all of the part, so the text is on nothing else. */
+    let laid = false;
     for (const e of path) {
       const key = `${e} `;
       const at = variablesAt(key, e, above);
@@ -589,6 +599,26 @@ export function fadedAtTimes<TContext>(
       if (spot) {
         over = spilt(e, state.font);
         if (over && kind === "past its background") { paint = undefined; if (!over.by.site) blame.set(e, { by: over.by, text: over.text, picture: false }); }
+      }
+      if (kind === "on its layers") {
+        for (const layer of ["before", "after"]) {
+          const at = `${e} ${layer}`;
+          if (!lists.has(at)) continue;
+          vars.set(at, variablesAt(at, e, above));
+          const on = (prop: string) => { const w = won(at, e, prop); return w && !WIDE_WORD.test(w.text) ? w : null; };
+          const [place, z, seen] = [on("position"), on("z-index"), on("opacity")];
+          if (!/^(?:absolute|fixed)$/i.test(place?.text ?? "") || !(Number(z?.text) < 0) || Number(seen?.text ?? 1) < 0.1 || /^(?:none|contents)$/i.test(on("display")?.text ?? "")) continue;
+          const all = (props: string[], test: RegExp) => props.every((prop) => test.test((on(prop) ?? on("inset"))?.text ?? ""));
+          const whole = [["left", "right", "width"], ["top", "bottom", "height"]].every(([from, to, size]) => all([from!, to!], /^(?:0[a-z%]*|-[\d.]+[a-z%]+)(?:\s|$)/i) || (all([from!], /^0/) && /^(?:\d{3,}%)$/.test(on(size!)?.text ?? "")));
+          const moved = ["transform", "scale", "translate", "clip-path"].map(on).find((w) => w && !/^none$/i.test(w.text));
+          // Squeezed to nothing it draws nothing.
+          if (moved && /^scale[xy]?\(\s*0*\.?0*\s*[,)]|^0+(?:\s|$)/i.test(moved.text) && moved.by.prop !== "translate" && moved.by.prop !== "clip-path") continue;
+          const own = ground(at, e, state, undefined);
+          if (own === undefined) continue;
+          if (e !== path.at(-1) || !whole || moved || Number(seen?.text ?? 1) < 0.9) loose ??= z;
+          else laid = true;
+          paint = onto(own, paint);
+        }
       }
       grounds.set(e, paint);
       colourIn.set(e, state.colour.c);
@@ -669,7 +699,7 @@ export function fadedAtTimes<TContext>(
       }
       return null;
     })();
-    return { looks, inks, grounds, blame, stroke, outlined, struck, alike, over, stops: () => stops, won: (e: number, prop: string) => won(`${e} `, e, prop), wonBy: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
+    return { looks, inks, grounds, blame, stroke, outlined, struck, alike, over, loose, laid: laid && !loose, stops: () => stops, won: (e: number, prop: string) => won(`${e} `, e, prop), wonBy: (e: number, prop: string) => won(`${e} `, e, prop), spot, colourBy, state };
   };
   type Looked = ReturnType<typeof look>;
 
@@ -720,6 +750,7 @@ export function fadedAtTimes<TContext>(
       if (!found && l.outlined) found = { reason: `${says(l.outlined.by, l.outlined.text)}, which draws the outline over the text`, line: l.outlined.by.line };
       if (!found && l.struck) found = { reason: `${says(l.struck.by, l.struck.text)}, which draws the line over the text`, line: l.struck.by.line };
       if (!found && l.alike) found = { reason: `${says(l.alike.by, l.alike.text)}: the same colour as the text on it`, line: l.alike.by.line };
+      if (!found && kind === "past its background" && l.over?.by.prop === "text-indent") found = { reason: `${says(l.over.by, l.over.text)}, which moves the text out of its box`, line: l.over.by.line };
       wrong ??= found;
       if (found) gone++;
     }
@@ -793,7 +824,7 @@ export function fadedAtTimes<TContext>(
         work.spend(0.5);
         const passes = INHERITED.has(prop) || prop.startsWith("--");
         let sure = false;
-        for (const piece of ["", "first-line", "first-letter"]) {
+        for (const piece of PIECES) {
           const list = lists.get(`${e} ${piece}`)?.get(prop) ?? [];
           for (const d of list) {
             const t = d.value.text ?? "";
@@ -810,6 +841,7 @@ export function fadedAtTimes<TContext>(
       for (const prop of ["color", "-webkit-text-fill-color", ...STROKE, "font-size"]) visit(spot, prop);
       if (spilling) for (const prop of SPILLS) visit(spot, prop);
       if (boxed) for (const prop of [...PADDING, "line-height", "display", "height"]) visit(spot, prop);
+      if (layered) for (const e of path) if (["before", "after"].some((piece) => lists.has(`${e} ${piece}`))) for (const prop of [...BEHIND, "display", ...GROUND]) visit(e, prop);
       if (lined) for (const e of path) for (const prop of LINES) visit(e, prop);
       let open = true;
       for (const e of [...path].reverse()) {
@@ -838,7 +870,7 @@ export function fadedAtTimes<TContext>(
     let out = signs.get(e);
     if (out === undefined) {
       const el = elements[e]!;
-      const mine = ["", "first-line", "first-letter"].map((piece) => [...(ours.get(`${e} ${piece}`) ?? [])].map(([prop, list]) => `${prop}:${list.map((d) => d.id).join()}`).join(" ")).join("|");
+      const mine = PIECES.map((piece) => [...(ours.get(`${e} ${piece}`) ?? [])].map(([prop, list]) => `${prop}:${list.map((d) => d.id).join()}`).join(" ")).join("|");
       const appears = (appearing.get(e) ?? []).map((a) => `${idOf(a.when)}:${numberOf(a.declarations)}`).join();
       out = read.mark(`${signOf(el.parent)}>${el.tag} ${el.byHost === true} ${el.slot !== undefined} ${mine} ${appears}`)!;
       work.spend(toRead(mine));
@@ -857,7 +889,7 @@ export function fadedAtTimes<TContext>(
     const path: number[] = [];
     for (let e = first!; e >= 0; e = elements[e]!.parent) path.unshift(e);
     // Nothing of the page's own says something about any of these.
-    if (!path.some((e) => ["", "first-line", "first-letter"].some((piece) => [...(ours.get(`${e} ${piece}`)?.values() ?? [])].some((list) => list.some((d) => !d.site))))) continue;
+    if (!path.some((e) => PIECES.some((piece) => [...(ours.get(`${e} ${piece}`)?.values() ?? [])].some((list) => list.some((d) => !d.site))))) continue;
     const when = conditionsFor(path);
     work.spend(toAnswer(when));
     const asked = [...answersTo(when)];
@@ -896,6 +928,7 @@ export function fadedAtTimes<TContext>(
         const tryIt = (kind: Kind, overs: readonly Over[]): Looked | null => {
           const now = seenAt(path, ours, on, situation, kind, overs);
           if (goes) { if (now.wrong && !site().wrong) passing ??= now.wrong; return now.looked; }
+          if (now.wrong && !site().wrong && now.looked.loose) { unsure ??= { reason: `${now.wrong.reason}, in a layer behind the text`, line: now.wrong.line || now.looked.loose.by.line }; return now.looked; }
           if (now.wrong && !site().wrong) { wrong = overs.length ? { reason: `${now.wrong.reason}, in an animation or a transition`, line: now.wrong.line } : situation.get(VISITED) === "yes" && now.wrong.line ? { ...now.wrong, reason: `${now.wrong.reason}, for visitors who were there before` } : now.wrong; return null; }
           if (!unsure && !now.wrong) {
             const by = now.partly && !site().partly && now.looked.blame.get(backdrop(path, now.looked).at);
@@ -904,7 +937,11 @@ export function fadedAtTimes<TContext>(
           return now.looked;
         };
         for (const piece of variants) {
-          const l = tryIt(piece, []);
+          const deep = !piece && layered && path.some((e) => ours.has(`${e} before`) || ours.has(`${e} after`));
+          const onLayers = deep ? tryIt("on its layers", []) : undefined;
+          if (onLayers === null) return;
+          // On a layer that covers all of it the text is on nothing else.
+          const l = onLayers?.laid ? onLayers : tryIt(piece, []);
           if (!l) return;
           if (piece) continue;
           if (l.over && !tryIt("past its background", [])) return;

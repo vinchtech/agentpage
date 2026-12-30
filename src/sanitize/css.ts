@@ -1195,7 +1195,9 @@ function cleanRule<TContext>(rule: PlainNode, s: SanitizerCtx<TContext>): PlainN
   prelude.children = kept;
   const block = rule.block as PlainNode | undefined;
   if (!block || !Array.isArray(block.children)) return null;
-  const keptDecls = cleanBlock(block, { hostOnly, rootOnly, targetsProtectedSlot }, s);
+  // What the page draws itself in `::before` or `::after` can come and go. What it does to the text on it is looked at later.
+  const draws = targetsProtectedSlot && listChildren(block).some((d) => String(d.property ?? "").toLowerCase() === "content") && kept.every((sel) => { const last = listChildren(sel).at(-1); return last?.type === "PseudoElementSelector" && /^(?:before|after)$/i.test(String(last.name)); });
+  const keptDecls = cleanBlock(block, { hostOnly, rootOnly, targetsProtectedSlot: targetsProtectedSlot && !draws }, s);
   return keptDecls.length > 0 ? rule : null;
 }
 
